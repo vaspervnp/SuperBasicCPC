@@ -1,0 +1,279 @@
+"""The IDE in a Z80 emulator: a CPC's memory pages, and as much of the
+firmware as the editor asks for."""
+import os
+
+from common import ROOT, Runtime
+
+IDE = os.path.join(ROOT, 'build', 'ide', 'ide')
+IDE_START = 0x4000
+WINDOW, PAGE = 0x4000, 0x4000
+XBUF = 0x1F00
+ROM_MATRICES = 0x3800
+ROWS, COLS, SPARE = 25, 80, 48
+
+FIRMWARE = {
+    'KM_WAIT_KEY': 0xBB18,
+    'SCR_SET_OFFSET': 0xBC05,
+    'SCR_GET_LOCATION': 0xBC0B,
+    'SCR_SET_MODE': 0xBC0E,
+    'SCR_SET_INK': 0xBC32,
+    'SCR_SET_BORDER': 0xBC38,
+    'KL_L_ROM_ENABLE': 0xB906,
+    'KL_ROM_RESTORE': 0xB90C,
+    'MC_WAIT_FLYBACK': 0xBD19,
+    'TXT_OUTPUT': 0xBB5A,
+    'TXT_SET_CURSOR': 0xBB75,
+    'CAS_IN_OPEN': 0xBC77,
+    'CAS_IN_CLOSE': 0xBC7A,
+    'CAS_IN_ABANDON': 0xBC7D,
+    'CAS_IN_CHAR': 0xBC80,
+    'CAS_OUT_OPEN': 0xBC8C,
+    'CAS_OUT_CLOSE': 0xBC8F,
+    'CAS_OUT_ABANDON': 0xBC92,
+    'CAS_OUT_CHAR': 0xBC95,
+    'CAS_CATALOG': 0xBC9B,
+}
+
+# Keys as KM WAIT KEY gives them.
+UP, DOWN, LEFT, RIGHT = 0xF0, 0xF1, 0xF2, 0xF3
+SHIFT_UP, SHIFT_DOWN, SHIFT_LEFT, SHIFT_RIGHT = 0xF4, 0xF5, 0xF6, 0xF7
+CTRL_UP, CTRL_DOWN, CTRL_LEFT, CTRL_RIGHT = 0xF8, 0xF9, 0xFA, 0xFB
+COPY, ESC, DEL, CLR, RETURN, TAB = 0xE0, 0xFC, 0x7F, 0x10, 0x0D, 0x09
+F0, F1, F2, F3, F4, F5, F6, F7, F8, F9 = range(0x80, 0x8A)
+LOOK = -1               # not a key: the screen as it is when the next key is waited for
+
+
+def ctrl(letter):
+    return ord(letter.upper()) - 64
+
+
+def glyph(code):
+    """The eight bytes of a character in the tests' own font: no two alike,
+    none the inverse of another, and a space is blank."""
+    if code == 32:
+        return bytes(8)
+    return bytes([code, code ^ 0x55, 0x01, code >> 1, 0x80 | code >> 2, 0, code, 0x7E])
+
+
+class Ide(Runtime):
+    """self.keys: what KM WAIT KEY will give, in turn; a call into the
+    editor comes back when they have run out. self.files: the disc, name
+    -> bytes."""
+
+    def __init__(self):
+        super().__init__()
+        self.pages = {page: bytearray(PAGE) for page in (0xC0, 0xC4, 0xC5, 0xC6, 0xC7)}
+        self.page = 0xC0
+        self.cpu.set_output_callback(self._out)
+        with open(IDE + '.bin', 'rb') as f:
+            code = f.read()
+        self.pages[0xC4][:len(code)] = code
+        from z80test import read_symbols
+        self.symbols.update(read_symbols(IDE + '.sym'))
+        self.select(0xC4)
+        self.offset = 0
+        self.mode = 1                                   # as the firmware starts
+        self.keys = []
+        self.looks = []                                 # the screens LOOK asked for: 25 rows each
+        self.files = {}
+        self.reading = None
+        self.writing = None
+        self.flybacks = 0
+        for code in range(256):
+            self.poke(ROM_MATRICES + code * 8, glyph(code))
+        self.glyphs = {glyph(code): code for code in range(32, 256)}
+        for name, address in FIRMWARE.items():
+            self.trap(address, getattr(self, '_' + name.lower(), None))
+
+    # --- memory pages
+
+    def select(self, page):
+        memory = self.cpu.memory
+        self.pages[self.page][:] = memory[WINDOW:WINDOW + PAGE]
+        self.cpu.set_memory_block(WINDOW, bytes(self.pages[page]))
+        self.page = page
+
+    def _out(self, address, value):
+        if address >> 8 == 0x7F and value & 0xC0 == 0xC0:
+            self.select(value)
+
+    def text_memory(self):
+        """The 32K of the text."""
+        self.select(self.page)                          # write the window back
+        return bytes(self.pages[0xC6] + self.pages[0xC7])
+
+    # --- firmware
+
+    def _km_wait_key(self, cpu):
+        while self.keys and self.keys[0] == LOOK:
+            self.keys.pop(0)
+            self.looks.append(self.rows(0, ROWS - 1))
+        if not self.keys:
+            from z80test import DONE
+            return DONE                                 # the call into the editor ends
+        cpu.a = self.keys.pop(0)
+
+    def _scr_set_offset(self, cpu):
+        self.offset = cpu.hl & 0x7FE
+
+    def _scr_get_location(self, cpu):
+        cpu.hl = self.offset
+        cpu.a = 0xC0
+
+    def _scr_set_mode(self, cpu):
+        self.mode = cpu.a
+        self.offset = 0
+        self.cpu.set_memory_block(0xC000, bytes(0x4000))
+
+    def _mc_wait_flyback(self, cpu):
+        self.flybacks += 1
+
+    def _kl_l_rom_enable(self, cpu):
+        cpu.a = 0
+
+    def _txt_output(self, cpu):
+        self.text.append(cpu.a)
+
+    def _name(self, cpu):
+        return bytes(self.peek(cpu.hl, cpu.bc >> 8)).decode('latin-1').upper()
+
+    def _cas_in_open(self, cpu):
+        name = self._name(cpu)
+        if name in self.files:
+            self.reading = list(self.files[name])
+            cpu.f = 0x01
+        else:
+            cpu.f = 0x00
+
+    def _cas_in_char(self, cpu):
+        if self.reading:
+            cpu.a = self.reading.pop(0)
+            cpu.f = 0x01
+        else:
+            cpu.a = 0x0F
+            cpu.f = 0x00
+
+    def _cas_in_close(self, cpu):
+        self.reading = None
+        cpu.f = 0x01
+
+    def _cas_out_open(self, cpu):
+        if self.disc_full:
+            cpu.f = 0x00
+            return
+        self.writing = (self._name(cpu), bytearray())
+        cpu.f = 0x01
+
+    def _cas_out_char(self, cpu):
+        self.writing[1].append(cpu.a)
+        cpu.f = 0x01
+
+    def _cas_out_close(self, cpu):
+        name, data = self.writing
+        self.files[name] = bytes(data)
+        self.writing = None
+        cpu.f = 0x01
+
+    def _cas_out_abandon(self, cpu):
+        self.writing = None
+
+    def _cas_catalog(self, cpu):
+        self.text += list(('CATALOGUE ' + ' '.join(sorted(self.files))).encode('latin-1'))
+        cpu.f = 0x01
+
+    disc_full = False
+
+    # --- the screen
+
+    @property
+    def cols(self):
+        return 40 if self.mode == 1 else COLS
+
+    def look(self, row, column):
+        """-> (character, how it is drawn) at a cell: 0 plainly, 'inverse',
+        or in mode 1 'keyword' (pen 2) or 'quoted' (pen 3). The character
+        is None if what is there is not one."""
+        memory = self.cpu.memory
+        if self.mode != 1:
+            place = (self.offset + row * COLS + column) & 0x7FF
+            lines = bytes(memory[0xC000 + line * 0x800 + place] for line in range(8))
+            if lines in self.glyphs:
+                return chr(self.glyphs[lines]), 0
+            turned = bytes(b ^ 255 for b in lines)
+            if turned in self.glyphs:
+                return chr(self.glyphs[turned]), 'inverse'
+            return None, 0
+        place = (self.offset + row * COLS + column * 2) & 0x7FF
+        pairs = [(memory[0xC000 + line * 0x800 + place], memory[0xC000 + line * 0x800 + place + 1])
+                 for line in range(8)]
+        if not any(left or right for left, right in pairs):
+            return ' ', 0
+        ways = (
+            (0, lambda l, r: l & 0xF0 | r >> 4 if not (l | r) & 0x0F else None),
+            ('keyword', lambda l, r: (l << 4 | r) & 0xFF if not (l | r) & 0xF0 else None),
+            ('quoted', lambda l, r: l & 0xF0 | r & 0x0F if l >> 4 == l & 15 and r >> 4 == r & 15 else None),
+            ('inverse', lambda l, r: (l & 0xF0 | r >> 4) ^ 0xFF if not (l | r) & 0x0F else None))
+        for cursor in (False, True):
+            for way, matrix in ways:
+                lines = [matrix(left, right) for left, right in pairs]
+                if None not in lines and bytes(lines) in self.glyphs:
+                    return chr(self.glyphs[bytes(lines)]), 'inverse' if cursor else way
+            # The cursor on a coloured character turns the bits of pen 1 over.
+            pairs = [(left ^ 0xF0, right ^ 0xF0) for left, right in pairs]
+        return None, 0
+
+    def cell(self, row, column):
+        """-> (character, whether in inverse)."""
+        character, way = self.look(row, column)
+        return character, way == 'inverse'
+
+    def row(self, row):
+        """The text of a row, with spaces at the end dropped; a cell that
+        holds no character shows as \\x00."""
+        return ''.join(self.cell(row, column)[0] or '\x00' for column in range(self.cols)).rstrip(' ')
+
+    def inverse(self, row):
+        """The columns of a row that are in inverse."""
+        return [column for column in range(self.cols) if self.cell(row, column)[1]]
+
+    def ways(self, row):
+        """How each character of a row is drawn, spaces left out: a string
+        of . (plainly), k (keyword), q (quoted), i (inverse)."""
+        letters = {0: '.', 'keyword': 'k', 'quoted': 'q', 'inverse': 'i'}
+        return ''.join(letters[way] for character, way in
+                       (self.look(row, column) for column in range(self.cols)) if character != ' ')
+
+    def rows(self, first=0, last=ROWS - 2):
+        return [self.row(row) for row in range(first, last + 1)]
+
+    def spare_is_blank(self):
+        places = [(self.offset + ROWS * COLS + i) & 0x7FF for i in range(SPARE)]
+        return all(self.cpu.memory[0xC000 + line * 0x800 + place] == 0
+                   for place in places for line in range(8))
+
+    # --- the editor
+
+    def start(self):
+        self.call('IDE_COLD', max_ticks=50_000_000)
+
+    def type(self, *keys):
+        """Give the editor keys: strings and key codes."""
+        for key in keys:
+            self.keys += list(key.encode('latin-1')) if isinstance(key, str) else [key]
+        self.call('IDE_KEYS', max_ticks=2_000_000_000)
+        assert not self.keys
+
+    def lines(self):
+        """The stored lines of the text, from the first to the last, with
+        the editor's open line left out if there is one."""
+        memory = self.text_memory()
+        gap, tail = self.word('T_GAP'), self.word('T_TAIL')
+        found = []
+        for place, end in ((0, gap), (tail, 0x8000)):
+            while place < end:
+                length = memory[place]
+                assert memory[place + length] == length, 'no length after the line at %d' % place
+                found.append(memory[place:place + length])
+                place += length + 1
+            assert place == end
+        return found

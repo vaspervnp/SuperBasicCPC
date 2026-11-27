@@ -2,8 +2,10 @@
 #   make          assemble build/sb.dsk
 #   make run      boot it in Caprice32 (RUN"SB")
 #   make shot     boot it headless and save a screenshot in build/shots
-#   make test     the runtime routines in a Z80 emulator; the documents
-#                 that are checked against the code
+#   make ide      build/sbide.dsk: the editor, with the examples as text
+#   make run-ide  boot it in Caprice32; make shot-ide for a screenshot
+#   make test     the runtime, compiled programs and the editor in a Z80
+#                 emulator; the documents that are checked against the code
 #   make costs    T-states of the runtime routines
 #   make tokens   write the keyword table of docs/TOKENS.md from src/tokens.def
 #   make probe    the memory experiments of docs/MEMORY.md: build/probe.dsk
@@ -24,9 +26,10 @@ BUILD   := build
 DSK     := $(BUILD)/sb.dsk
 SHOTS   := $(abspath $(BUILD))/shots
 SHOT_TIMEOUT ?= 600
+SHOT_KEYS    ?= 300
 
-.PHONY: all run shot test costs tokens probe bench clean
-all: $(DSK)
+.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide
+all: $(DSK) ide
 
 # $(call asm,source,binary,symbols[,more options])
 define asm
@@ -79,9 +82,61 @@ run: $(DSK)
 shot: $(DSK)
 	$(call shot,$(DSK),run\"sb,sb)
 
+# --- the IDE ------------------------------------------------------------------
+#
+# build/sbide.dsk: RUN"SB starts the loader, which loads the runtime and the
+# editor. The examples are on the disc as text, to load in the editor.
+
+IDE      := $(BUILD)/ide/ide.bin
+IDE_DSK  := $(BUILD)/sbide.dsk
+IDE_DISC := $(BUILD)/ide/disc
+KEYWORDS := $(BUILD)/gen/keywords.inc
+
+$(KEYWORDS): src/tokens.def tools/sbtokens.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sbtokens.py --asm > $@
+
+$(IDE): $(wildcard src/ide/*.asm src/ide/*.inc) src/firmware.inc $(KEYWORDS)
+	$(call asm,src/ide/ide.asm,$@,$(BUILD)/ide/ide.sym,-I $(BUILD)/gen)
+
+$(BUILD)/ide/loader.bin: src/ide/loader.asm src/firmware.inc
+	$(call asm,src/ide/loader.asm,$@,$(BUILD)/ide/loader.sym)
+
+$(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(wildcard examples/*.sb) tools/dsk_ext.py tools/sbtext.py
+	@rm -rf $(IDE_DISC) $@ && mkdir -p $(IDE_DISC)
+	@cp $(BUILD)/ide/loader.bin $(IDE_DISC)/SB.BIN
+	@cp $(RUNTIME) $(IDE_DISC)/SBRT.BIN
+	@cp $(IDE) $(IDE_DISC)/SBED.BIN
+	@$(PYTHON) tools/sbtext.py examples/starcatch.sb $(IDE_DISC)/STARCAT.SB
+	@$(PYTHON) tools/sbtext.py examples/m1demo.sb $(IDE_DISC)/M1DEMO.SB
+	$(IDSK) $@ -n > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SB.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBRT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBED.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/STARCAT.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/M1DEMO.SB -t 0 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+ide: $(IDE_DSK)
+
+run-ide: $(IDE_DSK)
+	$(CAP32) -a 'run"sb\n' $(abspath $(IDE_DSK))
+
+# KEYS: keys given to the editor as if typed (tools/idekeys.py has the
+# words), before the screenshot. SBT.BIN is the loader with them in it.
+KEYS ?= F3 "starcat.sb" RETURN
+shot-ide: $(IDE_DSK) FORCE
+	@mkdir -p $(BUILD)/ide/keys
+	$(PYTHON) tools/idekeys.py '$(KEYS) HOLD' > $(BUILD)/ide/keys/keys.inc
+	$(call asm,src/ide/loader.asm,$(BUILD)/ide/SBT.BIN,$(BUILD)/ide/sbt.sym,-I $(BUILD)/ide/keys -DKEY_SCRIPT=1)
+	@cp $(IDE_DSK) $(BUILD)/sbide_keys.dsk
+	@$(IDSK) $(BUILD)/sbide_keys.dsk -i $(BUILD)/ide/SBT.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
+	@$(PYTHON) -I tools/dsk_ext.py --fit $(BUILD)/sbide_keys.dsk
+	$(call shot,$(BUILD)/sbide_keys.dsk,run\"sbt,ide,$(SHOT_KEYS))
+
 # --- tests in a Z80 emulator ------------------------------------------------
 
-test: $(RUNTIME)
+test: $(RUNTIME) $(IDE)
 	$(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)

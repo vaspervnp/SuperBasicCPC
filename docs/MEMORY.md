@@ -44,7 +44,7 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: system variables (60 bytes so far), later the bank switching routines |
+| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes), and from `&0080` the two routines through which the IDE reaches the pages of the text (21 bytes) |
 | `&0100–&1BFF` | 6.75K | Runtime library (3,785 bytes after M3) |
 | `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
 | `&1D90–&1DFF` | 112 | Work area of the drawing routines |
@@ -92,6 +92,20 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
    own bank only after the program has stopped.
 7. **Firmware and AMSDOS calls are allowed from inside a bank**, with texts,
    file names and buffers in that same bank (experiments 9 and 11).
+
+## The IDE
+
+While the editor runs it uses base memory too: `&1E00`–`&1FFF` for stored
+lines on their way, `&2000`–`&27FF` for AMSDOS's buffer, `&2800`–`&9FFF`
+for the clipboard, and the top of free memory for its stack.
+[EDITOR.md](EDITOR.md) has the whole of it. Three more things were learned
+in Caprice32 while it was written:
+
+| Question | Result |
+|---|---|
+| Does `SCR SET OFFSET` scroll a mode 2 or mode 1 screen a text row at a time? | Yes, with offsets 80 apart; the screen wraps within 2048 bytes for each of its eight pixel lines. |
+| Can the characters be read from the lower ROM by code in a bank? | Yes: `KL L ROM ENABLE`, copy from `&3800`, `KL ROM RESTORE`. |
+| How does AMSDOS know where a text file ends? | It does not: a file with no header is a number of 128-byte records, and what follows the text in the last one is given as characters. The text must end with `&1A`. |
 
 ## Not yet measured
 

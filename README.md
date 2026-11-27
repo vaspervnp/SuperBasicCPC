@@ -4,14 +4,16 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 to M3 are done. A game can be written in SuperBasic on a PC,
+> **Status:** M0 to M4 are done. A game can be written in SuperBasic on a PC,
 > compiled with `tools/sbc.py` and run on an emulated CPC: the language with
 > its game library (sprites, tiles, drawing, keyboard and joystick, sound,
 > fixed point). The first game, [examples/starcatch.sb](examples/starcatch.sb),
 > keeps 50 turns a second in Caprice32. Over nine small benchmarks compiled
 > code runs 29 times faster than Locomotive BASIC with integer variables, from
-> 5 to 57 times ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor and the
-> compiler on the CPC itself do not exist yet. The order of work is in
+> 5 to 57 times ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor runs on
+> the CPC: a program is written, saved and loaded there
+> ([docs/EDITOR.md](docs/EDITOR.md)). The compiler on the CPC itself is next
+> (M5): until then a program is compiled on the PC. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
@@ -54,6 +56,7 @@ A label is defined with `:name` at the start of a line and used with
 make                                    # the runtime, and build/sb.dsk with the first game
 make run                                # boot it in Caprice32
 make run PROGRAM=examples/m1demo.sb     # the same with another program
+make run-ide                            # the editor: build/sbide.dsk, RUN"SB
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -163,33 +166,40 @@ in M7.
 
 ## The editor
 
+What follows is there and works, except where M5 is named;
+[docs/EDITOR.md](docs/EDITOR.md) has every key, how the text is kept and what
+things take.
+
 - **Full screen**, with free cursor movement, insert and overwrite, splitting and
-  joining lines, automatic indentation. Labels are shown at column 0 and highlighted.
+  joining lines, automatic indentation.
 - **Mode 2 (80 columns)** by default, with a switch to **Mode 1 (40 columns,
   syntax colouring)** for colour monitors where Mode 2 is tiring.
 - Its own fast text renderer writing straight to screen memory, and scrolling
   through the CRTC, because the firmware's `TXT OUTPUT` is slow for an editor.
 - **Label navigator:** a list of every label in the program, and a jump to the
   one chosen. It replaces the `LIST 1000` of classic BASIC.
-- Block marking, cut, copy and paste (with the `COPY` key), search and replace.
+- Marking whole lines as a block, cut, copy and paste (with the `COPY` key),
+  find and replace.
 - Every line is **turned into tokens** as the cursor leaves it: less memory,
   faster compilation, keywords shown uniformly
   ([docs/TOKENS.md](docs/TOKENS.md)).
 - On a compile or run-time error the cursor goes to the line at fault, with the
-  message on the status line.
+  message on the status line (M5).
 
-Proposed keys (numeric keypad `f0`–`f9`):
+The function keys (numeric keypad `f0`–`f9`):
 
 | Key | Action |
 |---|---|
+| `f0` | 80 columns, or 40 with colours |
 | `f1` | Help |
 | `f2` / `f3` | Save / Load |
-| `f5` | Compile and run |
-| `f6` | Check only (compile without running) |
+| `f4` | The disc's catalogue |
+| `f5` | Compile and run (M5) |
+| `f6` | Check only: compile without running (M5) |
 | `f7` | Label navigator |
-| `f8` | Search |
-| `f9` | Build a stand-alone binary on disc |
-| `ESC` | Menu; while a program runs, stop it and return to the editor |
+| `f8` | Find |
+| `f9` | Build a stand-alone binary on disc (M6) |
+| `ESC` | Stop marking; while a program runs, stop it and return to the editor (M5) |
 
 ## Architecture
 
@@ -304,8 +314,11 @@ SuperBasic is written on a PC and tested in an emulator.
 make          build/sb.dsk
 make run      boot it in Caprice32 with RUN"SB"
 make shot     boot it headless, screenshot in build/shots
-make test     the runtime and compiled programs in a Z80 emulator; documents
-              checked against code
+make ide      build/sbide.dsk: the editor, with the examples as text files
+make run-ide  boot it in Caprice32; make shot-ide KEYS='...' types keys
+              into it and takes a screenshot
+make test     the runtime, compiled programs and the editor in a Z80
+              emulator; documents checked against code
 make costs    T-states of runtime routines, compiled statements and sprites
 make bench    the benchmarks against Locomotive BASIC, in Caprice32
 make tokens   write the keyword table of docs/TOKENS.md
@@ -315,7 +328,8 @@ make probe    the memory experiments of docs/MEMORY.md
 Tests come at two levels. In a bare Z80 emulator from Python, fast and with
 the firmware trapped: the runtime's routines, a suite of SuperBasic programs
 with the output each must give, random expressions checked against a model
-of the language, and the drawing routines against a model of screen memory. In Caprice32: whole programs on the emulated machine.
+of the language, the drawing routines against a model of screen memory, and
+the editor, with the CPC's memory pages, against a model of an editor. In Caprice32: whole programs on the emulated machine.
 A real 6128 is tried before each release (M8).
 
 ```
@@ -323,11 +337,13 @@ SuperBasicCPC/
 ├── README.md
 ├── MILESTONES.md
 ├── Makefile
-├── docs/          language, tokens, code generation, memory map, benchmarks
+├── docs/          language, tokens, code generation, the editor, memory map,
+│                  benchmarks
 ├── src/
 │   ├── firmware.inc   firmware entries and hardware ports
 │   ├── tokens.def     the keyword tokens
 │   ├── runtime/       run-time library (Z80)
+│   ├── ide/           the editor, and the loader that starts it
 │   └── probe/         the memory experiments
 ├── examples/      SuperBasic programs
 ├── bench/         the benchmark, in SuperBasic and in Locomotive BASIC
@@ -336,7 +352,7 @@ SuperBasicCPC/
 └── tests/         unit tests; programs/ holds the suite of SuperBasic programs
 ```
 
-To come: `src/ide/`, `src/compiler/`, `src/loader/`.
+To come: `src/compiler/`.
 
 ## Open questions
 
@@ -345,9 +361,9 @@ Decisions to be closed by measuring, not on paper:
 1. **Division of two variables** is the one slow operation: 5 times
    Locomotive BASIC where the rest is 15 to 57. A faster routine, or dividing
    by more constants in line, is worth trying when a game needs it.
-2. **Does the IDE fit in two banks?** The budget is 16K for the editor and 16K
-   for the compiler together with its symbol table. If not, the room for source
-   shrinks or a memory expansion is required.
+2. **Does the IDE fit in two banks?** The editor takes 11.5K of its 16K. The
+   other 16K is for the compiler together with its symbol table: if that does
+   not fit, the room for source shrinks or a memory expansion is required.
 3. **Avoiding flicker:** `sprites` takes every sprite off the screen and
    draws it again, and nothing yet keeps the raster from showing the moment
    between. Drawing in step with the raster, or a second screen (double

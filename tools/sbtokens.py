@@ -3,13 +3,14 @@
 
 usage: sbtokens.py --doc      write the generated parts of docs/TOKENS.md
        sbtokens.py --check    fail if docs/TOKENS.md is not up to date
+       sbtokens.py --asm      write the keyword tables of the IDE's tokenizer
        sbtokens.py file.sb    show every line of a file with its bytes
 
     stored = tokenize('  goto mainloop')        # -> bytes
     text = detokenize(stored)                   # -> '  goto mainloop'
 
-This is the reference for the tokenizer the editor will have in Z80: both
-must give the same bytes. The keyword table is read from src/tokens.def.
+This is the reference for the editor's tokenizer in Z80 (src/ide/tokens.asm):
+both must give the same bytes, and tests/test_ide_tokens.py checks that they do. The keyword table is read from src/tokens.def.
 """
 import os
 import re
@@ -175,8 +176,42 @@ def generated(document):
     return document
 
 
+def assembly():
+    """The keyword tables for src/ide/tokens.asm, as RASM source.
+
+    An entry is a length byte, the keyword, its token. Entries of keywords
+    with the same first letter follow each other and end with a zero byte:
+    kw_letters has the address of each such list (0 for a letter with no
+    keywords). The symbols are one more list. kw_index has the address of
+    the entry of every token from #80 to #FE, or 0."""
+    lines = ['; Written by tools/sbtokens.py --asm from src/tokens.def. Do not edit.', '',
+             'KW_REM          equ #%02X' % REM, '']
+    names = sorted((keyword, value) for value, keyword, _, _ in TABLE)
+    letters = sorted({keyword[0] for keyword, _ in names if keyword[0].isalpha()})
+
+    def entries(chosen):
+        for keyword, value in chosen:
+            lines.append("kw_%02X:  defb %d,'%s',#%02X" % (value, len(keyword), keyword, value))
+        lines.append('        defb 0')
+
+    lines.append('kw_letters:')
+    for code in range(ord('a'), ord('z') + 1):
+        lines.append('        defw %s' % ('kw_list_' + chr(code) if chr(code) in letters else '0'))
+    for letter in letters:
+        lines.append('kw_list_%s:' % letter)
+        entries([pair for pair in names if pair[0][0] == letter])
+    lines.append('kw_symbols:')
+    entries([pair for pair in names if not pair[0][0].isalpha()])
+    lines.append('kw_index:')
+    for value in range(0x80, 0xFF):
+        lines.append('        defw %s' % ('kw_%02X' % value if value in SPELLINGS else '0'))
+    return '\n'.join(lines) + '\n'
+
+
 def main():
-    if sys.argv[1:] in (['--doc'], ['--check']):
+    if sys.argv[1:] == ['--asm']:
+        sys.stdout.write(assembly())
+    elif sys.argv[1:] in (['--doc'], ['--check']):
         with open(TOKENS_DOC) as f:
             document = f.read()
         fresh = generated(document)

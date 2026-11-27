@@ -22,7 +22,7 @@ Every milestone ends with something that runs and can be shown.
 | M1 | Language specification and runtime core | Medium | M0 | Done |
 | M2 | Reference compiler on the PC | Large | M1 | Done |
 | M3 | Game library and first game | Large | M2 | Done; `env`, `sfx` moved to M7 |
-| M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | |
+| M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | Done |
 | M5 | Native compiler | Very large | M3, M4 | |
 | M6 | Build to disc and debugging | Medium | M5 | |
 | M7 | Advanced features | Large | M6 | |
@@ -202,20 +202,20 @@ Sections 1 to 6 of `LANGUAGE.md` are frozen.
 **Goal:** a program is written, saved and loaded again on the CPC itself. It
 does not depend on the compiler and can go on alongside M2–M3.
 
-- [ ] Loader that puts the runtime in base memory and the IDE in the banks
-- [ ] System page routines for reaching the source from code inside a bank
-- [ ] Fast text renderer for Mode 2, scrolling through the CRTC
-- [ ] Text buffer in banks 6–7, inserting and deleting lines
-- [ ] Tokenizer and detokenizer in Z80 (the same token table as `sbc`)
-- [ ] Cursor movement, insert and overwrite, splitting and joining lines,
+- [x] Loader that puts the runtime in base memory and the IDE in the banks
+- [x] System page routines for reaching the source from code inside a bank
+- [x] Fast text renderer for Mode 2, scrolling through the CRTC
+- [x] Text buffer in banks 6–7, inserting and deleting lines
+- [x] Tokenizer and detokenizer in Z80 (the same token table as `sbc`)
+- [x] Cursor movement, insert and overwrite, splitting and joining lines,
       automatic indentation
-- [ ] Status line: file name, line and column, free memory
-- [ ] Saving and loading ASCII through AMSDOS, disc catalogue
-- [ ] Label navigator (`f7`)
-- [ ] Blocks: mark, cut, copy, paste
-- [ ] Search and replace
-- [ ] Switch to Mode 1 with syntax colouring
-- [ ] Tests: the Z80 tokenizer gives the same bytes as `sbc`'s for the whole suite
+- [x] Status line: file name, line and column, free memory
+- [x] Saving and loading ASCII through AMSDOS, disc catalogue
+- [x] Label navigator (`f7`)
+- [x] Blocks: mark, cut, copy, paste
+- [x] Search and replace
+- [x] Switch to Mode 1 with syntax colouring
+- [x] Tests: the Z80 tokenizer gives the same bytes as `sbc`'s for the whole suite
 
 **Done when:** the source of the M3 game is loaded, changed and saved in the
 editor with nothing lost, and scrolling stays smooth in a file that fills the
@@ -223,6 +223,29 @@ room available.
 
 **Risk:** the editor not fitting in 16K. Measured early, as soon as the
 renderer, the buffer and the tokenizer exist.
+
+**Outcome:** the editor is 8.3K of code and takes 11.5K of its page with its
+variables. Star Catcher is loaded, changed, saved and loaded again, in the
+tests and in Caprice32. A scrolled line takes a little over a frame (100
+lines in 111 frames), whatever the size of the text, because the text is two
+runs of lines with the free room between them: moving the cursor moves one
+line. In a text that fills the 32K, the way from the first line to the last
+takes 0.9 seconds. [docs/EDITOR.md](docs/EDITOR.md) has the rest.
+
+What is not as the plan had it, or was learned on the way:
+
+- A block is whole lines.
+- The line the cursor is on has no colours in Mode 1 until the cursor leaves
+  it, and the status line is 48 columns wide (24 in Mode 1), not the whole
+  row: the cost of scrolling by hardware.
+- Files go through AMSDOS a character at a time: 7.5 seconds to load the
+  6.6K of the game, 36 for a text that fills the memory.
+- A text file on a CPC disc must end with `&1A`.
+- Caprice32 cannot be made to press function keys, so the emulator runs of
+  the editor go through a loader that feeds it keys (`make shot-ide`).
+- The editor's tests found nothing in the tokenizer, and several things in
+  the tests themselves. The model of an editor they compare with is 100 lines
+  of Python.
 
 ---
 

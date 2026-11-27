@@ -5,7 +5,9 @@ line this way as the cursor leaves it, and both compilers read this form, not
 text. On disc a program is plain text; it is tokenized when loaded.
 
 [tools/sbtokens.py](../tools/sbtokens.py) is this document as a program, and
-the reference for the tokenizer the editor will have in Z80. The keyword table
+the reference for the editor's tokenizer in Z80
+([src/ide/tokens.asm](../src/ide/tokens.asm)): `make test` holds the two to
+the same bytes for every line of every program in the repository. The keyword table
 below and the examples are written by it (`make tokens`) from
 [src/tokens.def](../src/tokens.def); `make test` fails if they are out of date.
 
