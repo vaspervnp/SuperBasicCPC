@@ -1,0 +1,100 @@
+# Memory map
+
+How SuperBasic CPC uses the 128K of a CPC 6128, and the experiments that
+support it. Addresses are written `&XXXX` as in CPC BASIC; the assembly
+sources write the same numbers as `#XXXX`.
+
+## What was measured, and where
+
+Everything below was measured with `make probe` in **Caprice32 4.6.0**, set up
+as a CPC 6128 with 128K and no expansion ROM other than AMSDOS. Nothing has
+been run on a real machine yet; that is part of M8. The programs are
+[src/probe/probe.asm](../src/probe/probe.asm), which starts at `&8000`, and
+[src/probe/bank.asm](../src/probe/bank.asm), which it loads into a bank.
+
+| # | Question | Result |
+|---|---|---|
+| 1 | Does a binary started with `RUN"` load and run below `&4000`? | Yes. `SB.BIN` loads at `&0100` and runs there (`make shot`). |
+| 2 | What does BASIC report as `HIMEM`? | 42619 = `&A67B`. |
+| 3 | What does the firmware pass to a program started with `RUN"`? | `BC=&B0FF`, `DE=&0040`, `HL=&ABFF`, `SP=&BFFA`. |
+| 4 | Is AMSDOS usable after `RUN"`? | Yes, once `KL ROM WALK` has been called. The probe always calls it first; file access without it was not tried. |
+| 5 | How much does AMSDOS take? | `&504` bytes (1284) below the top it is offered. |
+| 6 | May AMSDOS be offered memory up to `&B0FF` rather than `&ABFF`? | Yes. Its area moves to `&AC00`, free memory then ends at `&ABFB`, and files still load and read. |
+| 7 | Are the base page and the four extra pages separate memory? | Yes. A byte written at `&4000` under each of `&C0`, `&C4`–`&C7` reads back unchanged. |
+| 8 | Can AMSDOS load a file straight into a bank? | Yes. `CAS IN DIRECT` to `&4000` with `&C4` selected. |
+| 9 | Can code inside a bank call the firmware? | Yes. `TXT OUTPUT` prints a text that lies in the bank. |
+| 10 | Do interrupts go on while a bank is selected? | Yes. 25 frames waited with `MC WAIT FLYBACK` and `HALT`. |
+| 11 | Can AMSDOS read a file whose name and 2K buffer are in the bank? | Yes. `TEST.TXT` read with `CAS IN CHAR` and compared. |
+| 12 | Does any of this write to the base page under the window? | No. `&4000`–`&7FFF` of the base memory kept its fill byte throughout. |
+
+Rows 5 and 6 come from two runs of the probe:
+
+| Top offered to `KL ROM WALK` | Free memory ends at | AMSDOS area starts at |
+|---|---|---|
+| `&ABFF` (what BASIC offers) | `&A6FB` | `&A700` |
+| `&B0FF` (the firmware's `BC` at entry) | `&ABFB` | `&AC00` |
+
+BASIC's own `HIMEM` of `&A67B` is lower still, because BASIC keeps `&80` bytes
+more for itself and uses `&AC00`–`&B0FF` as its work area. SuperBasic does not
+run under BASIC, so both are available to it.
+
+## The base 64K
+
+| Addresses | Size | Contents |
+|---|---|---|
+| `&0000–&003F` | 64 | RST vectors (firmware) |
+| `&0040–&00FF` | 192 | System page: bank switching routines, system variables |
+| `&0100–&1FFF` | 7.75K | Runtime library (budget; its real size is known in M3) |
+| `&2000–&ABFB` | 35K | The compiled program, its variables and arrays; the stack at the top, growing down |
+| `&ABFC–&B0FF` | 1.25K | AMSDOS |
+| `&B100–&BFFF` | 3.75K | Firmware variables, jumpblocks, the firmware's own stack |
+| `&C000–&FFFF` | 16K | Screen memory |
+
+`&0100` and `&2000` are budgets, to be fixed in M1. The split between
+`&ABFC` and `&B100` is measured (experiment 6).
+
+## The extra 64K
+
+Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
+`&4000–&7FFF`. `&C0` gives the base memory back.
+
+| Value | Contents while the IDE runs |
+|---|---|
+| `&C4` | Editor, tokenizer, files, menus |
+| `&C5` | Compiler, symbol table, address → line table |
+| `&C6`, `&C7` | Source text in tokens (32K) |
+
+## Rules that follow
+
+1. **Start-up.** A program started with `RUN"` must call `KL ROM WALK` with
+   `DE=&0040` and `HL=&B0FF` before it touches a file, keeping the drive number
+   (the first byte of the area `&BE7D` points to) across the call.
+2. **The top of memory is read, not assumed.** `KL ROM WALK` returns it in
+   `HL`. `&ABFB` holds for a 6128 with AMSDOS alone; every other expansion ROM
+   lowers it. The stack starts just above that address.
+3. **The stack is never inside `&4000–&7FFF`.** The firmware's own stack at
+   `&BFFA` is not, but its depth is unmeasured; the runtime sets its own.
+4. **Code that switches banks lives outside the window**, in the system page.
+   Code inside a bank cannot see another bank or the base page under the window.
+5. **`&C0` is selected whenever the user's program runs.** The IDE restores its
+   own bank only after the program has stopped.
+6. **Firmware and AMSDOS calls are allowed from inside a bank**, with texts,
+   file names and buffers in that same bank (experiments 9 and 11).
+
+## Not yet measured
+
+- A real CPC 6128.
+- A machine with more expansion ROMs, or with a memory expansion beyond 128K.
+- How deep the firmware's own stack may go.
+- The cost of switching banks for every line the compiler reads.
+
+## Running the experiments again
+
+```
+make probe
+```
+
+It builds `build/probe.dsk` (top `&ABFF`) and `build/probe_b0ff.dsk` (top
+`&B0FF`), runs each headless in Caprice32, and leaves one screenshot of each
+under `build/shots/`, with a third of `PRINT HIMEM` in BASIC. Each line the
+probe prints ends in `OK` or `FAIL`.

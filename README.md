@@ -1,0 +1,318 @@
+# SuperBasic CPC
+
+A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
+editor, **labels instead of line numbers**, and a compiler that produces native
+Z80 code.
+
+> **Status:** M0 is done: the toolchain builds a disc that runs in an emulator,
+> and the memory map has been checked there (see [docs/MEMORY.md](docs/MEMORY.md)).
+> The language, the editor and the compiler do not exist yet. This document
+> describes what will be built; the order is in [MILESTONES.md](MILESTONES.md).
+
+## A first taste
+
+```basic
+' Move a sprite with the joystick
+const SPEED = 2
+
+mode 0
+border 0 : ink 0,0 : ink 1,26
+x = 76 : y = 170
+
+:mainloop
+  frame                          ' wait for the frame flyback (50 Hz)
+  j = joy(0)
+  if j and JOY_LEFT  then x = x - SPEED
+  if j and JOY_RIGHT then x = x + SPEED
+  if j and JOY_FIRE  then gosub shoot
+  sprite 0, @ship, x, y
+  sprites draw
+  goto mainloop
+
+:shoot
+  sound 1, 120, 12
+  return
+
+:ship
+  incbin "SHIP.SPR"
+```
+
+A label is defined with `:name` at the start of a line and used with
+`goto name`, `gosub name`, `restore name`, or as the address of data with `@name`.
+
+## Goals
+
+1. **Speed for games.** The program is compiled to Z80 machine code, not
+   interpreted. 16-bit integer arithmetic, static variables, no garbage collector.
+2. **Everything on the CPC.** Write, compile and run without leaving the machine:
+   editor → `f5` → the game runs → `ESC` → back in the editor.
+3. **Clean code without line numbers.** Labels, structured control flow, constants.
+4. **Game commands in the language.** Sprites, tiles, keyboard and joystick, sound
+   and frame timing are statements, not `CALL`s to machine code.
+5. **Stand-alone programs.** The finished game is saved to disc as a binary that
+   runs with `RUN"GAME"`, without SuperBasic.
+
+## Main design decisions
+
+| Subject | Decision | Why |
+|---|---|---|
+| Execution | Compiler to native Z80, not an interpreter | An interpreter pays for parsing every time a statement runs; too slow for games at 50 Hz |
+| Environment | Editor and compiler in memory, in the manner of Turbo Pascal | A fast write-and-run cycle with no disc swapping |
+| Numbers | 16-bit integers by default, `byte`, fixed point; **no floating point** | Floating point on a Z80 is tens of times slower |
+| Variables | Static, at fixed addresses | One instruction to reach them (`ld hl,(addr)`), no lookup by name |
+| Strings | Fixed maximum capacity, no heap | No garbage collection pauses in the middle of a game |
+| Flow | `:label` with `goto`/`gosub`, plus `if/while/for/repeat` | Labels are resolved to addresses at compile time, so `goto` is a plain `jp` |
+| The 128K | Editor, compiler and source live in the extra 64K | The whole base memory is left for the game |
+| Firmware | Stays active (disc, interrupts, sound); graphics write straight to screen memory | AMSDOS keeps working, without the cost of the firmware's slow graphics |
+| Source files | Plain ASCII on disc | A program can also be written on a PC and put on a `.dsk` |
+
+## The language
+
+A summary of what version 1.0 aims for. The full specification (grammar, token
+table, error messages) will be written as `docs/LANGUAGE.md` in milestone M1.
+
+### Labels
+
+- `:name` as the first thing on a line defines a label. Names are letters, digits
+  and `_`, start with a letter, and ignore case.
+- `:` between statements is still the separator of classic BASIC
+  (`a = 1 : b = 2`). There is no ambiguity: a line never starts with a separator.
+- Uses: `goto n`, `gosub n`, `on x goto a,b,c`, `on x gosub a,b,c`, `restore n`,
+  `@n` (the address of the label as a number, for data).
+- Labels have a name space of their own; a variable may share a label's name.
+- Later: local labels `:.name`, visible only up to the next ordinary label.
+
+### Types
+
+| Type | Written | Range | Use |
+|---|---|---|---|
+| 16-bit integer | `x` or `x%` | −32768…32767 | The default |
+| Byte | `byte lives` | 0…255 | Counters, map cells; 8-bit operations are clearly faster on a Z80 |
+| Fixed point | `vx!` | 16 bits, 12.4 format (to be settled) | Smooth movement in fractions of a pixel |
+| String | `name$` | up to 255 characters, fixed capacity | Texts, scores |
+| Arrays | `dim a(99)`, `dim byte map(39,24)` | 1 or 2 dimensions | Maps, lists of enemies |
+| Constants | `const MAXEN = 8` | — | Replaced at compile time, at no cost |
+
+Variables need no declaration, except `byte` variables and arrays.
+
+### Control flow
+
+`if … then … else …` on one line and `if … / else / endif` over several,
+`while … wend`, `repeat … until`, `for … to … step … next`, `goto`,
+`gosub`/`return`, `on … goto/gosub`, `end`. Procedures with parameters
+(`proc`/`endproc`) come after the core is complete (M7).
+
+### Expressions
+
+`+ - * / mod`, `and or xor not`, `<< >>`, comparisons, hexadecimal `&FF`, binary
+`&X1010` (as in Locomotive BASIC). Functions: `abs sgn min max rnd sin cos peek
+dpeek len asc chr$ str$ val`. `sin` and `cos` use a table and an angle of 0…255,
+not radians.
+
+### Game commands
+
+| Group | Commands |
+|---|---|
+| Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle) |
+| Timing | `frame` (wait for flyback), `time` (frame counter), `pause n` |
+| Sprites, low level | `blit img,x,y` (opaque), `blitm` (masked), `blitx` (XOR) |
+| Sprites, manager | `sprite n,img,x,y`, `sprite n off`, `sprites draw` (saves and restores the background), `collide(a,b)` |
+| Tiles | `tileset`, `tile x,y,n`, `map draw`, `mapget(x,y)` |
+| Input | `key(n)` (direct keyboard scan), `joy(n)`, `inkey$` |
+| Sound | `sound channel,period,volume`, `env`, `sfx`; music playback later |
+| Data | `data`/`read`/`restore label`, `incbin "file"`, `load`/`save` |
+| Machine | `poke`, `dpoke`, `call`, `inline` (machine code bytes in place) |
+
+Sprite coordinates are in pixels. In the first version drawing is aligned to a
+byte (steps of 2 pixels in Mode 0); pixel accuracy with pre-shifted sprites is
+in M7.
+
+### What it is not
+
+- Not compatible with Locomotive BASIC. It borrows command names where that
+  helps, but old programs do not run unchanged.
+- No floating point.
+- No direct mode (a `Ready` prompt) in 1.0; an "immediate window" is considered
+  for M6.
+
+## The editor
+
+- **Full screen**, with free cursor movement, insert and overwrite, splitting and
+  joining lines, automatic indentation. Labels are shown at column 0 and highlighted.
+- **Mode 2 (80 columns)** by default, with a switch to **Mode 1 (40 columns,
+  syntax colouring)** for colour monitors where Mode 2 is tiring.
+- Its own fast text renderer writing straight to screen memory, and scrolling
+  through the CRTC, because the firmware's `TXT OUTPUT` is slow for an editor.
+- **Label navigator:** a list of every label in the program, and a jump to the
+  one chosen. It replaces the `LIST 1000` of classic BASIC.
+- Block marking, cut, copy and paste (with the `COPY` key), search and replace.
+- Every line is **turned into tokens** as the cursor leaves it: less memory,
+  faster compilation, keywords shown uniformly.
+- On a compile or run-time error the cursor goes to the line at fault, with the
+  message on the status line.
+
+Proposed keys (numeric keypad `f0`–`f9`):
+
+| Key | Action |
+|---|---|
+| `f1` | Help |
+| `f2` / `f3` | Save / Load |
+| `f5` | Compile and run |
+| `f6` | Check only (compile without running) |
+| `f7` | Label navigator |
+| `f8` | Search |
+| `f9` | Build a stand-alone binary on disc |
+| `ESC` | Menu; while a program runs, stop it and return to the editor |
+
+## Architecture
+
+```
+        ┌────────────┐  tokens   ┌─────────────────┐  Z80   ┌───────────────┐
+  keys  │   Editor   ├──────────►│    Compiler     ├───────►│  Program in   │
+ ──────►│  (bank 4)  │           │   two passes    │        │  base memory  │
+        │            │◄──────────┤    (bank 5)     │        │               │
+        └─────┬──────┘  error +  └─────────────────┘        └───────┬───────┘
+              │         line                                        │ call
+        ┌─────▼──────┐                                      ┌───────▼───────┐
+        │   Source   │                                      │    Runtime    │
+        │ (banks 6-7)│                                      │ sprites, sound│
+        └────────────┘                                      │ input, maths  │
+                                                            └───────────────┘
+```
+
+### Parts
+
+- **Runtime library.** Z80 routines at a fixed address: arithmetic
+  (multiplication, division), printing, sprites, tiles, keyboard scan, sound.
+  It is the same whether the program runs from the editor or on its own.
+- **Editor / IDE.** Text buffer, tokenizer, files, menus.
+- **Compiler.** Two passes over the tokenized source. The first collects labels,
+  variables and sizes; the second emits code. Forward `goto`s are resolved
+  without patching afterwards, and the code can be written straight to a file.
+- **Reference compiler on the PC (`sbc`, Python).** It implements the same
+  language and emits the same code as the native compiler. It serves three
+  purposes: trying out the language design before it is written in assembly,
+  comparing its output byte for byte with the native compiler's, and developing
+  from a PC for those who prefer that.
+
+### Code generation
+
+A simple accumulator model: the result of every expression in `HL` (or `A` for
+bytes), the second operand in `DE`, temporaries on the stack. Simple operations
+are written inline; complex ones call the runtime.
+
+```
+x = x + 1          →   ld hl,(x) : inc hl : ld (x),hl
+goto mainloop      →   jp mainloop
+gosub shoot        →   call shoot
+sprite 0,@ship,x,y →   load the arguments, call rt_sprite
+```
+
+Optimisations from the start: constant expressions computed at compile time,
+8-bit operations for `byte`, shifts instead of multiplying or dividing by powers
+of 2, compare and branch in one step. Peephole optimisation in M8.
+
+**Debug and release.** Running from the editor (`f5`) checks for `ESC` at every
+`frame` and at backward jumps, and optionally checks array bounds. Building to
+disc (`f9`) leaves these out. The map from address to source line is kept in a
+table of the compiler's, so it costs nothing at run time.
+
+### Memory map
+
+The findings behind this map, and what is still unmeasured, are in
+[docs/MEMORY.md](docs/MEMORY.md). The addresses of the runtime and of the
+program's start are budgets until M1 fixes them.
+
+The base 64K (the same layout from the editor and in a stand-alone binary):
+
+| Addresses | Contents |
+|---|---|
+| `&0000–&003F` | RST vectors (firmware) |
+| `&0040–&00FF` | System page: bank switching, system variables |
+| `&0100–&1FFF` | Runtime library (a budget of 8K) |
+| `&2000– →` | The compiled program, then its variables and arrays |
+| `← –&ABFB` | Stack, growing down from the top of free memory |
+| `&ABFC–&BFFF` | AMSDOS and the firmware's areas |
+| `&C000–&FFFF` | Screen memory |
+
+That leaves about 35K for the program (code, data, stack) on a 6128 with no
+ROMs other than AMSDOS. The top of free memory is not a constant: every extra
+ROM takes some, so the runtime reads it from the firmware at start-up.
+
+The extra 64K, seen through the window at `&4000–&7FFF` (port `&7Fxx`):
+
+| Bank | Value | Contents while the IDE runs |
+|---|---|---|
+| 4 | `&C4` | Editor, tokenizer, files, menus |
+| 5 | `&C5` | Compiler, symbol table, address → line table |
+| 6–7 | `&C6`, `&C7` | Source text in tokens (32K) |
+
+The IDE's code runs inside the window, so it cannot see the source, or the part
+of the program that falls in `&4000–&7FFF`, at the same time. Access goes through
+small routines in the system page that copy one line at a time to a buffer
+outside the window.
+
+**Known limit:** on a 128K machine the extra banks are taken by the IDE. A game
+that wants the same banks for its own data (M7) must be built to disc and tested
+on its own, or developed on a machine with a memory expansion.
+
+## Building SuperBasic itself
+
+SuperBasic is written on a PC and tested in an emulator.
+
+| Tool | Used for |
+|---|---|
+| [RASM](https://github.com/EdouardBERGE/rasm) | Assembling the Z80 sources |
+| [iDSK](https://github.com/cpcsdk/idsk) | Creating the disc image and putting files on it |
+| `tools/dsk_ext.py` | Completing the image as an Extended DSK |
+| Python 3 with the `z80` package | Unit tests of Z80 routines; later the reference compiler |
+| Caprice32 (snap) | Running the disc; headless runs with screenshots |
+
+```
+make          build/sb.dsk
+make run      boot it in Caprice32 with RUN"SB"
+make shot     boot it headless, screenshot in build/shots
+make test     runtime routines in a Z80 emulator
+make probe    the memory experiments of docs/MEMORY.md
+```
+
+Tests come at two levels: routines of the runtime and compiled code in a bare
+Z80 emulator from Python (fast, no firmware), and whole programs in Caprice32.
+A real 6128 is tried before each release (M8).
+
+```
+SuperBasicCPC/
+├── README.md
+├── MILESTONES.md
+├── Makefile
+├── docs/          memory map; later the language, tokens, code generation
+├── src/
+│   ├── firmware.inc   firmware entries and hardware ports
+│   ├── runtime/       run-time library (Z80)
+│   ├── hello/         the M0 test program
+│   └── probe/         the memory experiments
+├── tools/         disc and emulator scripts, the Z80 test harness
+└── tests/         unit tests and their assembly images
+```
+
+To come: `src/ide/`, `src/compiler/`, `src/loader/`, `examples/`, and the
+reference compiler in `tools/`.
+
+## Open questions
+
+Decisions to be closed by measuring, not on paper:
+
+1. **Fixed-point format** (12.4 or another): depends on the cost of converting
+   to an integer and on the range coordinates need.
+2. **Does the IDE fit in two banks?** The budget is 16K for the editor and 16K
+   for the compiler together with its symbol table. If not, the room for source
+   shrinks or a memory expansion is required.
+3. **Avoiding flicker:** drawing in step with the raster, or a second screen
+   (double buffering), which costs 16K of the game's memory.
+4. **Real hardware:** everything measured so far was measured in Caprice32.
+5. **464/664:** stand-alone binaries that use no banks may also run in 64K. Not
+   a goal, but it will not be prevented without a reason.
+
+## Licence
+
+Not chosen yet.

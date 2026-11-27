@@ -1,0 +1,98 @@
+"""Run Z80 routines from a RASM build in a bare Z80 emulator.
+
+For unit tests of the runtime library and of compiled code: load a binary,
+call a routine by its symbol name, look at the registers and memory after.
+
+    m = Machine()
+    m.load('build/test/math.bin', 0x4000, 'build/test/math.sym')
+    r = m.call('RT_MUL16', hl=7, de=6)
+    assert r.hl == 42
+
+This is a Z80 with 64K of RAM and nothing else: no firmware, no gate array,
+no banks. Code that calls the firmware belongs in the Caprice32 tests.
+The T-state count is that of a plain Z80; a CPC stretches every instruction
+to a multiple of four T-states, so the real figure is somewhat higher.
+
+Needs the `z80` package (pip install z80).
+"""
+from types import SimpleNamespace
+
+import z80
+
+STUB = 0xFF00           # CALL routine / JP DONE
+DONE = 0xFF10           # JR $, with the breakpoint that ends a call
+STACK = 0xFE00
+TICKS_MASK = 0xFFFFFF   # z80 1.0.0 reads back a wrong top byte of ticks_to_stop
+REGISTERS = ('a', 'bc', 'de', 'hl', 'ix', 'iy')
+
+
+class Timeout(Exception):
+    pass
+
+
+def read_symbols(path):
+    """RASM -s output: one 'NAME #ADDR ...' per line."""
+    symbols = {}
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].startswith('#'):
+                symbols[parts[0].upper()] = int(parts[1][1:], 16)
+    return symbols
+
+
+class Machine:
+    def __init__(self):
+        self.cpu = z80.Z80Machine()
+        self.cpu.set_memory_block(0, bytes(65536))
+        self.symbols = {}
+        self.cpu.set_memory_block(DONE, bytes([0x18, 0xFE]))
+        self.cpu.set_breakpoint(DONE)
+
+    def load(self, binary, address, symbols=None):
+        with open(binary, 'rb') as f:
+            self.cpu.set_memory_block(address, f.read())
+        if symbols:
+            self.symbols.update(read_symbols(symbols))
+
+    def address(self, target):
+        return self.symbols[target.upper()] if isinstance(target, str) else target
+
+    def poke(self, address, data):
+        self.cpu.set_memory_block(self.address(address), bytes(data))
+
+    def peek(self, address, length=1):
+        address = self.address(address)
+        return bytes(self.cpu.memory[address:address + length])
+
+    def call(self, target, max_ticks=5_000_000, **registers):
+        """Call a routine; return its registers, flags and T-states used."""
+        if not 0 < max_ticks <= TICKS_MASK // 2:
+            raise ValueError('max_ticks must fit in 23 bits')
+        cpu = self.cpu
+        address = self.address(target)
+        # The breakpoint is not on the return address: the emulator reports
+        # it as soon as the CALL has read its operand.
+        cpu.set_memory_block(STUB, bytes([0xCD, address & 255, address >> 8,
+                                          0xC3, DONE & 255, DONE >> 8]))
+        for name, value in registers.items():
+            if name not in REGISTERS:
+                raise ValueError('unknown register: ' + name)
+            setattr(cpu, name, value)
+        cpu.sp, cpu.pc = STACK, STUB
+        cpu.ticks_to_stop = max_ticks
+        while True:
+            # run() also returns at the end of each emulated video frame.
+            cpu.run()
+            if cpu.pc == DONE:
+                break
+            left = cpu.ticks_to_stop & TICKS_MASK
+            if left == 0 or left > max_ticks:       # used up, or gone below zero
+                raise Timeout('%s did not return within %d T-states' % (target, max_ticks))
+        result = SimpleNamespace(**{name: getattr(cpu, name) for name in REGISTERS})
+        result.f = cpu.f
+        result.carry = bool(cpu.f & 1)
+        result.zero = bool(cpu.f & 0x40)
+        # Less the stub's own CALL (17) and JP (10).
+        result.ticks = max_ticks - (cpu.ticks_to_stop & TICKS_MASK) - 27
+        return result

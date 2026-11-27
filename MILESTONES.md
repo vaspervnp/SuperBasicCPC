@@ -1,0 +1,261 @@
+# Milestones
+
+The plan for building SuperBasic CPC. The design is described in
+[README.md](README.md).
+
+## Why this order
+
+1. **The runtime and the language first, the IDE after.** Speed in games is
+   decided by the generated code and the sprite routines, not by the editor.
+   These are tried first, through a compiler on the PC.
+2. **The language is frozen before a compiler is written in assembly.** The
+   reference compiler in Python changes in minutes; the native one in Z80 does
+   not. A real demo game (M3) is the test of the language before the freeze.
+3. **The reference compiler judges the native one.** Both must produce the same
+   bytes from the same source, so checking the native compiler is automatic.
+
+Every milestone ends with something that runs and can be shown.
+
+| # | Milestone | Size | Depends on | State |
+|---|---|---|---|---|
+| M0 | Infrastructure and toolchain | Small | — | Done, except the licence |
+| M1 | Language specification and runtime core | Medium | M0 | |
+| M2 | Reference compiler on the PC | Large | M1 | |
+| M3 | Game library and first game | Large | M2 | |
+| M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | |
+| M5 | Native compiler | Very large | M3, M4 | |
+| M6 | Build to disc and debugging | Medium | M5 | |
+| M7 | Advanced features | Large | M6 | |
+| M8 | Finishing and version 1.0 | Medium | M7 | |
+
+Sizes are relative to each other, not estimates of time.
+
+---
+
+## M0 — Infrastructure and toolchain
+
+**Goal:** from `make` to a binary that runs in an emulator, and the assumptions
+of the memory map checked.
+
+- [x] Folder layout, `.gitignore`
+- [ ] Choice of licence
+- [x] Assembler: RASM
+- [x] `Makefile`: assemble → binary with an AMSDOS header → Extended DSK image
+      (iDSK, completed by `tools/dsk_ext.py`)
+- [x] Emulator: Caprice32, for running by hand (`make run`) and headless with
+      screenshots (`make shot`)
+- [x] Test harness in Python on a Z80 emulator: load a binary, call a routine,
+      check registers, memory and T-states (`tools/z80test.py`, `make test`)
+- [x] A "hello" in assembly that loads with `RUN"SB"` and prints through the firmware
+- [x] Experiments: `HIMEM`, loading at low addresses, banks `&C4–&C7`, code
+      running inside a bank with the firmware and AMSDOS active (`make probe`)
+- [x] `docs/MEMORY.md` with the memory map and the findings
+
+**Done when:** one `make run` builds the disc and opens the emulator with the
+program running; one `make test` passes at least one test of a Z80 routine; the
+bank experiments are recorded with their results.
+
+**Outcome:** every assumption held in Caprice32. One gain: offering AMSDOS the
+memory up to `&B0FF` leaves the program 1280 bytes more than the first plan,
+with free memory ending at `&ABFB`. Nothing has been run on a real 6128.
+
+---
+
+## M1 — Language specification and runtime core
+
+**Goal:** a written specification of the language, and the routines every
+program needs.
+
+Specification:
+
+- [ ] `docs/LANGUAGE.md`: grammar (EBNF), types, label rules, operator
+      precedence, list of errors
+- [ ] `docs/TOKENS.md`: the token table, shared by the editor and both compilers
+- [ ] `docs/CODEGEN.md`: register conventions, calling the runtime, the code
+      pattern for each statement
+- [ ] The fixed-point format decided, with its cost measured
+
+Runtime:
+
+- [ ] Start-up (`KL ROM WALK`, top of memory, stack), exit, jump table at fixed
+      positions
+- [ ] 16-bit arithmetic: multiplication (done in M0), division, remainder,
+      signed comparisons
+- [ ] Printing a number and a string, `locate`, `cls`
+- [ ] `mode`, `ink`, `border`, `pen`, `paper`, `frame`
+- [ ] `rnd`, `abs`, `sgn`, `min`, `max`
+- [ ] Unit tests for every routine, with boundary values
+
+**Done when:** a program written by hand in assembly, following `CODEGEN.md`
+and calling only the runtime, runs correctly in the emulator.
+
+---
+
+## M2 — Reference compiler on the PC (`sbc`)
+
+**Goal:** `sbc game.sb -o game.dsk` produces a program for the CPC.
+
+- [ ] Lexer/tokenizer according to `TOKENS.md`
+- [ ] Parser with error messages that give line and column
+- [ ] First pass: labels, variables, constants, code sizes
+- [ ] Second pass: code generation
+- [ ] Labels: `:name`, `goto`, `gosub`/`return`, `on … goto/gosub`, `@name`
+- [ ] Integer expressions, with constants computed at compile time
+- [ ] `if/else/endif`, `while/wend`, `repeat/until`, `for/next`
+- [ ] `const`, `byte`, `dim` (1 and 2 dimensions), 8-bit operations for bytes
+- [ ] `print`, `peek`/`poke`/`dpeek`/`dpoke`, `call`, `inline`
+- [ ] `data`/`read`/`restore label`, `incbin`
+- [ ] Basic strings of fixed capacity
+- [ ] A listing with addresses and the code generated for each line (`--listing`)
+- [ ] Test suite: every program has an expected output and is checked in the
+      Z80 emulator
+- [ ] Benchmarks against Locomotive BASIC (loops, arithmetic, arrays, calls)
+
+**Done when:** the whole suite passes and the benchmark figures are recorded in
+`docs/BENCHMARKS.md`. From then on, claims about speed rest on those figures.
+
+**Risk:** if the figures disappoint, the code generation model is revised here,
+while the compiler is still in Python.
+
+---
+
+## M3 — Game library and first game
+
+**Goal:** a complete, playable game written entirely in SuperBasic.
+
+- [ ] Table of screen line addresses for the three modes
+- [ ] `blit`, `blitm`, `blitx`, clipped at the edges of the screen
+- [ ] Sprite manager: `sprite`, `sprite off`, `sprites draw`, saving and
+      restoring the background
+- [ ] `collide(a,b)`
+- [ ] Tiles: `tileset`, `tile`, `map draw`, `mapget`
+- [ ] `key(n)` with a direct keyboard scan, `joy(n)`, `inkey$`
+- [ ] `sound`, `env`, simple sound effects (`sfx`)
+- [ ] Fixed point, and `sin`/`cos` from a table
+- [ ] `plot`, `line`, `fill`
+- [ ] A tool that turns a PNG image into CPC sprite and tile data
+- [ ] Demo game 1 (original, one screen) in `examples/`
+- [ ] Measured: how many sprites of a given size fit in one 50 Hz frame
+- [ ] `LANGUAGE.md` revised with what writing the game showed
+
+**Done when:** the game runs steadily at 50 Hz in the emulator and the language
+is declared frozen for 1.0 (except the features of M7).
+
+---
+
+## M4 — Editor on the CPC
+
+**Goal:** a program is written, saved and loaded again on the CPC itself. It
+does not depend on the compiler and can go on alongside M2–M3.
+
+- [ ] Loader that puts the runtime in base memory and the IDE in the banks
+- [ ] System page routines for reaching the source from code inside a bank
+- [ ] Fast text renderer for Mode 2, scrolling through the CRTC
+- [ ] Text buffer in banks 6–7, inserting and deleting lines
+- [ ] Tokenizer and detokenizer in Z80 (the same token table as `sbc`)
+- [ ] Cursor movement, insert and overwrite, splitting and joining lines,
+      automatic indentation
+- [ ] Status line: file name, line and column, free memory
+- [ ] Saving and loading ASCII through AMSDOS, disc catalogue
+- [ ] Label navigator (`f7`)
+- [ ] Blocks: mark, cut, copy, paste
+- [ ] Search and replace
+- [ ] Switch to Mode 1 with syntax colouring
+- [ ] Tests: the Z80 tokenizer gives the same bytes as `sbc`'s for the whole suite
+
+**Done when:** the source of the M3 game is loaded, changed and saved in the
+editor with nothing lost, and scrolling stays smooth in a file that fills the
+room available.
+
+**Risk:** the editor not fitting in 16K. Measured early, as soon as the
+renderer, the buffer and the tokenizer exist.
+
+---
+
+## M5 — Native compiler
+
+**Goal:** `f5` in the editor compiles and runs the program; `ESC` returns.
+
+- [ ] Parser and code generation in Z80, built on `CODEGEN.md`
+- [ ] Symbol table in bank 5
+- [ ] Writing the code to base memory from inside a bank
+- [ ] Two passes, with a sign of progress
+- [ ] Error report: the cursor on the line, the message on the status line
+- [ ] Running: entering the program and a clean return (screen, colours,
+      interrupts, banks)
+- [ ] Stopping with `ESC` in debug mode
+- [ ] `incbin` from disc while compiling
+- [ ] Differential tests: for every program of the suite, the native compiler
+      and `sbc` produce identical bytes
+- [ ] Compile time measured for the M3 game
+
+**Done when:** the M3 game is written, compiled and run entirely on the CPC,
+and the differential tests pass.
+
+**Risk:** the largest piece of assembly in the project. If the compiler with
+its symbol table does not fit in one bank, the choices are: less room for
+source, a compiler in two phases loaded one after the other, or requiring a
+memory expansion.
+
+---
+
+## M6 — Build to disc and debugging
+
+**Goal:** giving out a finished game, and finding errors without guessing.
+
+- [ ] `f9`: a stand-alone binary (runtime and program) that runs with `RUN"NAME"`
+- [ ] Release mode: no checks for `ESC` or bounds
+- [ ] Run-time errors in debug mode (array bounds, division by zero, stack
+      overflow), returning to the source line
+- [ ] Address → line table
+- [ ] Showing the values of variables after a stop
+- [ ] Only the parts of the runtime a program uses are written out
+- [ ] Optional: an immediate window that runs one statement
+
+**Done when:** a disc holding only the built game starts on a clean 6128, and a
+deliberate bounds error takes the cursor to the right line.
+
+---
+
+## M7 — Advanced features
+
+**Goal:** what a larger game needs. Each item stands alone; the order will
+follow what the demo games ask for.
+
+- [ ] `proc`/`endproc` with parameters and local variables
+- [ ] Local labels `:.name`
+- [ ] The full set of string functions
+- [ ] `every n gosub label` and `after n gosub label` on the interrupts
+- [ ] Data in the extra banks (`bank`), with memory expansions supported
+- [ ] Sprites with pixel accuracy (pre-shifted)
+- [ ] Double buffering with screen swapping
+- [ ] Scrolling the screen through the CRTC
+- [ ] Music playback from a tracker
+- [ ] `include "file"` for programs in several files
+- [ ] Demo game 2 (with scrolling and music)
+
+**Done when:** the second demo game is playable and uses at least scrolling,
+music and procedures.
+
+---
+
+## M8 — Finishing and version 1.0
+
+- [ ] Peephole optimisation, and the benchmarks run again
+- [ ] User manual, command reference, a "your first game" guide
+- [ ] Help inside the editor (`f1`)
+- [ ] A real CPC 6128
+- [ ] Behaviour with a full disc, full memory, read errors
+- [ ] Release disc image with examples
+- [ ] Optional: a ROM version for ROM boards
+- [ ] Optional: stand-alone binaries checked on a 464/664
+
+**Done when:** someone who has not seen the project follows the guide and gets
+a sprite moving with the joystick, without help.
+
+---
+
+## Outside 1.0
+
+Floating point, compatibility with Locomotive BASIC programs, Plus/GX4000
+graphics (hardware sprites), networking, a built-in sprite designer.
