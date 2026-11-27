@@ -51,9 +51,10 @@ fl_load_open:
         ld (e_len),a
         ld (f_cut),a
         ld (f_skip),a
+        ld (f_bad),a
 fl_load_char:
         call CAS_IN_CHAR
-        jr nc,fl_load_end
+        jr nc,fl_load_stopped
         cp #1A
         jr z,fl_load_end        ; the end of a text file
         cp 13
@@ -85,6 +86,17 @@ fl_load_put:
 fl_load_one:
         call fl_put
         jr fl_load_char
+fl_load_stopped:
+        ; No more: the end of the file (#0F, or #1A in a text), or the disc
+        ; could not be read. AMSDOS has said so on the screen, and been
+        ; told to give up.
+        and #7F
+        cp #0F
+        jr z,fl_load_end
+        cp #1A
+        jr z,fl_load_end
+        ld a,1
+        ld (f_bad),a
 fl_load_end:
         ; A last line with no line end after it, or a file with no lines.
         ld a,(e_len)
@@ -99,15 +111,28 @@ fl_load_last:
         call fl_line
 fl_load_close:
         call CAS_IN_CLOSE
-        call fl_named
         call ed_first
-        ld hl,msg_loaded
+        ld a,(f_bad)
+        or a
+        jr nz,fl_load_bad
+        ld hl,msg_loaded_cut
         ld a,(f_cut)
         or a
-        jr z,fl_load_say
-        ld hl,msg_loaded_cut
-fl_load_say:
+        jr nz,fl_load_part
+        call fl_named
+        ld hl,msg_loaded
         ld (v_message),hl
+        ret
+fl_load_bad:
+        ld hl,msg_read_error
+        call fl_failed
+        ld hl,msg_read_error
+fl_load_part:
+        ; What is in memory is not the file: it loses the file's name, so
+        ; that a save does not write it over the file without being told to.
+        ld (v_message),hl
+        xor a
+        ld (f_name),a
         ret
 
 ; A character of the file, in C, joins the line being read.
@@ -308,6 +333,7 @@ msg_saving:     defb 10,' Saving...'
 msg_loaded:     defb 8,' Loaded.'
 msg_loaded_cut: defb 37,' Loaded, but not all of it as it was.'
 msg_saved:      defb 7,' Saved.'
-msg_no_file:    defb 14,' No such file.'
+msg_no_file:    defb 26,' No such file, or no disc.'
+msg_read_error: defb 43,' Read error: only a part of it is in memory.'
 msg_not_saved:  defb 29,' Not saved: the disc refused.'
 msg_key:        defb 13,' Press a key.'

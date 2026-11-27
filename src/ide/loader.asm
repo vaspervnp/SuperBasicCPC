@@ -82,10 +82,15 @@ ld_failed:
 ld_say:
         ld a,(hl)
         or a
-        ret z                   ; back to BASIC
+        jr z,ld_stay
         call TXT_OUTPUT
         inc hl
         jr ld_say
+        ; There is no BASIC to go back to: the runtime may lie where it
+        ; works, and a return resets the machine with the message still
+        ; unread. It stays on the screen.
+ld_stay:
+        jr ld_stay
 
 ; Load the file whose name (8 characters) is at HL to DE.
 ; Out: no carry if it could not be
@@ -106,7 +111,9 @@ ld_top:         defw 0
 ld_runtime:     defb 'SBRT.BIN'
 ld_ide:         defb 'SBED.BIN'
 ld_compiler:    defb 'SBCP.BIN'
-ld_message:     defb 'SuperBasic: SBRT.BIN, SBED.BIN or SBCP.BIN is missing.',13,10,0
+ld_message:     defb 13,10,'SuperBasic cannot start: SBRT.BIN,',13,10    ; lines of a screen 40 across
+                defb 'SBED.BIN or SBCP.BIN is missing or',13,10
+                defb 'cannot be read. Reset the machine.',13,10,0
 
         ifdef KEY_SCRIPT
 ; What stands in for KM WAIT KEY: the next key of the script. It lies in

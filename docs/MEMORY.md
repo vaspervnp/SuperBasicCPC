@@ -45,7 +45,7 @@ run under BASIC, so both are available to it.
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
 | `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1A1F` | 6.3K | Runtime library (5,729 bytes so far in M7) |
+| `&0100–&1A1F` | 6.3K | Runtime library (5,735 bytes so far in M7) |
 | `&1A20–&1ABF` | 160 | The sound: voices, envelopes, what the chip was last given |
 | `&1AC0–&1AFF` | 64 | The timers of `every` and `after` |
 | `&1B00–&1BFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give |

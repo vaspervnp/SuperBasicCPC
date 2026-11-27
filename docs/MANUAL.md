@@ -248,7 +248,7 @@ section 10, and [COMPILER.md](COMPILER.md).
 
 | What happens | What to do |
 |---|---|
-| `SuperBasic: SBRT.BIN, SBED.BIN or SBCP.BIN is missing.` | The disc `RUN"SB` was typed on has not got all four `.BIN` files |
+| `SuperBasic cannot start: SBRT.BIN, SBED.BIN or SBCP.BIN is missing or cannot be read. Reset the machine.` | The disc `RUN"SB` was typed on has not got all four `.BIN` files, or one of them is damaged. The message stays until the machine is reset (`CTRL`, `SHIFT` and `ESC`) |
 | A message on the status line and the cursor on a line, after `f5`, `f6` or `f9` | A mistake in the program: section 9 of [LANGUAGE.md](LANGUAGE.md) |
 | *Program too large* | The code, the variables and a stack do not fit: smaller arrays, fewer pictures. On the CPC the list of names counts too: the same program may fit when compiled on a PC |
 | *Too many names* | Shorter names help a little, fewer help more; or compile on a PC |
@@ -256,11 +256,41 @@ section 10, and [COMPILER.md](COMPILER.md).
 | The program stops with the cursor on a line | One of the checks of section 4: the status line says which, and `CTRL-W` shows the variables |
 | The program is slow | Section 8 |
 | The machine hangs or resets when the program runs | The program ran into its data, or poked where it should not. The text is lost unless it was saved |
-| A message of the disc system in the middle of the screen (`Drive A: disc missing`, `Retry, Ignore or Cancel?`) | It is AMSDOS that asks, and it is answered as in BASIC. The editor draws its screen again afterwards |
+| A message of the disc system in the middle of the screen (`Drive A: read fail`, `Retry, Ignore or Cancel?`) | It is AMSDOS that asks, and it is answered as in BASIC: `R`, `I` or `C`. The editor draws its screen again afterwards |
 
-What a full disc, a disc taken out in the middle of a save, or a file that
-cannot be read do to the editor has not been tried one by one yet. Until
-it has: keep a second copy of anything that took long to write.
+### The disc
+
+What the editor does when the disc says no. Each of these was tried in
+Caprice32 on discs made for it, one with a kilobyte free and two with a
+sector that cannot be read (`make trouble` does it all again, with a
+screenshot of each), and in the tests with a disc that fails on purpose.
+
+| What was done | What happens |
+|---|---|
+| `f3`, and a sector of the file cannot be read; `C` for Cancel | *Read error: only a part of it is in memory*. The lines before the bad sector are in the editor, **without the file's name**: `f2` asks for a name with none offered, so the part does not go over the whole file by a slip of the hand |
+| The same, and `I` for Ignore | The file is loaded to its end, with whatever the disc gave for the bad sector |
+| `f3`, and a file too long for the editor, or with lines it cannot store | *Loaded, but not all of it as it was*, and no name either |
+| `f3` with a name that is not on the disc, or a drive with no disc in it | *No such file, or no disc*. The text that was in the editor is still there |
+| `f2` to a disc with no room for the text | *Not saved: the disc refused*. The text is in memory as it was, still marked `*`. A file of that name on the disc is as it was, and nothing is left behind: the disc had as many free kilobytes after as before. Put in a disc with room and press `f2` again |
+| `f9` to a disc with no room | The same: *Not saved: the disc refused*, and nothing on the disc |
+| `f5`, and the program's own `save` finds the disc full, or its `load` a sector that cannot be read | The program stops at that line: *Cannot read or write the file*. Built with `f9`, it goes on with nothing saved or loaded: a program cannot ask whether it worked |
+| `f5`, and a file of an `incbin` cannot be read | *Cannot read the file*, with the cursor on the line |
+| `RUN"SB` on a disc without one of the four files | The message at the top of this section |
+
+Not tried: a disc that is write-protected, a disc taken out in the middle
+of a save, a directory with all its 64 names in use (in the tests the
+editor answers a file that cannot be closed as it answers a full disc),
+and all of it on a real drive.
+
+### Memory
+
+| What was done | What happens |
+|---|---|
+| Typing with the text full | *Memory full*: no new line is taken. Delete something, or save and split the program |
+| Copying more than the clipboard holds | *The clipboard is full: not all was taken* |
+| A program too large, or with too many names | *Program too large*, *Too many names*: section 9 |
+| A program that calls itself for ever, or has no memory left as it runs | With `f5`: *Stack full*, and the cursor on the line. Built with `f9` nothing looks, and the machine hangs or resets |
+| More sprites than there is room to keep what they cover | The sprite that has no room is not drawn. Nothing says so |
 
 ## 11. What is not there
 

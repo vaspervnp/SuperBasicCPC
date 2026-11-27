@@ -13,6 +13,8 @@
 #                 run headless three ways, one screenshot each
 #   make bench    bench/bench.sb and bench/bench.bas run in Caprice32, a
 #                 screenshot of each with its times (docs/BENCHMARKS.md)
+#   make trouble  the editor on discs that are full or cannot be read, in
+#                 Caprice32: a screenshot of each case in build/shots/trouble
 #   make clean
 #
 # Tools: RASM, iDSK, Python 3 with the z80 package, Caprice32 (snap).
@@ -29,7 +31,7 @@ SHOTS   := $(abspath $(BUILD))/shots
 SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
-.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide
+.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide trouble
 all: $(DSK) ide
 
 # $(call asm,source,binary,symbols[,more options])
@@ -169,6 +171,10 @@ shot-ide: $(IDE_DSK) FORCE
 	@$(IDSK) $(BUILD)/sbide_keys.dsk -i $(BUILD)/ide/SBT.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
 	@$(PYTHON) -I tools/dsk_ext.py --fit $(BUILD)/sbide_keys.dsk
 	$(call shot,$(BUILD)/sbide_keys.dsk,run\"sbt,ide,$(SHOT_KEYS))
+
+# What the editor does when the disc says no (docs/MANUAL.md, section 10).
+trouble: $(IDE_DSK)
+	$(PYTHON) tools/trouble.py
 
 # --- tests in a Z80 emulator ------------------------------------------------
 

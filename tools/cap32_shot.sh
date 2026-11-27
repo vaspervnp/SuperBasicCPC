@@ -4,6 +4,8 @@
 # Runs inside the snap (the Makefile does this):
 #   snap run --shell caprice32.launcher -c "SB_DSK=... bash tools/cap32_shot.sh [delay]"
 # delay    = number of Z keys typed as a wait (default 300).
+# SB_KEY   = the key typed as a wait in place of Z: C answers AMSDOS's
+#            "Retry, Ignore or Cancel?" (tools/trouble.py).
 # SB_DSK   = the disc image (default build/sb.dsk). It must be under $HOME:
 #            the snap is strictly confined.
 # SB_TYPE  = the line typed at the BASIC prompt (default run"sb).
@@ -12,7 +14,7 @@
 # SB_TIMEOUT (seconds, default 40) ends the run if Caprice32 does not quit.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DELAY=$(printf 'z%.0s' $(seq 1 "${1:-300}"))
+DELAY=$(printf "${SB_KEY:-z}%.0s" $(seq 1 "${1:-300}"))
 SHOTS="${SB_SHOTS:-$ROOT/build/shots}"
 mkdir -p "$SHOTS"
 export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy

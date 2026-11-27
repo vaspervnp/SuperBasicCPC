@@ -88,6 +88,19 @@ class Faults(unittest.TestCase):
         self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Division by zero')
         self.assertEqual(ide.word('T_LINE'), 3)
 
+    def test_every_fault_has_its_words(self):
+        """The status line says exactly these, and nothing after them."""
+        for lines, words, where in (
+                (('dim t(3)', 'i = 4', 't(i) = 1'), ' Subscript out of range', 3),
+                (('a = 0', 'print 1 / a'), ' Division by zero', 2),
+                (('data 1', 'read a', 'read a'), ' Out of data', 3),
+                ((':again gosub again',), ' Stack full', 1),
+                (('print 1', 'load "none", &C000'), ' Cannot read or write the file', 2)):
+            ide = editor(*lines)
+            ide.type(F5, LOOK)
+            self.assertEqual(ide.looks[-1][STATUS].rstrip(), words)
+            self.assertEqual(ide.word('T_LINE'), where, words)
+
 
 class Values(unittest.TestCase):
     def ask(self, ide, what):
@@ -142,6 +155,45 @@ class Building(unittest.TestCase):
         self.assertEqual(ide.page, 0xC4)
         ide.type('x', LOOK)
         self.assertEqual(ide.looks[-1][3].rstrip(), 'x')
+
+    def test_a_disc_with_no_room_for_it(self):
+        ide = editor('print 1', 'print 2')
+        name = 'game'                                    # asked for once: after that it is offered
+        for trouble in (dict(room=100), dict(close_fails=True), dict(disc_full=True)):
+            for field, value in trouble.items():
+                setattr(ide, field, value)
+            ide.type(F9, name, RETURN, LOOK)
+            name = ''
+            self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Not saved: the disc refused.', trouble)
+            self.assertEqual(ide.files, {})
+            self.assertEqual([row.rstrip() for row in ide.looks[-1][:3]], ['print 1', 'print 2', ''])
+            for field in trouble:
+                delattr(ide, field)
+        self.assertEqual(ide.closed, ['out abandoned', 'out abandoned'])
+        ide.type(F9, RETURN, LOOK)                       # another disc
+        self.assertIn('Built', ide.looks[-1][STATUS])
+        self.assertEqual(list(ide.files), ['GAME.BIN'])
+
+    def test_incbin_of_a_file_that_cannot_be_read(self):
+        ide = editor('x = 1', 'end', ':shape incbin "shape.bin"')
+        ide.files['SHAPE.BIN'] = bytes(range(40))
+        ide.headers.add('SHAPE.BIN')
+        ide.bad_after = 10
+        ide.type(F5, LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Cannot read the file')
+        self.assertEqual(ide.word('T_LINE'), 3)
+        self.assertEqual(ide.closed[-1], 'in abandoned')
+        # f6 only asks how long such a file is: it does not read it.
+        ide.type(F6, LOOK)
+        self.assertIn('No errors', ide.looks[-1][STATUS])
+        # A file without a header is read to its end, by f6 too.
+        ide.headers.clear()
+        ide.bad_after = 10
+        ide.type(F6, LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Cannot read the file')
+        ide.bad_after = None
+        ide.type(F6, LOOK)
+        self.assertIn('No errors', ide.looks[-1][STATUS])
 
     def test_a_name_with_its_ending_and_a_program_with_an_error(self):
         ide = editor('print 1')

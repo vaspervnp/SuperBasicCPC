@@ -43,7 +43,7 @@ ERRORS = {
     20: 'Step is zero', 21: 'File not found', 22: 'Program too large',
     23: 'Too many names', 24: 'String expression too complex',
     25: 'Not in this version yet', 26: 'Bad picture row', 27: 'Expression too complex',
-    28: 'Procedure in the wrong place',
+    28: 'Procedure in the wrong place', 29: 'Cannot read the file',
 }
 
 
@@ -2382,8 +2382,10 @@ class Compiler:
         try:
             with open(path, 'rb') as f:
                 data = f.read()
-        except OSError:
+        except FileNotFoundError:
             self.lex.error(21, name_position, name.decode('latin-1'))
+        except OSError:
+            raise CompileError(29, self.line_number, 1, name.decode('latin-1')) from None
         self.raw(data, 'incbin')
 
     # Text, screen, memory.

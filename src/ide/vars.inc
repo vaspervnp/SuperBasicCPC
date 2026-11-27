@@ -58,6 +58,7 @@ f_name:         defs 14         ; the file's name: a length byte, then up to 12 
 f_ask:          defs 14
 f_cut:          defs 1
 f_skip:         defs 1
+f_bad:          defs 1          ; the disc could not be read to the file's end
 
 ; prompt.asm
 p_question:     defs 2

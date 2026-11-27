@@ -176,6 +176,16 @@ class CommandLine(unittest.TestCase):
             self.assertIn('bad.sb:2:10: error 1: Syntax error', done.stderr)
             self.assertFalse(os.path.exists(os.path.join(folder, 'bad.bin')))
 
+    def test_a_file_that_cannot_be_read(self):
+        """INCBIN of something that is there and is no file to read: error
+        29, as on the CPC for a sector that cannot be read."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, 'SHAPE.BIN'))
+            with self.assertRaises(CompileError) as caught:
+                compile_source('x = 1\n:shape incbin "SHAPE.BIN"\n', runtime_entries(), folder)
+        self.assertEqual((caught.exception.number, caught.exception.line), (29, 2))
+
 
 if __name__ == '__main__':
     unittest.main()

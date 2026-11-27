@@ -124,7 +124,7 @@ with `sbc` and not on the CPC.
 | Names and labels | 6.6K at most, in base memory above `&8000`: a variable, a constant or a procedure takes its name and 12 bytes, a label its name and 11, a parameter or a `local` one byte more. Past that: *Too many names*. 127 procedures with a parameter each take 6.1K |
 | The compiler's own labels | Each `IF`, loop, procedure or comparison that needs a place to jump to takes one; every 128 of them take 256 bytes of the same 6.6K, and there may be 2,048. Past that: *Too many names* as well |
 | The program | It must end below its own names, which lie 4.6K below the top of memory (the compiler's tokens, trees and stack are above them): 30K for the program and its names together on a 6128 with AMSDOS alone. Past that: *Program too large* |
-| `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records |
+| `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records. If the disc cannot be read to the end of the file, or the file is shorter than its header says: *Cannot read the file* (29). `f6` only asks a file with a header how long it is, so it is `f5` or `f9` that finds this |
 
 And one that both compilers have, new with this one: brackets (of an
 expression, a subscript or a function's arguments) nested more than 16 deep
@@ -207,7 +207,7 @@ What the tests found, in the order they found it:
 ## Not done
 
 - Nothing was run on a real CPC.
-- `incbin` from a disc was tried in Caprice32 with one small file.
+- `incbin` from a disc was tried in Caprice32 with one small file, and with one of 3K that has a sector that cannot be read.
 - The compiler's page has 2.2K left for the rest of M7.
 - `CTRL-W` does not show a parameter or a `local` of a procedure, nor an
   array of strings.

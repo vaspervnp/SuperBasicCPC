@@ -99,6 +99,13 @@ class Files(ToolCase):
         m.type(F3, 'odd', RETURN)
         self.assertEqual(self.text(), ['x = ? + ?', 'y' * 252, 'ok'])
         self.assertIn('not all of it', self.status())
+        # What is in memory is not the file: it has not got the file's name,
+        # and a save with no name typed writes nothing over the file.
+        m.type(DOWN)
+        self.assertIn('(no name)', self.status())
+        m.type(F2, RETURN)
+        self.assertEqual(m.files['ODD'][:4], b'x = ')
+        self.assertEqual(len(m.files), 1)
 
     def test_no_such_file(self):
         m = self.m
@@ -140,6 +147,63 @@ class Files(ToolCase):
         self.assertEqual(self.text(), ['typed'])
         m.type(DOWN)
         self.assertIn('*', self.status())
+
+    def test_a_disc_that_cannot_be_read(self):
+        """A sector that cannot be read in the middle of a file: AMSDOS says
+        so, and is told to cancel. That is not the end of the file."""
+        m = self.m
+        m.files['GAME.SB'] = b'one\r\ntwo\r\nthree\r\nfour\r\n'
+        m.bad_after = 12
+        m.printed()
+        m.type(F3, 'game.sb', RETURN, LOOK)
+        self.assertIn('read fail', m.printed())
+        self.assertIn('Read error', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), ['one', 'two', 'th'])
+        self.assertEqual([row.rstrip() for row in m.looks[-1][:4]], ['one', 'two', 'th', ''])
+        self.assertEqual(m.closed, ['in'])
+        m.type(DOWN)
+        self.assertIn('(no name)', self.status())
+        # A save does not offer the file's name: the whole file is not written over by a part.
+        m.bad_after = None
+        m.type(F2, RETURN)
+        self.assertEqual(m.files['GAME.SB'], b'one\r\ntwo\r\nthree\r\nfour\r\n')
+        m.type(F3, 'game.sb', RETURN)
+        self.assertEqual(self.text(), ['one', 'two', 'three', 'four'])
+        m.type(DOWN)
+        self.assertIn('GAME.SB', self.status().upper())
+
+    def test_a_disc_that_fills_up(self):
+        """No room for all of the text: nothing is saved, the file that was
+        there is as it was, and the text is still in memory, not saved."""
+        m = self.m
+        m.files['KEEP.SB'] = b'old\r\n'
+        m.type(F3, 'keep.sb', RETURN, 'new and longer ')
+        m.room = 6
+        m.type(F2, RETURN)
+        self.assertIn('Not saved', self.status())
+        self.assertEqual(m.files, {'KEEP.SB': b'old\r\n'})
+        self.assertEqual(m.closed[-1], 'out abandoned')
+        self.assertEqual(self.text(), ['new and longer old'])
+        m.type(DOWN)
+        self.assertIn('*', self.status())
+        # Another disc, with room: the same keys save it.
+        m.room = None
+        m.type(F2, RETURN)
+        self.assertIn('Saved', self.status())
+        self.assertEqual(m.files['KEEP.SB'], b'new and longer old\r\n')
+
+    def test_a_directory_that_is_full(self):
+        """The disc takes the text and then cannot close the file."""
+        m = self.m
+        self.write('typed')
+        m.close_fails = True
+        m.type(F2, 'x', RETURN)
+        self.assertIn('Not saved', self.status())
+        self.assertEqual(m.files, {})
+        self.assertEqual(m.closed[-1], 'out abandoned')
+        m.type(DOWN)
+        self.assertIn('*', self.status())
+        self.assertEqual(self.text(), ['typed'])
 
     def test_catalogue(self):
         m = self.m

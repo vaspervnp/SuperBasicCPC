@@ -353,6 +353,8 @@ make ide      build/sbide.dsk: the editor and the compiler, with the
               examples as text files
 make run-ide  boot it in Caprice32; make shot-ide KEYS='...' types keys
               into it and takes a screenshot
+make trouble  the editor on discs that are full or cannot be read, in
+              Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler
               in a Z80 emulator; documents checked against code
 make costs    T-states of runtime routines, compiled statements and sprites

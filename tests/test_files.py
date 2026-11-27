@@ -83,6 +83,31 @@ print b(1) + b(3)
         computer, lines, _ = run('save "x", &C000, 10\nprint "b"', debug=True, break_=True, disc_full=True)
         self.assertEqual(computer.peek(0x40 + 13)[0], 55)
 
+    def test_a_disc_that_cannot_be_read_is_not_the_end_of_a_file(self):
+        """A file without a header is read byte by byte to its end: a sector
+        that cannot be read is no end."""
+        source = 'dim byte t(9)\nprint "a"\nload "NOTES", @t(0)\nprint "b"; t(0); t(1); t(2)'
+        computer, lines, _ = run(source, {'NOTES': bytes([5, 6, 7, 8])}, debug=True, break_=True, bad_after=2)
+        self.assertEqual(lines[0], 'a')
+        self.assertNotIn('b560', lines)
+        self.assertEqual(computer.peek(0x40 + 13)[0], 55)
+        self.assertEqual(computer.word(0x40 + 14), 3)
+        self.assertEqual(computer.closed, ['in abandoned'])
+        # On its own the program goes on, with what was read before.
+        computer, lines, _ = run(source, {'NOTES': bytes([5, 6, 7, 8])}, bad_after=2)
+        self.assertEqual(lines[:2], ['a', 'b560'])
+        # And a file with a header.
+        computer, lines, _ = run(source, {'NOTES': bytes([5, 6, 7, 8])}, {'NOTES'}, debug=True, break_=True,
+                                 bad_after=0)
+        self.assertEqual(computer.peek(0x40 + 13)[0], 55)
+        self.assertEqual(computer.closed, ['in abandoned'])
+
+    def test_a_file_that_cannot_be_closed(self):
+        computer, lines, _ = run('save "x", &C000, 10\nprint "b"', debug=True, break_=True, close_fails=True)
+        self.assertEqual(computer.peek(0x40 + 13)[0], 55)
+        self.assertEqual(computer.closed, ['out', 'out abandoned'])
+        self.assertEqual(computer.files, {})
+
     def test_the_address_of_an_element(self):
         _, lines, program = run('''
 dim a(3), m(2, 2)

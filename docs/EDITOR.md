@@ -70,7 +70,9 @@ the status line says which it is, and the line can be corrected.
 
 A file is another matter: it is read whole. A character of it that cannot be
 stored becomes `?`, a line too long loses its end, and the status line says
-that the text is not all as it was in the file.
+that the text is not all as it was in the file. Such a text does not take
+the file's name: a save asks for one, and so cannot put what is left over
+the file itself without being told to.
 
 ## Files
 
@@ -80,6 +82,15 @@ becomes two spaces, and `&1A` or the end of the file ends the text. A CPC
 text file has no length of its own, only a number of 128-byte records, so a
 file written on a PC needs the `&1A`: `tools/sbtext.py` copies a file that
 way.
+
+If the disc cannot be read to the end of the file (AMSDOS says `read fail`
+and is told to cancel), the lines read so far are the text, the status line
+says *Read error: only a part of it is in memory*, and that text has no
+name either. A save that the disc refuses (no room, no disc) leaves the
+text as it was and marked as not saved; AMSDOS writes to a file of another
+name and gives it the right one only when all is on the disc, so the file
+that was there is not harmed. [MANUAL.md](MANUAL.md), section 10, has each
+case and what was tried.
 
 Files are read and written a character at a time through AMSDOS, which is
 slow: the 6.6K of Star Catcher loads in 7.5 seconds and saves in 6.7; a text

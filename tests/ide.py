@@ -86,6 +86,7 @@ class Ide(Runtime):
         self.headers = set()                            # the files that have a header
         self.reading = None
         self.writing = None
+        self.closed = []                                # how each file was left
         self.flybacks = 0
         for code in range(256):
             self.poke(ROM_MATRICES + code * 8, glyph(code))
@@ -170,16 +171,26 @@ class Ide(Runtime):
             cpu.f = 0x00
 
     def _cas_in_char(self, cpu):
-        if self.reading:
+        if self.bad_after is not None and self.bad_after <= 0:
+            self.text += list(b'Drive A: read fail')        # AMSDOS says so itself
+            cpu.a, cpu.f = self.READ_FAIL, 0x00
+        elif self.reading:
             cpu.a = self.reading.pop(0)
             cpu.f = 0x01
+            if self.bad_after is not None:
+                self.bad_after -= 1
         else:
             cpu.a = 0x0F
             cpu.f = 0x00
 
     def _cas_in_close(self, cpu):
         self.reading = None
+        self.closed.append('in')
         cpu.f = 0x01
+
+    def _cas_in_abandon(self, cpu):
+        self.reading = None
+        self.closed.append('in abandoned')
 
     def _cas_out_open(self, cpu):
         if self.disc_full:
@@ -189,24 +200,44 @@ class Ide(Runtime):
         cpu.f = 0x01
 
     def _cas_out_char(self, cpu):
+        if self.room is not None and len(self.writing[1]) >= self.room:
+            cpu.a, cpu.f = 0x94, 0x00                       # the disc is full, and AMSDOS has said so
+            return
         self.writing[1].append(cpu.a)
         cpu.f = 0x01
 
     def _cas_out_direct(self, cpu):
         """A binary file: the memory as it is, with what is in the window."""
+        if self.room is not None and cpu.de > self.room:
+            cpu.a, cpu.f = 0x94, 0x00
+            return
         self.writing[1][:] = self.peek(cpu.hl, cpu.de)
         self.headers.add(self.writing[0])
         self.entry = cpu.bc
         cpu.f = 0x01
 
     def _cas_out_close(self, cpu):
+        if self.close_fails:                                # no room in the directory
+            cpu.a, cpu.f = 0x93, 0x00
+            return
         name, data = self.writing
         self.files[name] = bytes(data)
         self.writing = None
+        self.closed.append('out')
         cpu.f = 0x01
 
     def _cas_out_abandon(self, cpu):
         self.writing = None
+        self.closed.append('out abandoned')
+
+    # What can go wrong with the disc. bad_after: a sector cannot be read
+    # after so many bytes of a file (AMSDOS says "read fail", is told to
+    # cancel, and gives an error of the controller that it has reported).
+    # room: the bytes a file may have before the disc is full.
+    bad_after = None
+    READ_FAIL = 0xC8
+    room = None
+    close_fails = False
 
     def _cas_catalog(self, cpu):
         self.text += list(('CATALOGUE ' + ' '.join(sorted(self.files))).encode('latin-1'))

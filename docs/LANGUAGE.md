@@ -664,9 +664,10 @@ load "TITLE.SCR", &C000               ' a whole screen: 16K
 - AMSDOS needs 2K of memory while a file is open. They are taken just
   below the stack: a program must leave 2.5K free there, above its
   variables and what its sprites cover.
-- A file that is not there, a disc that is full, no room for the 2K: a
-  program run from the editor stops with error 55; a program on its own
-  goes on, with nothing loaded or saved. AMSDOS writes its own message on
+- A file that is not there, a disc that is full or cannot be read, no room
+  for the 2K: a program run from the editor stops with error 55; a
+  program on its own goes on, with nothing saved, and with nothing loaded
+  or only what was read before the disc failed. AMSDOS writes its own message on
   the screen.
 
 ### Scrolling
@@ -892,6 +893,7 @@ cursor there.
 | 26 | Bad picture row | In `pixels`: not a whole number of screen bytes, or a pen the mode does not have |
 | 27 | Expression too complex | Brackets inside brackets more than 16 deep |
 | 28 | Procedure in the wrong place | `proc` not first on its line, or inside a block or another procedure; `local` outside a procedure |
+| 29 | Cannot read the file | `incbin`: the file is there, and the disc could not be read to its end |
 
 With procedures, some of the others mean more: 10 is also a procedure, a
 parameter or a `local` named twice; 13 a call with too few or too many

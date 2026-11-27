@@ -28,7 +28,11 @@ rt_load_bytes:
         call CAS_IN_CHAR
         jr c,rt_load_byte
         cp #1A                  ; a byte that only looks like the end
-        jp nz,CAS_IN_CLOSE
+        jr z,rt_load_byte
+        and #7F
+        cp #0F                  ; the end of the file;
+        jp z,CAS_IN_CLOSE
+        jr rt_load_abandon      ; anything else: the disc could not be read
 rt_load_byte:
         ld (hl),a
         inc hl
@@ -67,7 +71,6 @@ rt_save:
         jr nc,rt_save_abandon
         call CAS_OUT_CLOSE
         ret c
-        jr rt_file_error
 rt_save_abandon:
         call CAS_OUT_ABANDON
         jr rt_file_error

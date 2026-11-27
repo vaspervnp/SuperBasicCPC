@@ -64,7 +64,10 @@ bd_error_copy:
         jr nz,bd_error_copy
         call bd_length
         ld a,(CP_ERROR)
-        cp 21                   ; AMSDOS has written on the screen
+        cp 21                   ; a file: AMSDOS has written on the screen
+        jr z,bd_error_wipe
+        cp 29
+bd_error_wipe:
         call z,sc_mode
         call ed_open
         ld hl,(CP_LINE)
@@ -535,6 +538,7 @@ bd_errors:
         defb 'Bad picture row',0
         defb 'Expression too complex',0
         defb 'Procedure in the wrong place',0
+        defb 'Cannot read the file',0
 
 msg_compiling:  defb 13,' Compiling...'
 msg_fine:       defb 12,' No errors: '
@@ -553,4 +557,4 @@ msg_faults:
         defb 12,' Out of data'
         defb 11,' Stack full'
         defb 9,' Stopped.'
-        defb 31,' Cannot read or write the file'
+        defb 30,' Cannot read or write the file'

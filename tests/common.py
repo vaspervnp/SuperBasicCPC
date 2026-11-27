@@ -70,6 +70,7 @@ class Runtime(Machine):
         self.files = {}                 # the disc: name -> bytes
         self.headers = set()            # the names of the files that have a header
         self.buffers = []               # the 2K each file was opened with
+        self.closed = []                # how each file was left: 'in', 'out', '... abandoned'
         self.disc_full = False
         for name, address in FIRMWARE.items():
             self.trap(address, self._recorder(name))
@@ -122,19 +123,35 @@ class Runtime(Machine):
             cpu.a, cpu.bc = 0x16, 0
 
     def _cas_in_direct(self, cpu):
+        if self.bad_after is not None:
+            cpu.a, cpu.f = self.READ_FAIL, 0x00
+            return
         self.poke(cpu.hl, self.reading)
         cpu.f = 0x01
 
     def _cas_in_char(self, cpu):
-        if self.reading:
+        if self.bad_after is not None and self.bad_after <= 0:
+            cpu.a, cpu.f = self.READ_FAIL, 0x00
+        elif self.reading:
             cpu.a, cpu.f = self.reading.pop(0), 0x01
+            if self.bad_after is not None:
+                self.bad_after -= 1
         else:
             cpu.a, cpu.f = 0x0F, 0x00
 
     def _cas_in_close(self, cpu):
+        self.closed.append('in')
         cpu.f = 0x01
 
-    _cas_in_abandon = _cas_in_close
+    def _cas_in_abandon(self, cpu):
+        self.closed.append('in abandoned')
+
+    # A sector that cannot be read: after so many bytes of a file, AMSDOS
+    # has said "read fail", was told to cancel, and gives this (an error of
+    # the disc controller, already reported).
+    bad_after = None
+    READ_FAIL = 0xC8
+    close_fails = False
 
     def _cas_out_open(self, cpu):
         self.buffers.append(cpu.de)
@@ -148,9 +165,13 @@ class Runtime(Machine):
         cpu.f = 0x01
 
     def _cas_out_close(self, cpu):
-        cpu.f = 0x01
+        self.closed.append('out')
+        cpu.f = 0x00 if self.close_fails else 0x01
 
-    _cas_out_abandon = _cas_out_close
+    def _cas_out_abandon(self, cpu):
+        self.closed.append('out abandoned')
+        if self.close_fails:
+            self.files.pop(self.writing, None)          # nothing of it is on the disc
 
     def printed(self):
         """The text printed since the last call of this, as a str."""

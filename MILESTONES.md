@@ -433,7 +433,26 @@ when one needs them.
 - [ ] Help inside the editor (`f1`). A page of the editor's keys has been
       there since M4; nothing on the language
 - [ ] A real CPC 6128
-- [ ] Behaviour with a full disc, full memory, read errors
+- [x] Behaviour with a full disc, full memory, read errors. Eleven cases
+      in Caprice32 on discs made for them (`make trouble`), and the same in
+      the tests with a disc that fails on purpose;
+      [docs/MANUAL.md](docs/MANUAL.md), section 10, has what happens in
+      each. Five things were wrong and are put right:
+      - a sector that could not be read was taken for the end of the file:
+        the editor said *Loaded* with a part of the text, kept the file's
+        name, and the next save would have put the part over the file.
+        The same in `load` of the runtime and in `incbin` of the compiler
+        (now error 29, *Cannot read the file*);
+      - a text that was cut as it was read kept the file's name too;
+      - AMSDOS's words stayed on the screen after an `incbin` it could not
+        read;
+      - *Cannot read or write the file* had a stray character after it;
+      - the loader's message about a missing file was gone at once: it
+        went back to a BASIC that was no longer there, and the machine
+        reset.
+
+      Not tried: a write-protected disc, a disc taken out in the middle of
+      a save, a full directory, and any real drive
 - [ ] Release disc image with examples
 - [ ] Optional: a ROM version for ROM boards
 - [ ] Optional: stand-alone binaries checked on a 464/664

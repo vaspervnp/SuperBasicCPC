@@ -355,7 +355,7 @@ sib_byte:
         pop bc
         jr c,sib_put
         cp #1A                  ; a byte that only looks like the end
-        jr nz,sib_close
+        jr nz,sib_failed        ; the file is shorter than it said, or cannot be read
 sib_put:
         call c_emit
         dec bc
@@ -364,11 +364,19 @@ sib_all:
         call CAS_IN_CHAR
         jr c,sib_all_put
         cp #1A
-        jr nz,sib_close
-sib_all_put:
-        call c_emit
-        jr sib_all
+        jr z,sib_all_put
+        and #7F
+        cp #0F                  ; the end of the file
+        jr nz,sib_failed
 sib_close:
         call CAS_IN_CLOSE
         pop iy
         ret
+sib_all_put:
+        call c_emit
+        jr sib_all
+sib_failed:
+        call CAS_IN_ABANDON
+        pop iy
+        ld a,29
+        jp c_error_line
