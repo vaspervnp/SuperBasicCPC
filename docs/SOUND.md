@@ -3,7 +3,10 @@
 What `sound`, `env`, `sfx` and `music` do, how a tune is written, and what
 it all costs. [examples/sound.sb](../examples/sound.sb) plays a tune of three
 channels with two effects over it; its notes are in
-[examples/sound.txt](../examples/sound.txt).
+[examples/sound.txt](../examples/sound.txt). The second game,
+[examples/glimmer.sb](../examples/glimmer.sb), has three tunes and two
+effects, in [examples/glimmer.txt](../examples/glimmer.txt): one for its
+title, one that goes round while the cave goes by, one for the end.
 
 Everything here was tried in a Z80 emulator, where every byte given to the
 sound chip is checked ([tests/test_sound.py](../tests/test_sound.py)), and
@@ -162,6 +165,11 @@ them (four registers a frame changed in the tune measured).
 | A tune of three channels with envelopes | 5,158 | 6,878 | 9,934 |
 | The same with an effect over it | 5,783 | 7,453 | 10,455 |
 
+The first figure is all the interrupt does when nothing sounds: it asks
+whether a `scroll` is to be told to the display chip (29 of the 57, since
+the second game) and whether anything plays. The others are of the sound
+routine alone.
+
 A frame is 79,872 T-states: music takes nine hundredths of it, and a frame
 in which three notes start an eighth. Before M7 a tone was written to the
 chip by `sound` itself and counted down by `frame`: that cost nothing when
@@ -175,8 +183,10 @@ The firmware calls a routine of the runtime's at every frame flyback. That
 routine is 18 bytes at the top of free memory, in the central 32K, because
 the runtime itself lies under the lower ROM
 ([MEMORY.md](MEMORY.md)). It counts the frame, puts the lower ROM out of
-the way (`KL L ROM DISABLE`), calls the sound routine down in the runtime,
-and puts the ROMs back as they were (`KL ROM RESTORE`).
+the way (`KL L ROM DISABLE`), calls the routine down in the runtime
+(`rt_flyback`: it tells the display chip of a `scroll`, if there was one,
+and plays the sound), and puts the ROMs back as they were
+(`KL ROM RESTORE`).
 
 The statements never touch the chip. With the interrupts off, they change
 a voice (17 bytes: its stream, its note, where its envelope is), and the
@@ -186,7 +196,9 @@ registers that are not as it last left them.
 ## Not done
 
 - **Nobody has heard it.** The numbers that go to the chip are right; how
-  the envelopes and the example tune sound is not known.
+  the envelopes, the example tune and the tunes of the second game sound
+  is not known. Those tunes were written by the rules of harmony, not by
+  ear.
 - **Tunes from a tracker** (the plan said so). No player for the format of
   an existing tracker was written: the runtime plays its own streams, and
   `sbmusic.py` reads its own text.

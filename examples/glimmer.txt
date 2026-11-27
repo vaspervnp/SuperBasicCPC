@@ -1,0 +1,38 @@
+' The tunes and the effects of examples/glimmer.sb.
+'   python3 tools/sbmusic.py examples/glimmer.txt
+' writes the lines at the end of that program.
+
+' In the cave: A minor, F, C, G, twice over. First broken chords, then a
+' tune over the same four bars.
+tune cave
+tempo 6
+a: @1 v12 o4 l8  a > c e c < a > c e c < | f a > c < a f a > c < a
+a: e g > c < g e g > c < g | d g b g d g b g
+a: o5 e4. d8 c4 < a4 | > c4. < b8 a4 f4 | g4. a8 > c4 e4 | d2 < b4 g4
+b: @2 v11 o2 l8  a a > a < a a a > a < a | f f > f < f f f > f < f
+b: c c > c < c c c > c < c | g g > g < g g g > g < g
+b: a a > a < a a a > a < a | f f > f < f f f > f < f
+b: c c > c < c c c > c < c | g g > g < g g g > g < g
+c: @3 v10 l8  x20 c r x4 c r x20 c c x4 c r | x20 c r x4 c r x20 c c x4 c r
+c: x20 c r x4 c r x20 c c x4 c r | x20 c r x4 c r x20 c c x4 c c
+c: x20 c r x4 c r x20 c c x4 c r | x20 c r x4 c r x20 c c x4 c r
+c: x20 c r x4 c r x20 c c x4 c r | x20 c r x4 c c x20 c c x4 c c
+
+' Before a game: slow, and no drum.
+tune waiting
+tempo 8
+a: @1 v11 o4 l4  a > e d c | < b > c < a2 | f > c < b a | g# b > e2
+b: @2 v10 o2 l2  a a | a a | f f | e e
+
+' The end of a game: down the scale, once.
+tune over
+once
+tempo 7
+a: @1 v12 o5 l8  e d c < b | a2
+b: @2 v11 o2 l4  a e | a2
+
+effect ping
+a: t2 v14 o6 e16 a16 > e8.
+
+effect bang
+a: t2 @3 v15 x20 o2 c8 x28 c8 x31 c4

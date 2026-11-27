@@ -150,6 +150,13 @@ pass over the game is 5.6 million T-states, which the 1.28 of
 fills the 32K (1,043 lines, 32.9K compiled) would take 39 seconds by the same
 count; it was not run in Caprice32.
 
+The second game, [examples/glimmer.sb](../examples/glimmer.sb), is 455
+lines, a third of them pictures and music: 4,742 bytes compiled (6,782 with
+the checks) and 1,621 of variables. Both passes take 32.0 million T-states
+in the emulator, about ten seconds on a CPC by the same count. In
+Caprice32 it was loaded, compiled with `f5` and run; the time was not
+taken there.
+
 ## How it is known to be right
 
 `make test` compiles with both compilers, twice (as a program on its own,

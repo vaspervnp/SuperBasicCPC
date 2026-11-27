@@ -185,11 +185,12 @@ class Computer(Runtime):
         self.frames += 1
         if self.on_frame:
             self.on_frame(self.frames)
-        # The interrupt that counts the frame has the sound played too.
+        # The interrupt that counts the frame has the display chip told of
+        # a SCROLL, and the sound played.
         cpu.sp = (cpu.sp - 2) & 0xFFFF
         done = self.address('RT_FRAME_DONE')            # and then rt_frame goes on
         self.poke(cpu.sp, [done & 255, done >> 8])
-        return self.address('RT_SOUND_FRAME')
+        return self.address('RT_FLYBACK')
 
     def run(self, code, max_ticks=50_000_000):
         """Run program code (as loaded at PROGRAM_START); -> what it printed,

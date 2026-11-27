@@ -380,15 +380,43 @@ follow what the demo games ask for.
 - [x] Scrolling the screen through the CRTC: `scroll across, down`, in
       steps of a character and of a row; every drawing routine follows a
       scrolled screen. No part of the screen stays still, and the steps are
-      not finer than the chip gives
+      not finer than the chip gives. The display chip is told of a step by
+      the interrupt of the next frame flyback, so that it shows in the
+      frame after `frame`, whatever the program was doing
 - [ ] Music playback from a tracker. `music` plays tunes of three channels
       in the project's own format, written as text and converted by
       `tools/sbmusic.py`; nothing reads the files of a tracker
 - [ ] `include "file"` for programs in several files
-- [ ] Demo game 2 (with scrolling and music)
+- [x] Demo game 2 (with scrolling and music): `examples/glimmer.sb`, a
+      cave that goes by. Scrolling, three tunes and two effects, envelopes,
+      eighteen procedures, a timer. 3,000 turns in 3,000 frames in
+      Caprice32, with the music playing and the keyboard read, built to
+      disc and run from the editor. Nobody has played it with a keyboard
+      or heard it: it was run by itself, and by a test that holds keys
+      down in the Z80 emulator
 
 **Done when:** the second demo game is playable and uses at least scrolling,
 music and procedures.
+
+That is met, as far as an emulator without a player and without sound can
+say. Writing the game showed three things, all put right:
+
+- A turn of `examples/scroll.sb` with a step in it did **not** fit in a
+  frame, though [docs/CODEGEN.md](docs/CODEGEN.md) said so: the T-states
+  of the Z80 emulator had been compared with a frame of the CPC, where the
+  same code takes 1.28 times as long. In Caprice32 400 turns took 554
+  frames. The example now draws its column as two pictures: 400 turns, 400
+  frames.
+- The runtime drew a tall, narrow picture the slow way on a scrolled
+  screen nearly always, because it only asked whether the place where
+  screen memory goes round lay between the picture's first byte and its
+  last. It now asks row by row.
+- `scroll` told the display chip at once, and the step showed a frame
+  early or a frame late as the turn happened to be short or the music
+  long. The frame flyback tells it now.
+
+The items not ticked above are not needed by either game and are left for
+when one needs them.
 
 ---
 

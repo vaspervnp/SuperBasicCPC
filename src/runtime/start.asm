@@ -88,8 +88,9 @@ rt_run:
         jp PROGRAM_START
 
 ; What goes to the central area. The two addresses in the routine are
-; filled in by rt_run. Every frame it counts, and has the sound played:
-; that is down here, so the lower ROM is put out of the way for it.
+; filled in by rt_run. Every frame it counts, and has the display chip
+; told of a SCROLL and the sound played: that is down here, so the lower
+; ROM is put out of the way for it.
 rt_central_image:
         defs RT_C_TICK-RT_C_BLOCK
         ld hl,(0)
@@ -97,7 +98,7 @@ rt_central_image:
         ld (0),hl
         call KL_L_ROM_DISABLE
         push af
-        call rt_sound_frame
+        call rt_flyback
         pop af
         jp KL_ROM_RESTORE
         defw 0

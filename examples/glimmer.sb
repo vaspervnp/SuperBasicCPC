@@ -1,0 +1,455 @@
+' Glimmer - the second SuperBasic game.
+'
+' A cave goes by, and the ship must not touch the rock. A crystal is worth
+' ten points; a mine costs a life, as the rock does. Joystick, or Q and A
+' to climb and dive, O and P to fall back and to press on. It plays by
+' itself until fire or the space bar is pressed.
+'
+' The display chip moves the screen (SCROLL), a character at a time. Each
+' step brings in at the right the column that left at the left, a row
+' higher; ROOF_IN and FLOOR_IN draw only where that is not the cave that
+' comes.
+
+const BAND = 7                  ' rows of rock at the top: the ship is drawn before the beam is past them
+const HIGH = 12                 ' the floor is never above this row,
+const DEEP = 22                 ' nor below this one
+const GEM = 64                  ' in WHAT: a crystal or a mine, and its row
+const MINE = 128
+const WIDE = 14                 ' the score board is seven cells: its bytes across
+const EDGE = 156                ' where the last column of the screen is
+
+dim byte roof(255), floor(255)  ' the cave, column by column, round and round:
+dim byte what(255)              ' the first open row, the first of the floor, the thing
+dim byte rock(305), air(305)    ' pictures of a column of rock and of nothing
+dim byte hud(113)               ' the picture of the score board
+dim byte figure(4), stale(4)    ' the four of the score and the lives; which have changed
+byte at                         ' the column of the cave at the right of the screen
+byte rf, fl, gap, mines         ' the cave as it is being dug
+byte since, due
+byte pace, beat, stepping       ' turns to a step, the turn of this one, a step was begun
+byte lives, safe, auto
+byte taken, gone, gone_row      ' a thing was taken: its column of the cave and its row
+
+mode 0 : border 0
+ink 0, 0 : ink 1, 26 : ink 2, 24 : ink 3, 1 : ink 4, 2 : ink 5, 11
+ink 6, 20 : ink 7, 13 : ink 8, 6 : ink 9, 15 : ink 10, 8
+env 1, 1, 6, 9, 8               ' the lead: a quick start, then held
+env 2, 0, 10, 6, 4              ' the bass: plucked
+env 3, 0, 5, 0, 0               ' the drum: it dies away
+quarry
+auto = 1
+
+:title
+  mode 0
+  music @waiting
+  centre "GLIMMER", 4, 2
+  centre "Q A  UP AND DOWN", 9, 6
+  centre "O P  BACK AND ON", 11, 6
+  centre "OR A JOYSTICK", 13, 6
+  centre "FIRE OR SPACE", 17, 1
+  centre "BEST " + str$(best), 21, 9
+  n = 0
+:waiting_for_fire
+  frame
+  n = n + 1
+  if (joy(0) and JOY_FIRE) or key(KEY_SPACE) then auto = 0 : goto begin
+  if n < 300 then goto waiting_for_fire
+  auto = 1
+
+:begin
+  mode 0
+  ' Past the last row, screen memory has 48 bytes more in each of its
+  ' eight blocks: the first steps bring them in at the bottom right.
+  for i = 0 to 7
+    for j = 0 to 47 : poke &C7D0 + i * &800 + j, peek(@stone + i * 2 + (j and 1)) : next
+  next
+  tileset @things, 2, 8
+  rf = BAND : fl = 18 : gap = 9 : mines = 0 : since = 0 : due = 30
+  for i = 0 to 39 : dig i : whole i, i : next
+  at = 39
+  score = 0 : lives = 3
+  for i = 0 to 3 : figure(i) = 0 : stale(i) = 0 : show 4 - i, 0 : next
+  figure(4) = lives : stale(4) = 0 : show 6, lives
+  blit @hud(0), 0, 192
+  x = 24 : y = 92 : dx = 0 : dy = 0 : safe = 0 : taken = 0
+  pace = 3 : beat = 0 : stepping = 0
+  sprite 0, @ship, x, y
+  music @cave
+  every 400 gosub harder
+
+' A turn is a frame. The turn of a step draws what the step brings and
+' little else; the turn after it does what takes time.
+:turn
+  frame
+  if stepping then
+    ' SCROLL was said before FRAME, at the end of the last turn, and the
+    ' screen shows the step from this frame on. Now the beam is above the
+    ' screen, and all is drawn ahead of it on its way down: the new
+    ' column's roof, the ship, the rest of the column, and the board in
+    ' the last row.
+    stepping = 0 : beat = 0 : at = at + 1
+    roof_in
+    draw
+    floor_in
+    blit @hud(0), 0, 192
+  else
+    beat = beat + 1
+    draw
+    if beat = 1 then
+      hands
+      dig at + 1
+      if safe = 0 then touch
+      board
+      if auto and ((joy(0) and JOY_FIRE) or key(KEY_SPACE)) then auto = 0 : goto begin
+    endif
+  endif
+  steer
+  if lives = 0 then goto ended
+  if beat + 1 >= pace then scroll 1, 0 : stepping = 1
+  goto turn
+
+:ended
+  every 0 gosub harder
+  draw
+  spriteoff 0 : sprites
+  if auto then goto title
+  music @over
+  if score > best then best = score
+  pen 2 : locate 6, 12 : print "GAME OVER";
+  pause 200
+  goto title
+
+' Every eight seconds the cave is harder: first faster, then narrower and
+' with more mines in it.
+:harder
+  if pace > 2 then pace = 2 : return
+  if gap > 6 then gap = gap - 1
+  if mines < 50 then mines = mines + 10
+  return
+
+' A line of text in the middle of the screen.
+proc centre(text$, row, byte colour)
+  locate 11 - len(text$) / 2, row
+  pen colour : print text$;
+endproc
+
+' The pictures that are made, not written: 19 rows of rock in a column
+' (AIR is the same of nothing, and is that already), and the board, with
+' rock at its left end and a heart before the lives.
+proc quarry
+  local i
+  rock(0) = 2 : air(0) = 2
+  for i = 0 to 303 : rock(2 + i) = peek(@stone + (i and 15)) : next
+  hud(0) = WIDE : hud(1) = 8
+  for i = 0 to 7
+    hud(2 + i * WIDE) = peek(@stone + i * 2)
+    hud(3 + i * WIDE) = peek(@stone + i * 2 + 1)
+  next
+  show 5, 10
+endproc
+
+' Figure N goes into a cell of the board's picture.
+proc show(byte cell, n)
+  local i, from, into
+  from = @figures + n * 16
+  into = @hud(2) + cell * 2
+  for i = 0 to 7
+    poke into, peek(from) : poke into + 1, peek(from + 1)
+    from = from + 2 : into = into + WIDE
+  next
+endproc
+
+' The cave at column W: now and then the roof or the floor moves a row,
+' and something is in the way.
+proc dig(byte w)
+  local byte r
+  since = since + 1
+  if since >= 3 then
+    since = 0
+    r = rnd(8)
+    if r = 0 and rf < 10 then rf = rf + 1
+    if r = 1 and rf > BAND then rf = rf - 1
+    if (r = 2 or r = 3) and fl < DEEP then fl = fl + 1
+    if (r = 4 or r = 5) and fl > HIGH then fl = fl - 1
+    if fl - rf < gap then
+      if fl < DEEP then fl = fl + 1 else rf = rf - 1
+    endif
+  endif
+  roof(w) = rf : floor(w) = fl : what(w) = 0
+  due = due - 1
+  if due = 0 then
+    due = 5 + rnd(8)
+    if rnd(100) < mines then
+      ' a mine: under the roof, or on the floor
+      if rnd(2) then what(w) = MINE + rf else what(w) = MINE + fl - 1
+    else
+      what(w) = GEM + rf + 1 + rnd(fl - rf - 2)
+    endif
+  endif
+  if (w and 15) = 0 then score = score + 1 : bump 0
+endproc
+
+' All of column C of the screen, which shows column W of the cave.
+proc whole(byte c, byte w)
+  rock(1) = roof(w) * 8 : blit @rock(0), c * 4, 0
+  air(1) = (floor(w) - roof(w)) * 8 : blit @air(0), c * 4, roof(w) * 8
+  rock(1) = (25 - floor(w)) * 8 : blit @rock(0), c * 4, floor(w) * 8
+  if what(w) then tile c, what(w) and 31, what(w) >> 6
+endproc
+
+' After a step: the column that came in at the right. It shows what the
+' column that left had, a row higher: rock down to a row above its roof,
+' its floor from a row above where it was, and its crystal if nobody took
+' it. Only the rows where the new column is not like that are drawn: the
+' roof by ROOF_IN, the rest by FLOOR_IN.
+proc roof_in
+  local byte ro, rn
+  ro = at - 40 : ro = roof(ro)
+  rn = roof(at)
+  if rn >= ro then
+    rock(1) = (rn - ro + 1) * 8 : blit @rock(0), EDGE, (ro - 1) * 8
+  elseif rn < ro - 1 then
+    air(1) = (ro - 1 - rn) * 8 : blit @air(0), EDGE, rn * 8
+  endif
+endproc
+
+proc floor_in
+  local byte fo, fn, it, n
+  n = at - 40
+  fo = floor(n) : it = what(n)
+  fn = floor(at)
+  if it then
+    it = (it and 31) - 1
+    if it >= roof(at) and it < fn then tile 39, it, 0
+  endif
+  if fn >= fo then
+    air(1) = (fn - fo + 1) * 8 : blit @air(0), EDGE, (fo - 1) * 8
+  elseif fn < fo - 1 then
+    rock(1) = (fo - 1 - fn) * 8 : blit @rock(0), EDGE, fn * 8
+  endif
+  if what(at) then tile 39, what(at) and 31, what(at) >> 6
+endproc
+
+' One more in a figure of the score: 0 is the units, 1 the tens.
+proc bump(byte d)
+:.carry
+  figure(d) = figure(d) + 1 : stale(d) = 1
+  if figure(d) < 10 then return
+  figure(d) = 0 : d = d + 1
+  if d < 4 then goto .carry
+endproc
+
+' The board's picture is brought up to date, one figure in a turn.
+proc board
+  local byte d
+  for d = 0 to 4
+    if stale(d) then
+      stale(d) = 0
+      if d = 4 then show 6, figure(4) else show 4 - d, figure(d)
+      return
+    endif
+  next
+endproc
+
+' Where the ship is to go: the player says, or the program does.
+proc hands
+  local j
+  if auto then pilot : return
+  j = joy(0) : dx = 0 : dy = 0
+  if (j and JOY_UP) or key(KEY_Q) then dy = -2
+  if (j and JOY_DOWN) or key(KEY_A) then dy = 2
+  if (j and JOY_LEFT) or key(KEY_O) then dx = -2
+  if (j and JOY_RIGHT) or key(KEY_P) then dx = 2
+endproc
+
+' The program's own flying: for the middle of the way a little ahead, and
+' for a crystal that is near.
+proc pilot
+  local byte w
+  local goal
+  w = at - 39 + x / 4 + 6
+  goal = (roof(w) + floor(w)) * 4 - 6
+  w = w + 2
+  if what(w) >= GEM and what(w) < MINE then goal = (what(w) and 31) * 8 - 2
+  dx = 0 : dy = 0
+  if goal > y + 1 then dy = 2
+  if goal < y - 1 then dy = -2
+endproc
+
+' The ship moves, and blinks while nothing can hurt it.
+proc steer
+  x = x + dx : y = y + dy
+  if x < 8 then x = 8
+  if x > 96 then x = 96
+  if y < BAND * 8 then y = BAND * 8
+  if y > 172 then y = 172
+  if safe then safe = safe - 1
+  place
+endproc
+
+proc place
+  if safe and 2 then spriteoff 0 else sprite 0, @ship, x, y
+endproc
+
+' The ship is drawn where it now is. If it has taken something, that is
+' still on the screen, and under the ship: the ship off, the cell cleared,
+' the ship on again.
+proc draw
+  local byte c
+  if taken then
+    taken = 0
+    spriteoff 0 : sprites
+    c = gone - at + 39
+    tile c, gone_row, 0
+    place
+  endif
+  sprites
+endproc
+
+' What the ship touches: the columns it is over, one by one. It is a
+' little smaller for this than its picture.
+proc touch
+  local byte c, last, r0, r1, w, it
+  r0 = (y + 3) / 8 : r1 = (y + 8) / 8
+  last = (x + 9) / 4
+  for c = (x + 2) / 4 to last
+    w = at - 39 + c
+    if r0 < roof(w) or r1 >= floor(w) then crash : return
+    it = what(w) and 31
+    if it >= r0 and it <= r1 then take w : return
+  next
+endproc
+
+' Rock: the ship goes back to the middle of the way.
+proc crash
+  local byte w
+  w = at - 39 + x / 4 + 1
+  y = (roof(w) + floor(w)) * 4 - 6
+  hurt
+endproc
+
+' The thing in column W of the cave is taken. It goes from the screen at
+' the start of the next turn, when the ship is drawn anyway.
+proc take(byte w)
+  local byte it
+  it = what(w) : what(w) = 0
+  taken = 1 : gone = w : gone_row = it and 31
+  if it >= MINE then
+    hurt
+  else
+    score = score + 10 : bump 1 : sfx 3, @ping
+  endif
+endproc
+
+proc hurt
+  lives = lives - 1
+  figure(4) = lives : stale(4) = 1
+  safe = 50
+  sfx 3, @bang
+endproc
+
+' Pictures. A dot is a hole in the ship, pen 0 elsewhere.
+
+:ship bytes 6, 12
+pixelsm 0, "............"
+pixelsm 0, "..77........"
+pixelsm 0, "..7177......"
+pixelsm 0, "9.711117...."
+pixelsm 0, "9871111177.."
+pixelsm 0, "28711116667."
+pixelsm 0, "28711116667."
+pixelsm 0, "9871111177.."
+pixelsm 0, "9.711117...."
+pixelsm 0, "..7177......"
+pixelsm 0, "..77........"
+pixelsm 0, "............"
+
+' A cell of rock: one above the other they make a wall.
+:stone
+pixels 0, "5444", "4343", "3433", "3334", "4333", "3343", "3433", "3333"
+
+' Nothing, a crystal, a mine.
+:things
+pixels 0, "....", "....", "....", "....", "....", "....", "....", "...."
+pixels 0, ".16.", "1166", "1666", "6666", "666A", "66AA", ".6A.", "...."
+pixels 0, "2..2", ".88.", "8828", "8288", "8888", ".88.", "2..2", "...."
+
+' The figures 0 to 9, and a heart.
+:figures
+pixels 0, "222.", "2.2.", "2.2.", "2.2.", "2.2.", "2.2.", "222.", "...."
+pixels 0, ".2..", "22..", ".2..", ".2..", ".2..", ".2..", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", "222.", "2...", "2...", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "2.2.", "2.2.", "2.2.", "222.", "..2.", "..2.", "..2.", "...."
+pixels 0, "222.", "2...", "2...", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "222.", "2...", "2...", "222.", "2.2.", "2.2.", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", ".2..", ".2..", ".2..", ".2..", "...."
+pixels 0, "222.", "2.2.", "2.2.", "222.", "2.2.", "2.2.", "222.", "...."
+pixels 0, "222.", "2.2.", "2.2.", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "....", "8.8.", "888.", "888.", ".8..", "....", "....", "...."
+
+' What tools/sbmusic.py makes of examples/glimmer.txt.
+:cave
+  words @cave_a, @cave_b, @cave_c
+:cave_a
+  bytes &A3, &06, &91, &8C, &2E, &02, &31, &02, &35, &02, &31, &02
+  bytes &2E, &02, &31, &02, &35, &02, &31, &02, &2A, &02, &2E, &02
+  bytes &31, &02, &2E, &02, &2A, &02, &2E, &02, &31, &02, &2E, &02
+  bytes &29, &02, &2C, &02, &31, &02, &2C, &02, &29, &02, &2C, &02
+  bytes &31, &02, &2C, &02, &27, &02, &2C, &02, &30, &02, &2C, &02
+  bytes &27, &02, &2C, &02, &30, &02, &2C, &02, &35, &06, &33, &02
+  bytes &31, &04, &2E, &04, &31, &06, &30, &02, &2E, &04, &2A, &04
+  bytes &2C, &06, &2E, &02, &31, &04, &35, &04, &33, &08, &30, &04
+  bytes &2C, &04, &FE
+:cave_b
+  bytes &A3, &06, &92, &8B, &16, &02, &16, &02, &22, &02, &16, &02
+  bytes &16, &02, &16, &02, &22, &02, &16, &02, &12, &02, &12, &02
+  bytes &1E, &02, &12, &02, &12, &02, &12, &02, &1E, &02, &12, &02
+  bytes &0D, &02, &0D, &02, &19, &02, &0D, &02, &0D, &02, &0D, &02
+  bytes &19, &02, &0D, &02, &14, &02, &14, &02, &20, &02, &14, &02
+  bytes &14, &02, &14, &02, &20, &02, &14, &02, &16, &02, &16, &02
+  bytes &22, &02, &16, &02, &16, &02, &16, &02, &22, &02, &16, &02
+  bytes &12, &02, &12, &02, &1E, &02, &12, &02, &12, &02, &12, &02
+  bytes &1E, &02, &12, &02, &0D, &02, &0D, &02, &19, &02, &0D, &02
+  bytes &0D, &02, &0D, &02, &19, &02, &0D, &02, &14, &02, &14, &02
+  bytes &20, &02, &14, &02, &14, &02, &14, &02, &20, &02, &14, &02
+  bytes &FE
+:cave_c
+  bytes &A3, &06, &93, &8A, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &25, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &00, &02, &A0, &94, &25, &02, &00, &02, &A0, &84
+  bytes &25, &02, &25, &02, &A0, &94, &25, &02, &25, &02, &A0, &84
+  bytes &25, &02, &25, &02, &FE
+:waiting
+  words @waiting_a, @waiting_b, 0
+:waiting_a
+  bytes &A3, &08, &91, &8B, &2E, &04, &35, &04, &33, &04, &31, &04
+  bytes &30, &04, &31, &04, &2E, &08, &2A, &04, &31, &04, &30, &04
+  bytes &2E, &04, &2D, &04, &30, &04, &35, &08, &FE
+:waiting_b
+  bytes &A3, &08, &92, &8A, &16, &08, &16, &08, &16, &08, &16, &08
+  bytes &12, &08, &12, &08, &11, &08, &11, &08, &FE
+:over
+  words @over_a, @over_b, 0
+:over_a
+  bytes &A3, &07, &91, &8C, &35, &02, &33, &02, &31, &02, &30, &02
+  bytes &2E, &08, &FF
+:over_b
+  bytes &A3, &07, &92, &8B, &16, &04, &11, &04, &16, &08, &FF
+:ping
+  bytes &A3, &02, &8E, &41, &01, &46, &01, &4D, &03, &FF
+:bang
+  bytes &A3, &02, &93, &8F, &A0, &94, &0D, &02, &A0, &9C, &0D, &02
+  bytes &A0, &9F, &0D, &04, &FF

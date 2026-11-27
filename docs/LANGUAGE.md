@@ -501,6 +501,11 @@ everything moves at half speed for that turn. Three things to know:
 
 [examples/starcatch.sb](../examples/starcatch.sb) does all three.
 
+None of this was known before the first game was timed in an emulator of
+the CPC, and it is the same with every game: count its turns and compare
+with `time`. A turn that is a little too long takes two frames, and
+nothing on the screen says so.
+
 ## 7. Later additions (M7)
 
 ### Procedures
@@ -668,11 +673,11 @@ load "TITLE.SCR", &C000               ' a whole screen: 16K
 
 | Statement | |
 |---|---|
-| `scroll across, down` | Moves the screen over its picture: `across` characters to the right and `down` rows down, so that the picture goes left and up. Negative numbers go the other way. |
+| `scroll across, down` | Moves the screen over its picture: `across` characters to the right and `down` rows down, so that the picture goes left and up. Negative numbers go the other way. The step shows from the next frame on. |
 
 ```basic
-frame
-scroll 1, 0                   ' the picture goes one step to the left
+scroll 1, 0                   ' the picture will go one step to the left
+frame                         ' ...now: the display chip is told at the flyback
 sprites                       ' the sprites are put where they were on the screen
 column 39, next_column        ' and the program draws what came in at the right
 ```
@@ -683,28 +688,92 @@ column 39, next_column        ' and the program draws what came in at the right
   to speak of whatever is on the screen; but the steps are coarse. A
   **character** is two bytes of screen: 4 pixels in mode 0, 8 in mode 1, 16
   in mode 2. A **row** is 8 lines.
-- Nothing is drawn. The whole picture moves, sprites and text included,
-  and at the edge that comes in there is whatever the screen's memory
-  holds there: after a step across, a column 2 bytes wide whose contents
-  are a column of the other edge, one row out; after a step down, a row.
-  The program draws over it.
+- **`scroll`, then `frame`, then draw.** From `scroll` on, everything is
+  drawn where the screen *will* be; the chip is told at the next frame
+  flyback, by the interrupt, and shows the step from the frame that
+  follows. So say `scroll` last in a turn, just before its `frame`, and
+  draw what the step brings straight after the `frame`: nothing drawn
+  between the two, and the picture on the screen is never half of one
+  step and half of the next. (The chip takes a new start of the screen
+  only at the top of a frame. Told by the statement itself, it took the
+  step a frame early when the turn was short and a frame late when the
+  music was long; the interrupt always tells it at the same place.)
+- Nothing is drawn by `scroll`. The whole picture moves, sprites and text
+  included, and at the edge that comes in there is whatever the screen's
+  memory holds there. After a step across it is the column that left at
+  the other edge, **one row higher** (its top row is gone, and its bottom
+  row is what the screen's memory has past its last row). After a step
+  down it is a row made of the 24 characters that memory has past the
+  last row and the start of the row that left at the top. The program
+  draws over it, all of it or only where it is not what should be there.
 - Coordinates stay those of the screen: `0, 0` is the top left of what is
   seen, before and after. So a sprite that is given the same place stays
   where it is on the screen while the land goes by under it; `sprites`
   puts back what it covered, wherever that has gone.
-- There is no part of the screen that stays: a score would go with the
-  rest, and must be drawn again after a step (or kept in sprites).
-- Do the step straight after `frame`, then `sprites`, then the new column
-  from the top down: the beam is then at the top of the screen and what is
-  drawn stays ahead of it. A step that is not finished in its frame shows
-  for a frame as it is.
-- `print`, `locate` and `cls` follow the screen. `mode` puts it back where
-  it started.
+- There is no part of the screen that stays: a score goes with the rest,
+  and is drawn again after every step.
+- After `frame` the beam is above the screen, and takes a frame to come
+  down it. What is drawn ahead of the beam shows whole in this frame;
+  what the beam has passed shows for a frame as it was. Draw from the
+  top down, and what is highest first.
+- `print`, `locate` and `cls` follow the screen, once the chip has been
+  told: do not print between a `scroll` and its `frame`. `mode` puts the
+  screen back where it started.
 - Drawing on a screen that has been scrolled is a little slower
   ([CODEGEN.md](CODEGEN.md), section 10).
 
+A step with what it brings must fit in a frame with everything else, the
+music too, and a column of 200 lines is a lot to draw. Three things help:
+
+- A column as **pictures**, not tiles: `blit` draws 25 rows of a column in
+  two calls where `tile` takes 25. A picture can be an array of bytes,
+  made when the program starts, with its height set before each `blit`:
+  `sky(1) = top * 8 : blit @sky(0), x, 0`.
+- Drawing **only what differs**: what comes in is known (the column that
+  left, a row higher), and it is often nearly what is wanted.
+- A step every second frame, with the turn between them doing what takes
+  time: the keyboard, what touches what, the next column of the world.
+
 [examples/scroll.sb](../examples/scroll.sb) is a landscape going by under
-a ship.
+a ship, and does the first. The second game does all three:
+
+### The second game
+
+![examples/glimmer.sb](img/glimmer.png)
+
+[examples/glimmer.sb](../examples/glimmer.sb), *Glimmer*, is a cave that
+goes by, with crystals to take and mines to keep away from; it is on the
+editor's disc as `GLIMMER.SB`, and plays by itself until fire or the space
+bar is pressed. It uses what this section describes: `scroll`, a tune of
+three channels and two effects ([examples/glimmer.txt](../examples/glimmer.txt)),
+envelopes, procedures with parameters and variables of their own, a label
+of a procedure's own, a timer, `@name(i)`, a string given to a procedure.
+
+- The cave is three arrays of bytes, a column each, that go round after
+  256: the first open row, the first row of the floor, and what is in the
+  way. A column is made a step before it is seen.
+- The rock and the empty air are two pictures of a column, made in arrays
+  at the start. The column that comes in is the one that left, a row
+  higher: the program draws rock or air only over the rows where the new
+  roof and the new floor differ from that, two or three cells for most
+  steps and not 25.
+- The score is one picture, drawn in the last row after every step; a
+  figure that changes is copied into that picture, one figure in a turn.
+- A crystal is a tile, so it goes by with the cave and costs nothing; the
+  only sprite is the ship. When the ship takes a crystal, the cell is
+  cleared at the start of the next turn, when the ship is put back and
+  drawn again anyway.
+- The top seven rows are rock, 56 lines. The ship is drawn in the first
+  part of a frame: in eight frames with a step that were looked at in
+  Caprice32 it was done when the beam was 27 to 59 lines down the screen,
+  past the rock in one of the eight. There the ship can show for a frame
+  as it was, if it is right under the roof.
+
+In Caprice32 the game takes 3,000 frames for 3,000 turns, with its music
+playing and the keyboard read, built to disc and run from the editor
+alike; [CODEGEN.md](CODEGEN.md), section 10, has where the time goes.
+[tests/test_glimmer.py](../tests/test_glimmer.py) plays it in the Z80
+emulator and compares the whole screen with the cave at every third turn.
 
 ### Still to come
 

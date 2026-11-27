@@ -1,6 +1,6 @@
 ' SuperBasic CPC - scrolling through the CRTC (M7).
 ' A landscape goes by, four pixels at a time: SCROLL moves the screen, and
-' the program draws the one column of tiles that comes in at the right.
+' the program draws the one column that comes in at the right.
 ' Q and A move the ship; ESC ends.
 
 const ROWS = 25
@@ -21,30 +21,42 @@ for i = 0 to 255
   ground(i) = h
 next
 
+' A column is drawn as two pictures, one above the other: so much sky and
+' so much land. A picture is its width in bytes, its height in lines and
+' its rows, and these two are made here, in arrays: the sky is nothing,
+' which an array is already; the land is the tile of its top, and then
+' earth. Their heights are set before each is drawn.
+dim byte sky(369), land(209)
+sky(0) = 2 : land(0) = 2
+for i = 0 to 15 : land(2 + i) = peek(@tiles + 16 + i) : next
+for i = 16 to 207 : land(2 + i) = peek(@tiles + 32 + (i and 15)) : next
+
 for c = 0 to 39 : column c, c : next
 at = 39 : shipy = 60
+sprite 0, @ship, 40, shipy
 :again
-  frame
+  ' The display chip is told of a step before FRAME, and shows it from
+  ' the next frame on. What the step brings is drawn after FRAME, when
+  ' the beam is above the screen: first the sprite, then the new column
+  ' from the top down, ahead of the beam.
   beat = beat + 1
-  ' Straight after FRAME, and in this order: the beam is at the top of the
-  ' screen, and what is drawn stays ahead of it on its way down.
   if beat and 1 then scroll 1, 0
-  sprite 0, @ship, 40, shipy
+  frame
   sprites
   if beat and 1 then at = (at + 1) and 255 : column 39, at
   if key(KEY_Q) and shipy > 8 then shipy = shipy - 2
   if key(KEY_A) and shipy < 90 then shipy = shipy + 2
+  sprite 0, @ship, 40, shipy
   if not key(KEY_ESC) then goto again
 end
 
-' One column of the screen: the sky with a star here and there, and the
-' land from its height down.
+' One column of the screen: the sky, the land from its height down, and
+' a star here and there.
 proc column(byte c, byte which)
   local byte r, top
   top = ROWS - ground(which)
-  fill c * 4, 0, 4, top * 8, 0          ' the sky in one go
-  tile c, top, 1
-  for r = top + 1 to ROWS - 1 : tile c, r, 2 : next
+  sky(1) = top * 8 : blit @sky(0), c * 4, 0
+  land(1) = ground(which) * 8 : blit @land(0), c * 4, top * 8
   r = (which * 7) and 31
   if r < top - 1 then tile c, r, 3
 endproc

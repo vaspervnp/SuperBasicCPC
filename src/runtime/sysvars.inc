@@ -35,6 +35,7 @@ rt_map_cols     equ SYS_PAGE+41 ; byte
 rt_map_rows     equ SYS_PAGE+42 ; byte
 rt_scr_offset   equ SYS_PAGE+43 ; word: how far SCROLL has moved the screen, in bytes: 0 to #7FE
 rt_scrolled     equ SYS_PAGE+45 ; byte: not 0 once SCROLL has moved it (until MODE)
+rt_scr_due      equ SYS_PAGE+46 ; byte: not 0 if the display chip is still to be told of a SCROLL
 rt_break        equ SYS_PAGE+47 ; byte: not 0 if the editor runs the program: it is checked
 
 ; Below the program, from the top down.

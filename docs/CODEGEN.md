@@ -186,7 +186,7 @@ registers the table names as results.
 | `&01F3` | `SB_MUSIC` | `HL` tune | | |
 | `&01F6` | `SB_LOAD` | `HL` name, a string; `DE` address | | |
 | `&01F9` | `SB_SAVE` | `HL` name; `DE` length, `BC` address | | |
-| `&01FC` | `SB_SCROLL` | `HL` characters across, `DE` rows down | | 213 and the firmware's `SCR SET OFFSET` |
+| `&01FC` | `SB_SCROLL` | `HL` characters across, `DE` rows down | | 236; the firmware's `SCR SET OFFSET` is called at the next frame flyback |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -823,18 +823,18 @@ takes about a quarter more. `x`, `y`, `z`, `i`, `j` are integers, `b` a byte,
 | `x = y * 10` | 84 |
 | `x = y * z`, `z` being 37 | 476 |
 | `x = y / 8` | 100 |
-| `x = y / z`, `y` being 1234 and `z` 7 | 1071 |
+| `x = y / z`, `y` being 1234 and `z` 7 | 1086 |
 
 The game library in mode 0, the pictures being wholly on the screen:
 
 | Statement | T-states |
 |---|---|
-| `plot x, y, 1` | 701 |
-| `line 0, 0, 159, 99, 1` (160 pixels) | 160,779 |
-| `fill 40, 50, 16, 16, 1` (8 bytes by 16 lines) | 7,641 |
-| `blit a, x, y`, 4 bytes by 8 lines | 1,921 |
-| `blitm a, x, y`, the same size | 3,312 |
-| `tile 6, 9, 1`, the same size | 2,468 |
+| `plot x, y, 1` | 746 |
+| `line 0, 0, 159, 99, 1` (160 pixels) | 167,979 |
+| `fill 40, 50, 16, 16, 1` (8 bytes by 16 lines) | 7,726 |
+| `blit a, x, y`, 4 bytes by 8 lines | 2,041 |
+| `blitm a, x, y`, the same size | 3,438 |
+| `tile 6, 9, 1`, the same size | 2,554 |
 | `sprite 1, a, x, y` | 450 |
 | `c = collide(0, 1)` | 948 |
 
@@ -843,15 +843,17 @@ it covers. For each sprite that is on:
 
 | Picture, bytes by lines | Pixels in mode 0 | T-states | In a frame | In half a frame |
 |---|---|---|---|---|
-| 2 by 8 | 4 by 8 | 4,367 | 14 | 7 |
-| 4 by 8 | 8 by 8 | 5,567 | 11 | 5 |
-| 8 by 16 | 16 by 16 | 14,385 | 4 | 2 |
-| 16 by 16 | 32 by 16 | 24,018 | 2 | 1 |
-| 20 by 32 | 40 by 32 | 74,408 | 0 | 0 |
+| 2 by 8 | 4 by 8 | 4,529 | 13 | 6 |
+| 4 by 8 | 8 by 8 | 5,729 | 10 | 5 |
+| 8 by 16 | 16 by 16 | 14,561 | 4 | 2 |
+| 16 by 16 | 32 by 16 | 24,194 | 2 | 1 |
+| 20 by 32 | 40 by 32 | 74,756 | 0 | 0 |
 
-That is about 1,500 T-states for each sprite, 200 for each of its lines and
+That is about 1,700 T-states for each sprite, 200 for each of its lines and
 75 for each of its bytes, up to 16 bytes across; a wider sprite takes two
-passes and about 100 for each byte.
+passes and about 100 for each byte. (These are the figures since M7:
+drawing asks first whether the screen was scrolled, which added 3 to 6
+hundredths to everything here.)
 
 A frame at 50 Hz is 79,872 T-states of a CPC. The loops of
 [BENCHMARKS.md](BENCHMARKS.md) take 1.28 times as long in Caprice32 as the
@@ -866,7 +868,7 @@ score with tiles.
 Screen memory is eight blocks of 2K, one for each of the eight lines of a
 row of characters; in a block the 25 rows follow each other, 80 bytes each,
 and 48 bytes are left over. `scroll` moves where the screen starts in the
-blocks (the firmware's `SCR SET OFFSET` tells the display chip), and a
+blocks, and a
 block goes round: after its last byte comes its first. So on a screen that
 has been scrolled one row of characters is in two pieces, and the runtime
 must know where:
@@ -874,9 +876,12 @@ must know where:
 - every address worked out from a line and a column has the start added,
   round the block;
 - going down a line stays in its block;
-- a picture, a sprite or a tile that may lie over the place where the
-  block goes round is drawn by loops that look at every step to the right;
-  all the others by the same loops as on a screen never scrolled.
+- a picture, a sprite or a tile with the place where the block goes
+  round in one of its rows is drawn by loops that look at every step to
+  the right; all the others by the same loops as on a screen never
+  scrolled. Its lines are counted as rows of characters, as many as they
+  can touch, and each row is asked: has it fewer bytes to the end of the
+  block than it is wide?
 
 T-states, mode 0, in the Z80 emulator: on a screen never scrolled, on one
 that was, and there for a thing that lies over that place.
@@ -896,10 +901,70 @@ always goes the careful way on such a screen. The place where the block
 goes round is one byte column of one row of characters: few things lie
 over it.
 
-One turn of [examples/scroll.sb](../examples/scroll.sb) with a step in it
-(the step, a sprite put back and drawn, a column of 25 tiles' height drawn)
-takes 63,000 T-states on average and 67,700 at most: it fits in a frame of
-79,872.
+Until the second game the question was only whether that place lay
+between a picture's first byte and its last. For a column of the screen,
+two bytes across and twenty rows down, it nearly always does, and columns
+were drawn the slow way.
+
+### When a step shows, and what fits in a frame
+
+The display chip takes a new start of the screen at the top of a frame
+and at no other time. `scroll` changes where everything is drawn from
+then on, and leaves a mark; the interrupt of the next frame flyback has
+the firmware's `SCR SET OFFSET` tell the chip (`rt_flyback`, before the
+sound is played): by the chip's settings that is some 70 lines before
+the top of the screen.
+So the step shows from the frame after the `frame` that follows the
+`scroll`, whatever the program was doing.
+
+It was first done by the statement itself, and two programs showed why
+not, each in screenshots of Caprice32. Said straight after `frame`, the
+step was late whenever the music took long: the chip was told after the
+top of the frame, and for that frame the screen showed the old place with
+the new column and the new score drawn in it. Said before `frame`, it was
+early whenever the turn was short: told before the top of the frame that
+was still to come, a frame before anything was drawn for it.
+
+What a turn takes, in T-states of the Z80 emulator, the sound it plays
+included; 62,400 of these are a frame (above), less what the firmware
+takes:
+
+| | Median | Most |
+|---|---|---|
+| [examples/scroll.sb](../examples/scroll.sb): a turn with a step (a sprite, a whole column as two pictures and a tile) | 37,400 | 42,500 |
+| [examples/glimmer.sb](../examples/glimmer.sb): a turn with a step (the ship, the rows of the column that differ, the score) | 23,300 | 36,500 |
+| the turn after it (the keyboard, what the ship touches, the next column of the cave, a figure of the score) | 29,900 | 43,400 |
+
+And in Caprice32, by the frame counter: 400 turns of the first in 400
+frames; 3,000 turns of the game in 3,000 frames, with its music and the
+keyboard read, built to disc and also run from the editor with its checks.
+
+The first version of `scroll.sb` drew its column as a `fill` and up to
+thirteen tiles, 63,000 T-states for a turn with a step. This page said
+that it fitted in a frame; it did not: in Caprice32 400 turns took 554
+frames. Nothing on the screen shows a turn that takes two frames, only
+the count.
+
+Where the beam is when each part of a turn of the game is done, read off
+the border in Caprice32 (the program changed its colour between the
+parts) in eight frames with a step. Lines are counted from the top of the
+screen, which has 200; a row of characters is 8.
+
+| | Earliest | Latest |
+|---|---|---|
+| `frame` comes back | 27 lines before the top | 9 before |
+| the roof of the new column is drawn | 24 before | line 8 |
+| the ship is put back and drawn | line 27 | line 59 |
+| the rest of the column | line 42 | line 99 |
+| the score, in the last row | line 61 | line 117 |
+
+The ship is never above line 56, and the floor never above line 88: in
+one frame of the eight, the one in which the music took longest, the
+ship was finished three lines and the rest of the column eleven lines
+after the beam had come to where each could be. Something drawn behind
+the beam shows for that one frame as it was before.
+In a turn without a step `frame` came back 22 to 29 lines before the top
+and the ship was done by line 22 to 29.
 
 ## 11. Not yet compiled
 

@@ -21,8 +21,10 @@ Z80 code.
 > their own, labels of their own, `left$`, `right$`, `mid$`, `val`, arrays
 > of strings, the timers `every` and `after`, and sound with envelopes,
 > effects and music are there (nobody has listened to the music yet: the
-> emulator ran silent), and so is scrolling through the display chip. Nothing has
-> been run on a real CPC yet. The order of work is in
+> emulator ran silent), and so is scrolling through the display chip. The
+> second game, [examples/glimmer.sb](examples/glimmer.sb), uses them: a
+> cave that scrolls by, with music, at 50 turns a second in Caprice32.
+> Nothing has been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
@@ -77,6 +79,15 @@ Star Catcher plays by itself until fire or the space bar is pressed; then the
 joystick, `O` and `P`, or the cursor keys move the ship.
 
 ![Star Catcher in Caprice32](docs/img/starcatch.png)
+
+The second game is Glimmer, `make run PROGRAM=examples/glimmer.sb`, or
+`GLIMMER.SB` on the editor's disc: a cave goes by, with crystals to take and
+mines and rock to keep away from. It too plays by itself until fire or the
+space bar; then the joystick, or `Q` and `A` to climb and dive, `O` and `P`
+to fall back and to press on. How it scrolls and still keeps a frame for a
+turn is in [docs/LANGUAGE.md](docs/LANGUAGE.md), section 7.
+
+![Glimmer in Caprice32](docs/img/glimmer.png)
 
 ## Goals
 
@@ -381,7 +392,10 @@ Decisions to be closed by measuring, not on paper:
 3. **Avoiding flicker:** `sprites` takes every sprite off the screen and
    draws it again, and nothing yet keeps the raster from showing the moment
    between. Drawing in step with the raster, or a second screen (double
-   buffering), which costs 16K of the game's memory.
+   buffering), which costs 16K of the game's memory. The second game does
+   the first by hand: it draws its one sprite straight after `frame`, and
+   keeps it out of the rows the beam has reached by then
+   ([docs/CODEGEN.md](docs/CODEGEN.md), section 10).
 4. **Real hardware:** everything measured so far was measured in Caprice32.
 5. **464/664:** stand-alone binaries that use no banks may also run in 64K. Not
    a goal, but it will not be prevented without a reason.

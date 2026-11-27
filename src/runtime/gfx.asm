@@ -136,7 +136,7 @@ rt_line_down:
 rt_scr_home:
         ld hl,0
         ld (rt_scr_offset),hl
-        ld (rt_scrolled),hl     ; (and the byte after it, which is free)
+        ld (rt_scrolled),hl     ; (and rt_scr_due, the byte after it)
         ret
 
 ; rt_scr_shift: HL = where the byte that is at HL in a screen that was
@@ -157,9 +157,10 @@ rt_scr_shift:
         ld h,a
         ret
 
-; rt_joins: carry if the place where a block goes round may be among B
-; lines of C bytes from the screen address DE on. (It may: rows of
-; characters are counted whole.)
+; rt_joins: carry if the place where a block goes round may be inside a
+; row of B lines of C bytes from the screen address DE on. Only a row cut
+; in two matters: going down a line finds its own way round. (It may be:
+; the lines are counted as rows of characters, as many as they can touch.)
 ; Destroys: AF
 rt_joins:
         push hl
@@ -173,24 +174,31 @@ rt_joins:
         cpl
         ld l,a
         inc hl                  ; HL = the bytes from DE to the end of its block
-        ex de,hl
-        ld l,c
-        ld h,0                  ; HL = the bytes it spans: its width,
         ld a,b
         add a,6
         rra
         srl a
-        srl a                   ; and 80 for every row of characters after the first
-        jr z,rt_joins_spanned
-        ld bc,SCREEN_BYTES
+        srl a
+        inc a
+        ld b,a                  ; B = the rows of characters, at most
+        ld de,-SCREEN_BYTES
 rt_joins_row:
-        add hl,bc
-        dec a
-        jr nz,rt_joins_row
-rt_joins_spanned:
-        ex de,hl
+        ld a,h
         or a
-        sbc hl,de               ; carry: more than there are to the end
+        jr nz,rt_joins_next
+        ld a,l
+        cp c
+        jr c,rt_joins_found     ; fewer bytes to the end than the row has
+rt_joins_next:
+        add hl,de               ; the row below starts 80 bytes on
+        jr nc,rt_joins_clear    ; past the end: it and the rest are whole
+        ld a,h
+        or l
+        jr z,rt_joins_clear     ; at the end exactly: so is it
+        djnz rt_joins_row
+rt_joins_clear:
+        or a
+rt_joins_found:
         pop bc
         pop de
         pop hl
@@ -200,6 +208,12 @@ rt_joins_spanned:
 ; over its picture (so the picture goes left and up). A character is two
 ; bytes of screen, a row eight lines. What comes in at the edges is
 ; whatever the memory holds: the program draws over it.
+;
+; From here on everything is drawn where the screen will be. The display
+; chip is told at the next frame flyback (rt_flyback), and shows it from
+; the frame that follows: told at any other time, it would take the step
+; a frame early or a frame late, as the program happened to be quick or
+; slow.
 ; Destroys: AF, BC, DE, HL
 rt_scroll:
         add hl,hl               ; bytes across
@@ -220,9 +234,9 @@ rt_scroll:
         and 7
         ld h,a                  ; a block goes round at 2K
         ld (rt_scr_offset),hl
-        ld a,1
-        ld (rt_scrolled),a
-        jp SCR_SET_OFFSET
+        ld hl,#0101
+        ld (rt_scrolled),hl     ; and rt_scr_due: the next frame flyback tells the chip
+        ret
 
 ; rt_line_address: HL = the screen address of line HL (0 to 199).
 ; Destroys: AF, DE

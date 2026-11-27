@@ -23,9 +23,15 @@ class Machine(Runtime):
             self.scroll(across, down)
 
     def scroll(self, across, down):
+        """SCROLL, and the frame flyback after it, which tells the chip."""
+        told = len(self.calls)
         self.call('SB_SCROLL', hl=word(across), de=word(down))
         self.offset = (self.offset + 2 * across + BYTES * down) % 0x800
-        assert self.calls[-1][0] == 'SCR_SET_OFFSET' and self.calls[-1][4] == self.offset
+        assert len(self.calls) == told, 'the chip is not told before the flyback'
+        self.call('RT_FLYBACK')
+        assert self.calls[told:] == [('SCR_SET_OFFSET',) + self.calls[-1][1:4] + (self.offset,)]
+        self.call('RT_FLYBACK')
+        assert len(self.calls) == told + 1, 'and it is told once'
 
     def set_mode(self, mode):
         self.mode = mode
@@ -443,7 +449,8 @@ class AcrossTheJoin(GfxCase):
                 for width, height in ((2, 5), (3, 20), (7, 9), (20, 3), (80, 30)):
                     picture = random_picture(rng, 0, width, height, masked)
                     m.poke(PICTURE, picture_bytes(picture))
-                    for back in sorted({1, width // 2, width - 1}):
+                    # over the join, and just to the left and to the right of it
+                    for back in sorted({0, 1, width // 2, width - 1, width}):
                         x, y = (column - back) * self.PER, line - height // 2
                         m.call(entry, hl=PICTURE, de=word(x), bc=word(y))
                         model.blit(picture, x, y, how)

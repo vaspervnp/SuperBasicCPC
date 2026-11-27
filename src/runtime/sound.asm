@@ -288,6 +288,20 @@ rt_snd_rate_count:
         inc a
         ret
 
+; rt_flyback: what the interrupt has done at every frame flyback. If
+; SCROLL has moved the screen, the display chip is told now, well before
+; the frame begins; then the sound is played.
+; Destroys: AF, BC, DE, HL
+rt_flyback:
+        ld a,(rt_scr_due)
+        or a
+        jr z,rt_sound_frame
+        xor a
+        ld (rt_scr_due),a
+        ld hl,(rt_scr_offset)
+        call SCR_SET_OFFSET
+        ; fall through
+
 ; rt_sound_frame: a frame has passed.
 ; Destroys: AF, BC, DE, HL
 rt_sound_frame:
