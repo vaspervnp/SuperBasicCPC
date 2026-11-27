@@ -4,7 +4,7 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 to M5 are done. A game is written, compiled and run on the
+> **Status:** M0 to M6 are done. A game is written, compiled and run on the
 > CPC itself, in an emulator: the editor ([docs/EDITOR.md](docs/EDITOR.md)),
 > and behind `f5` a compiler that gives, byte for byte, what the reference
 > compiler on the PC gives ([docs/COMPILER.md](docs/COMPILER.md)). The
@@ -14,9 +14,12 @@ Z80 code.
 > Caprice32, and compiles there in under four seconds. Over nine small
 > benchmarks compiled code runs 29 times faster than Locomotive BASIC with
 > integer variables, from 5 to 57 times
-> ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Building a stand-alone program
-> on disc, and the checks of debug mode, are next (M6). Nothing has been run
-> on a real CPC yet. The order of work is in [MILESTONES.md](MILESTONES.md).
+> ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). `f9` writes the game to the disc
+> as one file that `RUN"NAME` starts, and a program run from the editor is
+> checked: a subscript out of range takes the cursor to its line. The larger
+> language (procedures, more strings, envelopes) is next (M7). Nothing has
+> been run on a real CPC yet. The order of work is in
+> [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
 
@@ -168,7 +171,7 @@ in M7.
 
 ## The editor
 
-What follows is there and works, except where M6 is named;
+What follows is there and works;
 [docs/EDITOR.md](docs/EDITOR.md) has every key, how the text is kept and what
 things take.
 
@@ -185,8 +188,8 @@ things take.
 - Every line is **turned into tokens** as the cursor leaves it: less memory,
   faster compilation, keywords shown uniformly
   ([docs/TOKENS.md](docs/TOKENS.md)).
-- On a compile error the cursor goes to the place at fault, with the message
-  on the status line. Run-time errors do the same with M6.
+- On a compile or run-time error the cursor goes to the place at fault, with
+  the message on the status line. `CTRL-W` then shows what a variable holds.
 
 The function keys (numeric keypad `f0`–`f9`):
 
@@ -200,8 +203,8 @@ The function keys (numeric keypad `f0`–`f9`):
 | `f6` | Check only: compile without running |
 | `f7` | Label navigator |
 | `f8` | Find |
-| `f9` | Build a stand-alone binary on disc (M6) |
-| `ESC` | Stop marking; while a program runs, stop it at its next `frame` and return to the editor |
+| `f9` | Build a stand-alone binary on disc |
+| `ESC` | Stop marking; while a program runs, stop it and return to the editor |
 
 ## Architecture
 
@@ -254,9 +257,10 @@ Optimisations from the start: constant expressions computed at compile time,
 of 2, compare and branch in one step. Peephole optimisation in M8.
 
 **Debug and release.** Running from the editor (`f5`) checks for `ESC` at every
-`frame` and at backward jumps, and optionally checks array bounds. Building to
-disc (`f9`) leaves these out. The map from address to source line is kept in a
-table of the compiler's, so it costs nothing at run time.
+`frame` and wherever the program can go round again, and checks subscripts,
+divisions, `read` and the stack; each line says which it is as it starts, so
+a fault takes the cursor to its line. Building to disc (`f9`) leaves all of
+it out ([docs/CODEGEN.md](docs/CODEGEN.md), section 12).
 
 ### Memory map
 

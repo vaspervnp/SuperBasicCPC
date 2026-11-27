@@ -12,6 +12,10 @@ rt_exit         equ SYS_PAGE+6  ; word: where END goes
 rt_mode_now     equ SYS_PAGE+8  ; byte: screen mode last set
 rt_data_ptr     equ SYS_PAGE+9  ; word: the next DATA item (compiled code sets it)
 rt_chr_buf      equ SYS_PAGE+11 ; 2 bytes: the string CHR$ gives
+rt_err          equ SYS_PAGE+13 ; byte: 0, or the error that ended the program
+rt_at_line      equ SYS_PAGE+14 ; word: the line a program compiled for the editor is at (it says)
+rt_data_end     equ SYS_PAGE+16 ; word: where the DATA items end (such a program sets it)
+rt_seen         equ SYS_PAGE+18 ; byte: the frame ESC was last looked at in
 rt_num_buf      equ SYS_PAGE+48 ; 12 bytes: the string STR$ and HEX$ give
 
 rt_arg0         equ SYS_PAGE+21 ; word: the first argument of a command with five
@@ -31,7 +35,7 @@ rt_map_cols     equ SYS_PAGE+41 ; byte
 rt_map_rows     equ SYS_PAGE+42 ; byte
 rt_mixer        equ SYS_PAGE+43 ; byte: what was last written to the sound mixer
 rt_snd_time     equ SYS_PAGE+44 ; 3 bytes: frames each channel still sounds, 0 = no limit
-rt_break        equ SYS_PAGE+47 ; byte: not 0 if ESC ends the program (the editor sets it)
+rt_break        equ SYS_PAGE+47 ; byte: not 0 if the editor runs the program: it is checked
 
 ; Below the program, from the top down.
 RT_STR_ACC      equ PROGRAM_START-256   ; 256 bytes: joined strings are put together here

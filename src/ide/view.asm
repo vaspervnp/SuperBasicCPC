@@ -7,7 +7,6 @@
 
 TEXT_ROWS       equ 24
 STATUS_ROW      equ 24
-SB_STR_INT      equ #0184       ; the runtime's: HL as a decimal number
 
 ; vw_row: A = the row of the cursor's line.
 ; Destroys: F, DE, HL

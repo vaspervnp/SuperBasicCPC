@@ -15,6 +15,8 @@ c_take_name:
         ld l,(iy+K_VALUE)
         ld h,XBUF/256
         ld b,(iy+K_VALUE+1)
+; c_set_name: the B characters at HL -> c_name, in small letters.
+c_set_name:
         ld de,c_name
         ld a,b
         ld (de),a
@@ -198,7 +200,7 @@ csy_char:
 csy_other:
         pop hl
         ld a,(hl)
-        add a,S_SIZE+1
+        add a,S_FIXED_SIZE+1
         add a,l
         ld l,a
         jr nc,csy_next

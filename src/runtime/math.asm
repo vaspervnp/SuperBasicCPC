@@ -64,14 +64,25 @@ rt_umul32_next:
         jr nz,rt_umul32_loop
         ret
 
+rt_div16_zero:
+        ld a,(rt_break)
+        or a
+        ret z
+        ld a,51
+        jp rt_error
+
 ; rt_div16: HL = HL / DE, DE = remainder. Signed; the quotient is cut
 ; towards zero and the remainder takes the sign of the dividend, so that
 ; (a / b) * b + (a mod b) = a.
-; Dividing by zero gives no error here and an unspecified result.
+; Dividing by zero gives an unspecified result, or, in a program that the
+; editor runs, the error 51.
 ; A divisor below 256 takes a shorter way, and a dividend below 256 as
 ; well half the steps.
 ; Destroys: AF, BC
 rt_div16:
+        ld a,d
+        or e
+        jr z,rt_div16_zero
         ld a,h
         xor d
         push af                 ; sign flag: that of the quotient

@@ -81,6 +81,7 @@ N_PART          equ 11  ;               a string                the next N_PART,
 ; An operation is the character or the token that asks for it, or:
 OP_FMUL         equ 1           ; fixed point times fixed point
 OP_FDIV         equ 2
+OP_BOUND        equ 3           ; as a function: a subscript and what it must stay below
 
 A_LABEL         equ 0           ; N_A: the label's entry
 A_VAR           equ 1           ; N_A: the symbol's entry
@@ -93,7 +94,9 @@ S_KIND          equ 1
 S_DIMS          equ 2           ; 0 not an array, or 1 or 2. Of a constant: 1 if fixed point
 S_VALUE         equ 3           ; word: its offset among the variables; a constant's value
 S_FIRST         equ 5           ; word: the first dimension; byte: a string's capacity
-S_SIZE          equ 7
+S_SECOND        equ 7           ; word: the second dimension
+S_SIZE          equ 9
+S_FIXED_SIZE    equ 7           ; of the names every program has
 KIND_CONST      equ 0
 KIND_INT        equ 1
 KIND_FIX        equ 2
@@ -155,6 +158,9 @@ cmp_compile:    jp c_compile
 ; c_compile: compile the text. CP_BLOCK (ide/shared.inc) says what and
 ; where, and takes the answer.
 c_compile:
+        ld a,(CP_MODE)
+        cp 4
+        jp z,c_lookup
         ld (c_sp),sp
         ld hl,c_vars
         ld bc,c_vars_end-c_vars
@@ -181,7 +187,10 @@ cc_clear:
         ld (c_token_base),hl
         xor a
         ld (CP_ERROR),a
-        inc a
+        ld a,(CP_MODE)
+        and 2
+        ld (c_debug),a
+        ld a,1
         call c_run_pass
         call c_labels_known
 
@@ -222,8 +231,8 @@ cc_clear:
         sbc hl,de
         jr c,cc_large
         ld a,(CP_MODE)
-        or a
-        ret nz                  ; only looking for errors: there are none
+        rra
+        ret c                   ; only looking for errors: there are none
         ld a,2
         jp c_run_pass
 cc_large:
@@ -231,6 +240,62 @@ cc_large:
         ld (c_line),hl
         ld a,22
         jp c_error_line
+
+; c_lookup: the editor asks, after a program has been compiled and run,
+; where a variable is. Its name is at XBUF, a length byte first.
+; Out: CP_ERROR = 1 if the program has no such name. Else CP_POS = its
+;      kind (KIND_), CP_END = its address, CP_MODE = its dimensions,
+;      CP_LINE and CP_VARS = the first and the second. For a constant
+;      CP_POS has bit 7 set, and CP_END is its value
+c_lookup:
+        ld hl,XBUF
+        ld a,(hl)
+        or a
+        jr z,clu_none
+        cp MAX_NAME+2
+        jr nc,clu_none
+        ld b,a
+        inc hl
+        call c_set_name
+        call c_symbol_find
+        jr c,clu_none
+        push hl
+        pop ix
+        ld l,(ix+S_VALUE)
+        ld h,(ix+S_VALUE+1)
+        ld a,(ix+S_KIND)
+        or a
+        jr nz,clu_variable
+        ld a,(ix+S_DIMS)        ; a constant: an integer, or fixed point
+        add a,#81
+        ld b,0
+        jr clu_found
+clu_variable:
+        ld de,(c_var_base)
+        add hl,de
+        ld b,(ix+S_DIMS)
+        ld e,(ix+S_FIRST)
+        ld d,(ix+S_FIRST+1)
+        ld (CP_LINE),de
+        ld e,(ix+S_SECOND)
+        ld d,(ix+S_SECOND+1)
+        ld (CP_VARS),de
+        cp KIND_STR
+        jr nz,clu_found
+        ld de,0                 ; a string's capacity is not a dimension
+        ld (CP_LINE),de
+clu_found:
+        ld (CP_POS),a
+        ld (CP_END),hl
+        ld a,b
+        ld (CP_MODE),a
+        xor a
+        ld (CP_ERROR),a
+        ret
+clu_none:
+        ld a,1
+        ld (CP_ERROR),a
+        ret
 
 ; c_run_pass: go through the text once.
 ; In: A = 1 or 2
@@ -261,6 +326,15 @@ c_run_pass:
         ld a,#21
         call c_emit_op_word
         ld hl,rt_data_ptr
+        ld a,#22
+        call c_emit_op_word
+        ld a,(c_debug)
+        or a
+        jr z,crp_line
+        ld hl,(c_lit_base)      ; for the editor: and where they end
+        ld a,#21
+        call c_emit_op_word
+        ld hl,rt_data_end
         ld a,#22
         call c_emit_op_word
 crp_line:
@@ -503,6 +577,7 @@ c_vars:
 t_page:         defs 1          ; textio.asm
 t_rest:         defs 2
 c_pass:         defs 1
+c_debug:        defs 1          ; not 0: the program is for the editor, and checked as it runs
 c_line:         defs 2          ; the number of the line being compiled, from 1
 c_last_line:    defs 2          ; the last line that is not empty
 c_text_at:      defs 2          ; the place in the text of the next line

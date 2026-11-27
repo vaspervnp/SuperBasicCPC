@@ -610,10 +610,8 @@ cursor there.
 
 ### While running, in debug mode
 
-A program run from the editor is checked for these; the editor then shows the
-line. A program built to disc is not checked. (They come with M6. Until
-then `ESC` stops a program run from the editor when it comes to a `frame` or
-a `pause`, and no message is shown.)
+A program run from the editor (`f5`) is checked for these; the editor then
+shows the line. A program built to disc (`f9`) is not checked.
 
 | # | Message |
 |---|---|
@@ -622,6 +620,10 @@ a `pause`, and no message is shown.)
 | 52 | Out of data |
 | 53 | Stack full |
 | 54 | Stopped (`ESC`) |
+
+`ESC` is looked at where a program can go round again: at a `goto`, a
+`gosub`, the end of a loop, and at `frame` and `pause`. A subscript that is a
+constant is not checked.
 
 ## 10. Limits
 

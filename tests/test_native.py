@@ -21,15 +21,15 @@ from test_expressions import Model
 PROGRAMS = os.path.join(ROOT, 'tests', 'programs')
 
 
-def reference(text):
+def reference(text, debug=False):
     try:
-        return 'ok', compile_source(text, ENTRIES, PROGRAMS).code
+        return 'ok', compile_source(text, ENTRIES, PROGRAMS, debug).code
     except CompileError as error:
         return 'error', error.number, error.line, error.column
 
 
-def native(text):
-    result = MACHINE.compile(text)
+def native(text, debug=False):
+    result = MACHINE.compile(text, debug=debug)
     if result.error:
         return 'error', result.error, result.line, result.column
     return 'ok', result.code
@@ -54,10 +54,15 @@ class Differential(unittest.TestCase):
             MACHINE.headers.add(name)   # as a binary file is on a disc
 
     def same(self, text):
-        want = reference(text)
+        """As a program on its own, and as the editor compiles one to run it."""
+        self.same_as(text, False)
+        self.same_as(text, True)
+
+    def same_as(self, text, debug):
+        want = reference(text, debug)
         if want[:2] in (('error', 2), ('error', 3)):
             return                      # a line the editor would not have stored
-        got = native(text)
+        got = native(text, debug)
         if want == got:
             return
         where = ''
@@ -66,8 +71,8 @@ class Differential(unittest.TestCase):
             at = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
             where = '\nfirst difference at byte %d:\n  %s\n  %s' % (
                 at, a[max(0, at - 8):at + 16].hex(' '), b[max(0, at - 8):at + 16].hex(' '))
-        self.fail('the reference compiler: %s; the compiler of the CPC: %s%s\n%s'
-                  % (describe(want), describe(got), where, text))
+        self.fail('%sthe reference compiler: %s; the compiler of the CPC: %s%s\n%s'
+                  % ('for the editor: ' if debug else '', describe(want), describe(got), where, text))
 
 
 class Files(Differential):

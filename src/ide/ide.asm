@@ -13,6 +13,7 @@
         include 'firmware.inc'
         include 'runtime/sysvars.inc'
         include 'ide/shared.inc'
+        include 'entries.inc'
 
 IDE_END         equ #8000
 

@@ -83,6 +83,8 @@ def main():
     parser.add_argument('-o', dest='out', required=True)
     parser.add_argument('--listing')
     parser.add_argument('--name')
+    parser.add_argument('--debug', action='store_true',
+                        help='as the editor compiles a program it runs: with its checks')
     parser.add_argument('--runtime', default=os.path.join(ROOT, 'build', 'runtime'))
     args = parser.parse_args()
 
@@ -90,7 +92,8 @@ def main():
     with open(args.source, encoding='latin-1') as f:
         text = f.read()
     try:
-        program = compile_source(text, entries, os.path.dirname(os.path.abspath(args.source)))
+        program = compile_source(text, entries, os.path.dirname(os.path.abspath(args.source)),
+                                 args.debug)
     except CompileError as error:
         lines = text.split('\n')
         print('%s:%d:%d: error %d: %s' % (args.source, error.line, error.column, error.number,

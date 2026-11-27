@@ -24,7 +24,7 @@ Every milestone ends with something that runs and can be shown.
 | M3 | Game library and first game | Large | M2 | Done; `env`, `sfx` moved to M7 |
 | M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | Done |
 | M5 | Native compiler | Very large | M3, M4 | Done |
-| M6 | Build to disc and debugging | Medium | M5 | |
+| M6 | Build to disc and debugging | Medium | M5 | Done |
 | M7 | Advanced features | Large | M6 | |
 | M8 | Finishing and version 1.0 | Medium | M7 | |
 
@@ -310,17 +310,47 @@ What is not as the plan had it, or was learned on the way:
 
 **Goal:** giving out a finished game, and finding errors without guessing.
 
-- [ ] `f9`: a stand-alone binary (runtime and program) that runs with `RUN"NAME"`
-- [ ] Release mode: no checks for `ESC` or bounds
-- [ ] Run-time errors in debug mode (array bounds, division by zero, stack
-      overflow), returning to the source line
-- [ ] Address → line table
-- [ ] Showing the values of variables after a stop
-- [ ] Only the parts of the runtime a program uses are written out
-- [ ] Optional: an immediate window that runs one statement
+- [x] `f9`: a stand-alone binary (runtime and program) that runs with `RUN"NAME"`
+- [x] Release mode: no checks for `ESC` or bounds
+- [x] Run-time errors in debug mode (array bounds, division by zero, stack
+      overflow, no `DATA` left), returning to the source line
+- [x] Address → line table: not a table; every line of a program the editor
+      runs says which it is
+- [x] Showing the values of variables after a stop (`CTRL-W`)
+- [ ] Only the parts of the runtime a program uses are written out: not done
+- [ ] Optional: an immediate window that runs one statement: not done
 
 **Done when:** a disc holding only the built game starts on a clean 6128, and a
 deliberate bounds error takes the cursor to the right line.
+
+**Outcome:** in Caprice32, Star Catcher is built with `f9` (11K, six seconds
+with the typing of its name), the machine is reset, and `RUN"GAME` starts it;
+and a `FOR` that runs past the end of an array stops with *Subscript out of
+range* and the cursor on its line, after which `CTRL-W` shows `t(3) = 6`.
+The disc that was started from had the other files of the IDE on it as well:
+Caprice32 does not write a changed disc back, so the file could not be taken
+out to a disc of its own.
+
+What is not as the plan had it, or was learned on the way:
+
+- There is no table from addresses to lines. A program compiled for the
+  editor notes the number of each line as it starts it (six bytes, 26
+  T-states), and the runtime's own checks look there. The compiler's page
+  had no room for a table, and nothing needs one.
+- The first version called the runtime at every line, to look at `ESC` and
+  the stack as well. Star Catcher took 57% longer for a turn, and missed its
+  frame half the time. Now those two are looked at only where a program can
+  go round again (a `goto`, a `gosub`, the end of a loop): 15% longer, and
+  the game keeps its 50 turns a second from the editor too.
+- Division by zero and `read` past the `DATA` are found by the runtime, which
+  the editor tells that it is running the program: no code for them in the
+  program.
+- The parts of the runtime a program does not use are still written by `f9`.
+  The runtime lies at a fixed place below the program, so the file would be
+  no shorter without them; it would take a compiler that can put the program
+  lower. Not done, like the immediate window.
+- `f5` and `sbc --debug`, `f9` and `sbc`: the same bytes each way, for every
+  program of the differential tests.
 
 ---
 

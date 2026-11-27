@@ -44,8 +44,8 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program and runs it (82 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1BFF` | 6.75K | Runtime library (3,804 bytes after M5) |
+| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
+| `&0100–&1BFF` | 6.75K | Runtime library (3,912 bytes after M6) |
 | `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
 | `&1D90–&1DFF` | 112 | Work area of the drawing routines |
 | `&1E00–&1EFF` | 256 | The sixteen sprites |

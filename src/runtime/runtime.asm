@@ -81,6 +81,8 @@ SB_PRINT_FIX:   jp rt_print_fix
 SB_SIN:         jp rt_sin
 SB_COS:         jp rt_cos
 SB_SCALE:       jp rt_scale
+SB_DEBUG:       jp rt_debug
+SB_BOUND:       jp rt_bound
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'

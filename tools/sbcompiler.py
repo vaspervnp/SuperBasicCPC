@@ -20,6 +20,8 @@ import sbtokens
 PROGRAM_START = 0x2000
 SYS_PAGE = 0x0040
 RT_DATA_PTR = SYS_PAGE + 9
+RT_AT_LINE = SYS_PAGE + 14      # the line a program for the editor is at
+RT_DATA_END = SYS_PAGE + 16     # where the DATA items end: such a program says
 RT_ARG0 = SYS_PAGE + 21         # where the first arguments of a long command go
 FIXED_ONE = 16                  # fixed point counts sixteenths
 MEMORY_END = 0xABE6             # the runtime's central area, 6128 with AMSDOS alone
@@ -435,13 +437,16 @@ PREDEFINED = {
 }
 PIXELS_IN_BYTE = {0: 2, 1: 4, 2: 8}
 RELATIONS = ('=', '<>', '<', '>', '<=', '>=')
+# Statements that put data where they stand: no code may come before them.
+DATA_STATEMENTS = ('data', 'bytes', 'inline', 'words', 'incbin', 'pixels', 'pixelsm')
 
 
 class Compiler:
-    def __init__(self, lines, entries, directory='.'):
+    def __init__(self, lines, entries, directory='.', debug=False):
         self.lines = lines                  # the stored lines
         self.entries = entries              # SB_NAME -> address
         self.directory = directory
+        self.debug = debug                  # for the editor: the program is checked as it runs
         # What the first pass finds and the second uses.
         self.label_addresses = {}
         self.label_data = {}
@@ -497,6 +502,9 @@ class Compiler:
         self.call('SB_CLEAR')
         self.emit('ld hl,data', 0x21, *self.word(self.data_base))
         self.emit('ld (rt_data_ptr),hl', 0x22, *self.word(RT_DATA_PTR))
+        if self.debug:                      # and where they end
+            self.emit('ld hl,literals', 0x21, *self.word(self.literal_base))
+            self.emit('ld (rt_data_end),hl', 0x22, *self.word(RT_DATA_END))
         self.listing.append((0, '', self.current))
         for index, stored in enumerate(self.lines):
             self.line_number = index + 1
@@ -761,6 +769,9 @@ class Compiler:
         self.lex.expect('sym', ')')
         if len(subscripts) != len(symbol.dims):
             self.lex.error(12, position, symbol.name)
+        if self.debug:                      # a subscript worked out as it runs is checked
+            subscripts = [s if isinstance(s, Const) else Call('bound', [s, Const(limit + 1)])
+                          for s, limit in zip(subscripts, symbol.dims)]
         # Two dimensions: the first subscript runs fastest.
         index = subscripts[0]
         if len(subscripts) == 2:
@@ -1106,6 +1117,9 @@ class Compiler:
         elif name == 'mapget':
             self.pair(args[0], args[1], False)
             self.call('SB_MAPGET')
+        elif name == 'bound':
+            self.pair(args[0], args[1], False)
+            self.call('SB_BOUND')
         elif name in ('sin', 'cos'):
             self.gen16(args[0])
             self.call('SB_' + name.upper())         # the sine times 256
@@ -1472,6 +1486,11 @@ class Compiler:
                 assert self.label_addresses[name] == self.here, 'the two passes differ'
             if lex.at('eol'):
                 return
+        if self.debug and not lex.at('eol') and not (
+                lex.peek()[0] == 'kw' and lex.peek()[1] in DATA_STATEMENTS):
+            # The line says which it is.
+            self.emit('ld hl,%d' % self.line_number, 0x21, *self.word(self.line_number))
+            self.emit('ld (rt_at_line),hl', 0x22, *self.word(RT_AT_LINE))
         self.statements(('eol',))
 
     def statements(self, stops):
@@ -1598,16 +1617,24 @@ class Compiler:
 
     # Jumps.
 
+    def check(self):
+        """For the editor: where a program may go round again, the runtime
+        looks at ESC and at the stack."""
+        if self.debug:
+            self.call('SB_DEBUG')
+
     def label_operand(self):
         _, name, position = self.lex.expect('name')
         return name, self.use_label(name, position)
 
     def st_goto(self, position):
         name, addr = self.label_operand()
+        self.check()
         self.jump('jp', name, self.address_of(addr))
 
     def st_gosub(self, position):
         name, addr = self.label_operand()
+        self.check()
         self.jump('call', name, self.address_of(addr))
 
     def st_return(self, position):
@@ -1628,6 +1655,7 @@ class Compiler:
             targets.append(self.label_operand())
         if len(targets) > 127:
             self.lex.error(13, position)
+        self.check()
         self.gen16(selector)
         self.call(entry)
         self.emit('defb %d' % len(targets), len(targets))
@@ -1659,6 +1687,7 @@ class Compiler:
         if (lex.at('kw', 'goto') and lex.peek(1)[0] == 'name' and lex.peek(2)[0] == 'eol'):
             lex.next()
             name, addr = self.label_operand()
+            self.check()
             self.cond_to_address(condition, name, addr)
             return
         otherwise = self.new_label()
@@ -1730,6 +1759,7 @@ class Compiler:
 
     def st_wend(self, position):
         block = self.block('while', position)
+        self.check()
         self.jump_inner(None, block.top)
         self.place(block.done)
         self.blocks.pop()
@@ -1741,6 +1771,7 @@ class Compiler:
 
     def st_until(self, position):
         block = self.block('repeat', position)
+        self.check()
         self.gen_cond(self.number(self.expression(), position), block.top, False)
         self.place(block.done)
         self.blocks.pop()
@@ -1807,6 +1838,7 @@ class Compiler:
             if self.symbols.get(name) is not block.variable.symbol:
                 lex.error(14, name_position, name)
         variable, last, step = block.variable, block.last, block.step
+        self.check()
         address = self.word(self.address_of(variable.addr))
         text = self.addr_text(variable.addr)
         if variable.kind == 'byte':
@@ -2154,8 +2186,9 @@ class Compiler:
             self.call('SB_JPHL')
 
 
-def compile_source(text, entries, directory='.'):
-    """text: the program as str. entries: SB_NAME -> address. -> Program"""
+def compile_source(text, entries, directory='.', debug=False):
+    """text: the program as str. entries: SB_NAME -> address. debug: as the
+    editor compiles a program it is to run. -> Program"""
     lines = []
     for number, line in enumerate(text.split('\n'), 1):
         try:
@@ -2165,4 +2198,4 @@ def compile_source(text, entries, directory='.'):
             raise CompileError(number_of, number, 1) from None
     while lines and lines[-1] == sbtokens.tokenize(''):
         lines.pop()
-    return Compiler(lines, entries, directory).compile()
+    return Compiler(lines, entries, directory, debug).compile()

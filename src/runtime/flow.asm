@@ -51,6 +51,7 @@ rt_jphl:
 ; rt_read_int: HL = the next DATA item, a number.
 ; Destroys: AF, DE
 rt_read_int:
+        call rt_read_check
         ld hl,(rt_data_ptr)
         ld e,(hl)
         inc hl
@@ -63,6 +64,7 @@ rt_read_int:
 ; rt_read_str: HL = the next DATA item, a string.
 ; Destroys: AF, DE
 rt_read_str:
+        call rt_read_check
         ld hl,(rt_data_ptr)
         push hl
         ld e,(hl)
@@ -72,6 +74,21 @@ rt_read_str:
         ld (rt_data_ptr),hl
         pop hl
         ret
+
+; In a program that the editor runs, reading past the last DATA item is
+; the error 52.
+; Destroys: AF, DE, HL
+rt_read_check:
+        ld a,(rt_break)
+        or a
+        ret z
+        ld hl,(rt_data_ptr)
+        ld de,(rt_data_end)
+        or a
+        sbc hl,de
+        ret c
+        ld a,52
+        jp rt_error
 
 ; rt_shl: HL = HL << DE. The count is taken from 0 to 15.
 ; Destroys: AF, B

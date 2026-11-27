@@ -8,7 +8,7 @@ c_compile_line:
         ld (c_depth),a
         ld a,':'
         call c_at_sym
-        jr nz,c_statements
+        jr nz,ccl_checked
         ; A label: here is where it is.
         call c_advance
         call c_expect_name
@@ -36,6 +36,39 @@ c_compile_line:
 ccl_known:
         call c_at_end
         ret z
+ccl_checked:
+        ; For the editor, a line says which it is as it starts. Not a
+        ; line of data: no code may come before that.
+        ld a,(c_debug)
+        or a
+        jr z,c_statements
+        ld a,(iy+K_KIND)
+        or a
+        jr z,c_statements
+        cp K_SYM
+        jr nz,ccl_call
+        ld a,(iy+K_VALUE)
+        cp TK_DATA
+        jr z,c_statements
+        cp TK_BYTES
+        jr z,c_statements
+        cp TK_INLINE
+        jr z,c_statements
+        cp TK_WORDS
+        jr z,c_statements
+        cp TK_INCBIN
+        jr z,c_statements
+        cp TK_PIXELS
+        jr z,c_statements
+        cp TK_PIXELSM
+        jr z,c_statements
+ccl_call:
+        ld hl,(c_line)
+        ld a,#21                ; ld hl,line / ld (rt_at_line),hl
+        call c_emit_op_word
+        ld hl,rt_at_line
+        ld a,#22
+        call c_emit_op_word
 ; c_statements: statements with colons between them, up to the end of the
 ; line, or up to ELSE when c_else_stops says so.
 c_statements:
@@ -486,13 +519,28 @@ c_label_operand:
         ld l,a
         ret
 
+; c_check: for the editor: where a program may go round again, the
+; runtime looks at ESC and at the stack.
+; Destroys: AF
+c_check:
+        ld a,(c_debug)
+        or a
+        ret z
+        push hl
+        ld hl,SB_DEBUG
+        call c_call
+        pop hl
+        ret
+
 st_goto:
         call c_label_operand
+        call c_check
         ld a,#C3
         jp c_emit_op_word
 
 st_gosub:
         call c_label_operand
+        call c_check
         jp c_call
 
 st_return:
@@ -534,6 +582,7 @@ son_count:
         pop de
         pop hl
         push de
+        call c_check
         call c_gen16
         pop hl
         call c_call
@@ -1027,6 +1076,11 @@ sdi_declare:
         ld de,S_FIRST-S_DIMS
         add hl,de
         ld de,(sd_first)
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld de,(sd_second)
         ld (hl),e
         inc hl
         ld (hl),d

@@ -169,6 +169,8 @@ registers the table names as results.
 | `&01CC` | `SB_SIN` | `HL` angle, 256 to the turn | `HL` = 256 × the sine | |
 | `&01CF` | `SB_COS` | `HL` angle | `HL` = 256 × the cosine | |
 | `&01D2` | `SB_SCALE` | `HL`, `DE` | `HL` = `HL` × `DE` / 256, cut towards zero | |
+| `&01D5` | `SB_DEBUG` | | Looks at the stack and, once a frame, at `ESC` (section 11) | `AF`, `B`, `HL` |
+| `&01D8` | `SB_BOUND` | `HL`, `DE` | `HL` kept if it is below `DE`, unsigned; else error 50 | |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -778,10 +780,33 @@ score with tiles.
 
 `env`, `sfx`, `load`, `save` and the additions of M7 get their rules here
 when they are implemented: until then they are the error *Not in this
-version yet*. So do the debug checks (`ESC` at every line, subscripts,
-division by zero, the stack), which M6 adds. Until then the code of a program
-is the same wherever it is run from, and `ESC` is looked at by the runtime:
-`SB_FRAME` ends the program if the editor started it and `ESC` is down.
+version yet*.
 
 The compiler on the CPC ([COMPILER.md](COMPILER.md)) writes what this
 document says, byte for byte: `make test` compares the two.
+
+## 12. A program compiled for the editor
+
+`f5` compiles the program with its checks (`sbc --debug` does the same); `f9`
+and plain `sbc` compile it as the sections above say. With the checks:
+
+| Where | What is added |
+|---|---|
+| The start of the program, after `ld (rt_data_ptr),hl` | `ld hl,` the end of the `DATA` items; `ld (rt_data_end),hl` |
+| The start of every line that has a statement, unless the first is `data`, `bytes`, `inline`, `words`, `incbin`, `pixels` or `pixelsm` | `ld hl,` the line's number; `ld (rt_at_line),hl` |
+| `goto`, `gosub` and `on` (before the jump, or before the selector is worked out); `if` … `then goto` (before the condition); `wend`, `until` and `next` (before their code) | `call SB_DEBUG` |
+| A subscript that is not a constant | the subscript, then `ld de,` its dimension and one; `call SB_BOUND` |
+
+Six bytes a line and three a jump. `SB_DEBUG` ends the program with error 53
+if less than half a kilobyte of stack is left, and with 54 if `ESC` is down,
+which it looks at once a frame. `SB_BOUND` ends it with 50. The runtime's
+division ends it with 51 and its `READ` with 52, when `rt_break` says that
+the editor is running the program: a program on its own is never stopped.
+An error leaves its number in `rt_err`, the line stays in `rt_at_line`, and
+the program ends as with `END`.
+
+A subscript with its check is no longer known to be a byte, so an element of
+a byte array is reached with 16-bit code.
+
+Star Catcher is 3,299 bytes that way instead of 2,492, and a turn of it takes
+15% longer.

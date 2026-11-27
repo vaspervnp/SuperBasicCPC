@@ -853,7 +853,8 @@ ed_keys:
         defb 'N'-64 : defw fl_new
         defb #85 : defw bd_run
         defb #86 : defw bd_check
-        defb #89 : defw ed_later
+        defb #89 : defw bd_build
+        defb 'W'-64 : defw bd_watch
         defb #87 : defw nv_labels
         defb #88 : defw sr_find
         defb 'L'-64 : defw sr_again

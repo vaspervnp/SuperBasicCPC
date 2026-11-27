@@ -1,7 +1,8 @@
 # The compiler on the CPC
 
 `f5` in the editor compiles the program and runs it; `f6` only looks for
-errors. This is the compiler that does it: where it lives, what it keeps, how
+errors; `f9` writes it to the disc as a file of its own. This is the
+compiler that does it: where it lives, what it keeps, how
 long it takes, and how it is known to be right. Its sources are in
 [src/compiler/](../src/compiler/); `make ide` puts it on `build/sbide.dsk` as
 `SBCP.BIN`.
@@ -28,7 +29,7 @@ compiler through `x_compile`:
 | `&00E0` | `CP_GAP` | The text is the places before this one, |
 | `&00E2` | `CP_TAIL` | and those from this one on ([EDITOR.md](EDITOR.md)) |
 | `&00E4` | `CP_TOP` | The last free byte of base memory |
-| `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors |
+| `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors; 2 compile with the checks of a program the editor runs ([CODEGEN.md](CODEGEN.md), section 12); 4 no compiling: where is the variable named at `&1F00`? |
 | `&00E7` | `CP_ERROR` | 0, or the number of the error; its words are then at `&1F00`, a length byte first |
 | `&00E8` | `CP_POS` | Where in the body of the stored line the error is; `&FF` for the whole line |
 | `&00E9` | `CP_LINE` | The line of the error |
@@ -37,6 +38,11 @@ compiler through `x_compile`:
 
 The compiled program lies in base memory from `&2000` up: code, then the
 `DATA` items, then the string literals, as `sbc` writes them to a file.
+
+`f5` asks for 2, `f6` for 1 and `f9` for 0. With 4 the compiler looks a name
+up in the table the last compiling left, and gives its kind, its address and
+its dimensions in the same block: that is how `CTRL-W` shows what a variable
+holds after a run.
 
 An error is a place in the *stored* line. The editor has the tokenizer, so it
 is the editor that turns that into a column: it puts the cursor there and the
@@ -62,9 +68,9 @@ compiles.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 1, `&4000` | 12.2K | The compiler's code and tables |
+| Extra page 1, `&4000` | 12.5K | The compiler's code and tables |
 | after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 3.3K | Names and labels, from the bottom up; the addresses of the compiler's own labels, from the top down |
+| after them, to `&7FFF` | 3K | Names and labels, from the bottom up; the addresses of the compiler's own labels, from the top down |
 | `&1F00`–`&1FFF` | 256 | The stored line being compiled |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
 | below that | 1K | The tokens of one line |
@@ -91,6 +97,7 @@ routines of the system page do what must be done with another page there
 | `&00A2` | `x_compile` | From the editor: call the compiler |
 | `&00AE` | `x_run` | From the editor: run the program; its `END` comes back to the editor |
 | `&00C1` | `x_keyword` | From the compiler: is a name a keyword? (The editor has the list.) |
+| `&00D2` | `x_save` | From the editor: `CAS OUT DIRECT` with base memory in the window: `f9` |
 
 Every byte of the program is written through `x_poke`, and every line of the
 text is read through `x_ldir`.
@@ -102,10 +109,9 @@ with `sbc` and not on the CPC.
 
 | | |
 |---|---|
-| Names and labels | 3.3K for all of them: a variable or a constant takes its name and 10 bytes, a label its name and 11, each `IF`, loop or comparison that needs a place to jump to 2 bytes more. Past that: *Too many names*. Star Catcher uses 643 bytes of it; 1,000 lines of made-up program, 1.7K |
+| Names and labels | 3K for all of them: a variable or a constant takes its name and 12 bytes, a label its name and 11, each `IF`, loop or comparison that needs a place to jump to 2 bytes more. Past that: *Too many names*. Star Catcher uses 0.7K of it; 1,000 lines of made-up program, 1.8K |
 | The program | It must end 4.6K below the top of memory, for the compiler's tokens, trees and stack: 30K of program on a 6128 with AMSDOS alone. Past that: *Program too large* |
 | `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records |
-| `ESC` | A program run from the editor is stopped by `ESC` when it comes to a `frame` or a `pause`. One that never does cannot be stopped: the checks at every line are M6 |
 
 And one that both compilers have, new with this one: brackets (of an
 expression, a subscript or a function's arguments) nested more than 16 deep
@@ -120,6 +126,10 @@ compiled):
 |---|---|---|
 | `f6`: looking for errors | 91 | 1.8 |
 | `f5`: compiling, starting the program (which ends at once) and coming back | 189 | 3.8 |
+| `f9`: typing a name of four letters, compiling, and writing 11K to the disc | 302 | 6.0 |
+
+(The first two were taken before the checks of M6 were there: `f5` now writes
+a third more code.)
 
 That is 115 lines a second for each pass. In the Z80 emulator of the tests a
 pass over the game is 5.6 million T-states, which the 1.28 of
@@ -129,7 +139,8 @@ count; it was not run in Caprice32.
 
 ## How it is known to be right
 
-`make test` compiles with both compilers, and compares the bytes, or the
+`make test` compiles with both compilers, twice (as a program on its own,
+and with the checks of one the editor runs), and compares the bytes, or the
 number, line and column of the error ([tests/test_native.py](../tests/test_native.py)):
 
 - every program of `tests/programs`, the examples and the benchmark;
@@ -145,7 +156,10 @@ expressions went through both, with no difference.
 
 [tests/test_ide_build.py](../tests/test_ide_build.py) goes through the
 editor: `f6`, `f5`, an error and where the cursor is after it, a program run
-and the editor after it, `ESC`.
+and the editor after it, `ESC`, a fault while running and the line it leaves
+the cursor on, the values of variables after it, and `f9`: the file it
+writes is the runtime and what `sbc` compiles. [tests/test_debug.py](../tests/test_debug.py)
+runs programs with each of the faults.
 
 What the tests found, in the order they found it:
 
@@ -169,8 +183,10 @@ What the tests found, in the order they found it:
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file.
-- The names and labels have 3.3K. A long program with many names would need
+- The names and labels have 3K. A long program with many names would need
   more than the page has left.
 - The compiler is not fast: 115 lines a second. Most of it goes in finding
   names and in writing the code a byte at a time.
-- A program that never comes to a `frame` cannot be stopped (M6).
+- Only the bytes of the runtime a program uses were to be written by `f9`
+  (M6). They are all written: the runtime is at a fixed place below the
+  program, so leaving parts of it out would not make the file shorter.

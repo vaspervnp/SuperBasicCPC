@@ -642,6 +642,9 @@ g_call:
         ld hl,SB_MAPGET
         cp TK_MAPGET
         jp z,gb_ordered_call
+        ld hl,SB_BOUND
+        cp OP_BOUND
+        jp z,gb_ordered_call
         ld hl,SB_ABS
         cp TK_ABS
         jr z,gc_one

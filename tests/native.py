@@ -56,14 +56,15 @@ class Native(Ide):
         self.cpu.set_memory_block(0x4000, bytes(self.pages[self.page]))
         return len(b''.join(line + bytes([len(line)]) for line in lines))
 
-    def compile(self, text, check_only=False, top=Computer.TOP, max_ticks=4_000_000_000):
+    def compile(self, text, check_only=False, top=Computer.TOP, max_ticks=4_000_000_000, debug=False):
         lines = [sbtokens.tokenize(line.rstrip('\r')) for line in text.split('\n')]
-        return self.compile_lines(lines, check_only, top, max_ticks)
+        return self.compile_lines(lines, check_only, top, max_ticks, debug)
 
-    def compile_lines(self, lines, check_only=False, top=Computer.TOP, max_ticks=4_000_000_000):
+    def compile_lines(self, lines, check_only=False, top=Computer.TOP, max_ticks=4_000_000_000,
+                      debug=False):
         end = self.put_text(lines)
         self.poke(CP_GAP, [end & 255, end >> 8, TEXT_SIZE & 255, TEXT_SIZE >> 8,
-                           top & 255, top >> 8, 1 if check_only else 0])
+                           top & 255, top >> 8, (1 if check_only else 0) | (2 if debug else 0)])
         self.call(X_COMPILE, max_ticks=max_ticks)
         result = Result()
         result.ticks = self.elapsed

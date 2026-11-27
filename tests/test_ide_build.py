@@ -2,8 +2,8 @@
 cursor to its place, and a program that compiles is run and comes back."""
 import unittest
 
-from common import runtime_entries
-from ide import ESC, F5, F6, LOOK, RETURN
+from common import RUNTIME, runtime_entries
+from ide import ESC, F5, F6, F9, LOOK, RETURN, ctrl
 from native import Native
 from sbcompiler import compile_source
 
@@ -65,9 +65,92 @@ class Build(unittest.TestCase):
             if len(frames) == 5:
                 ide.down = {66}                 # ESC goes down after five frames
         ide.on_frame = flyback
-        ide.type(F5, ESC, LOOK)
+        ide.type(F5, LOOK)                      # no key is waited for: it comes straight back
         self.assertEqual(ide.printed(), 'aaaaa')
         self.assertEqual(ide.looks[-1][0].rstrip(), ':again')
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Stopped.')
+        self.assertIn(ide.word('T_LINE'), (2, 3, 4))
+
+
+class Faults(unittest.TestCase):
+    def test_a_subscript_takes_the_cursor_to_its_line(self):
+        ide = editor('dim t(3)', 'for i = 0 to 9', '  print i;', '  t(i) = i', 'next', 'print "end"')
+        ide.type(F5, LOOK)
+        self.assertEqual(ide.printed(), '01234')
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Subscript out of range')
+        self.assertEqual(ide.word('T_LINE'), 4)
+        self.assertIn('t(i) = i', ide.looks[-1][3])
+
+    def test_division_by_zero(self):
+        ide = editor('a = 3', 'while a >= 0', 'print 12 / a;" ";', 'a = a - 1', 'wend')
+        ide.type(F5, LOOK)
+        self.assertEqual(ide.printed(), '4 6 12 ')
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Division by zero')
+        self.assertEqual(ide.word('T_LINE'), 3)
+
+
+class Values(unittest.TestCase):
+    def ask(self, ide, what):
+        ide.type(ctrl('W'), what, RETURN, LOOK)
+        return ide.looks[-1][STATUS].rstrip()
+
+    def test_values_after_a_run(self):
+        ide = editor('const SIZE = 9', 'dim t(3), m(2, 3)', 'dim byte b(5)', 'byte k',
+                     'a = -1234 : x! = 2.5 : s$ = "hello" : k = 200',
+                     't(2) = 77 : m(1, 3) = 555 : b(5) = 9')
+        ide.type(ctrl('W'), LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Run the program first.')
+        ide.type(F5, ' ')
+        self.assertEqual(self.ask(ide, 'a'), ' a = -1234')
+        self.assertEqual(self.ask(ide, 'x!'), ' x! = 2.5')
+        self.assertEqual(self.ask(ide, 'S$'), ' S$ = "hello"')
+        self.assertEqual(self.ask(ide, 'k'), ' k = 200')
+        self.assertEqual(self.ask(ide, 't(2)'), ' t(2) = 77')
+        self.assertEqual(self.ask(ide, 't(3)'), ' t(3) = 0')
+        self.assertEqual(self.ask(ide, 'm(1, 3)'), ' m(1, 3) = 555')
+        self.assertEqual(self.ask(ide, 'b(5)'), ' b(5) = 9')
+        self.assertEqual(self.ask(ide, 'size'), ' size = 9')
+        self.assertEqual(self.ask(ide, 'nothing'), ' The program has no such name.')
+        self.assertEqual(self.ask(ide, 't'), ' Not that many subscripts.')
+        self.assertEqual(self.ask(ide, 't(4)'), ' Subscript out of range.')
+        self.assertEqual(self.ask(ide, 'm(3, 0)'), ' Subscript out of range.')
+
+    def test_values_where_it_stopped(self):
+        ide = editor('dim t(3)', 'for i = 0 to 9', 't(i) = i * 2', 'next')
+        ide.type(F5)
+        self.assertEqual(self.ask(ide, 'i'), ' i = 4')
+        self.assertEqual(self.ask(ide, 't(3)'), ' t(3) = 6')
+
+
+class Building(unittest.TestCase):
+    def test_a_program_on_its_own(self):
+        text = 'for i = 1 to 3\nprint i * 7\nnext\n'
+        ide = editor(*text.split('\n')[:-1])
+        ide.type(F9, 'game', RETURN, LOOK)
+        program = compile_source(text, runtime_entries()).code
+        with open(RUNTIME + '.bin', 'rb') as f:
+            runtime = f.read()
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(),
+                         ' Built: %d bytes' % (0x2000 - 0x100 + len(program)))
+        built = ide.files['GAME.BIN']
+        self.assertEqual(ide.entry, 0x100)
+        self.assertEqual(len(built), 0x2000 - 0x100 + len(program))
+        self.assertEqual(built[0x2000 - 0x100:], program)       # with none of the checks
+        # The runtime as it is on the disc, but for the places it writes in itself.
+        different = [i for i in range(len(runtime)) if built[i] != runtime[i]]
+        self.assertLess(len(different), 8, different)
+        self.assertEqual(ide.page, 0xC4)
+        ide.type('x', LOOK)
+        self.assertEqual(ide.looks[-1][3].rstrip(), 'x')
+
+    def test_a_name_with_its_ending_and_a_program_with_an_error(self):
+        ide = editor('print 1')
+        ide.type(F9, 'a.sb', RETURN)
+        self.assertIn('A.SB', ide.files)
+        ide = editor('print 1 2')
+        ide.type(F9, 'bad', RETURN, LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Syntax error')
+        self.assertEqual(ide.files, {})
 
 
 if __name__ == '__main__':

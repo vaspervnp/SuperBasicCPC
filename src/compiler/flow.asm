@@ -125,6 +125,7 @@ sif_line:
         call c_label_operand
         ex de,hl
         pop hl
+        call c_check
         jr c_cond_to_address
 sif_statements:
         ld a,(c_else_stops)
@@ -307,6 +308,7 @@ swh_open:
 st_wend:
         ld a,TK_WHILE
         call c_block
+        call c_check
         ld l,(ix+B_L1)
         ld h,(ix+B_L1+1)
         ld a,#C3
@@ -330,6 +332,7 @@ st_repeat:
 st_until:
         ld a,TK_REPEAT
         call c_block
+        call c_check
         call c_expression
         call c_number_st
         push hl
@@ -608,6 +611,7 @@ sne_other:
         ld a,14
         jp c_error_b
 sne_code:
+        call c_check
         ld l,(ix+B_SYMBOL)
         ld h,(ix+B_SYMBOL+1)
         push hl

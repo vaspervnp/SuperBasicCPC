@@ -756,6 +756,34 @@ cpe_one:
         cp c
         ld a,12
         jp nz,c_error_b
+        ld a,(c_debug)
+        or a
+        jr z,cpe_bounded
+        ; For the editor: a subscript worked out as the program runs is
+        ; checked against its dimension.
+        push bc
+        inc hl
+        inc hl
+        inc hl                  ; the first dimension
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push hl
+        ld hl,(pe_first)
+        call cpe_bound
+        ld (pe_first),hl
+        pop hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,(pe_second)
+        ld a,h
+        or l
+        call nz,cpe_bound
+        ld (pe_second),hl
+        pop bc
+cpe_bounded:
         dec c
         jr z,cpe_index
         ; Two subscripts: the first runs fastest.
@@ -806,6 +834,33 @@ cpe_address:
         ex de,hl
         ld hl,(pe_symbol)
         jp c_mem_at
+; HL = the subscript HL, kept from 0 to DE if it is not a constant.
+cpe_bound:
+        ld a,(hl)
+        cp N_CONST
+        ret z
+        push hl
+        ex de,hl
+        inc hl
+        xor a
+        call c_new_const
+        ex de,hl
+        ld a,N_CALL
+        call c_new
+        call nd_set_b
+        pop de
+        call nd_set_a
+        inc hl
+        inc hl
+        ld (hl),OP_BOUND
+        dec hl
+        dec hl
+        push hl
+        ld de,N_EXTRA
+        add hl,de
+        ld (hl),2
+        pop hl
+        ret
 cpe_make:
         ld a,(pe_pos)
         ld b,a

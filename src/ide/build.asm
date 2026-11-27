@@ -1,21 +1,30 @@
-; SuperBasic CPC IDE - compiling the program, and running it
+; SuperBasic CPC IDE - compiling the program, running it, building it
 ;
 ; The compiler is in extra page 1 (src/compiler). It is told where the
 ; text is and how much memory there is, and says what it found, in the
 ; block at CP_BLOCK (shared.inc). A compiled program lies in base memory
 ; from #2000 up, where the clipboard was.
 
-; f6: look for errors. f5: compile, and run.
-bd_check:
-        ld a,1
-        jr bd_compile
-bd_run:
-        xor a
+CAS_OUT_DIRECT  equ #BC98
+MODE_CHECK      equ 1           ; CP_MODE: only look for errors
+MODE_DEBUG      equ 2           ; for the editor to run: checked as it runs
+MODE_LOOKUP     equ 4           ; no compiling: where is the variable named at XBUF?
+WHAT_MOST       equ 30
+
+; bd_compile: compile the text.
+; In:  A = the mode
+; Out: Z if there is no error: the cursor's line is then still closed.
+;      If there is one it is shown, and the cursor is on it
 bd_compile:
         push af
+        xor a
+        ld (bd_ran),a
         call ed_close
         pop bc
-        ret c                   ; the line cannot be left as it is
+        jr nc,bd_closed
+        or 1                    ; the line cannot be left as it is
+        ret
+bd_closed:
         ld a,b
         ld (CP_MODE),a
         ld hl,msg_compiling
@@ -31,40 +40,8 @@ bd_compile:
         call SCR_SET_BORDER
         ld a,(CP_ERROR)
         or a
-        jr nz,bd_error
-        ld a,(CP_MODE)
-        or a
-        jr nz,bd_checked
-        ; Run it. It gets the screen as the firmware first has it, and ESC
-        ; stops it when it waits for a frame.
-        ld hl,CLIPBOARD
-        ld (c_end),hl
-        ld hl,0
-        ld (c_lines),hl
-        call SCR_INITIALISE
-        call TXT_INITIALISE
-        call GRA_INITIALISE
-        ld a,1
-        ld (rt_break),a
-        ld hl,(ide_top)
-        jp x_run
-
-; No errors: say how long the program is.
-bd_checked:
-        call ed_open
-        ld de,bd_text+1
-        ld hl,msg_fine
-        call vw_copy
-        ld hl,(CP_END)
-        ld bc,-PROGRAM_START
-        add hl,bc
-        call vw_number_out
-        ld hl,msg_bytes
-        call vw_copy
-        jr bd_say
-
-; An error: its words on the status line, the cursor where it is.
-bd_error:
+        ret z
+        ; An error: its words on the status line, the cursor where it is.
         ld de,bd_text+1
         ld a,' '
         ld (de),a
@@ -77,12 +54,7 @@ bd_error:
         call z,sc_mode
         call ed_open
         ld hl,(CP_LINE)
-        ld a,h
-        or l
-        jr nz,bd_error_line
-        inc hl
-bd_error_line:
-        call ed_jump
+        call bd_go
         ld a,(CP_POS)
         ld c,a
         inc a
@@ -114,11 +86,18 @@ bd_error_column:
 bd_error_shown:
         ld hl,bd_text
         ld (v_message),hl
+        or 1
         ret
-bd_say:
-        call bd_length
-        ld (v_message),hl
-        ret
+
+; The cursor to line HL (to the first if HL is 0).
+bd_go:
+        ld a,h
+        or l
+        jr nz,bd_go_there
+        inc hl
+bd_go_there:
+        jp ed_jump
+
 ; The text in bd_text ends at DE: its length goes in front. Out: HL = it
 bd_length:
         ld hl,bd_text
@@ -128,21 +107,399 @@ bd_length:
         ld (hl),a
         ret
 
-; ed_warm: the program has ended (or was stopped): its screen stays until
-; a key is pressed, then the editor is as it was.
+; f6: look for errors, and say how long the program is.
+bd_check:
+        ld a,MODE_CHECK
+        call bd_compile
+        ret nz
+        call ed_open
+        ld hl,msg_fine
+bd_say_size:
+        ld de,bd_text+1
+        call vw_copy
+        ld hl,(CP_END)
+        ld bc,-PROGRAM_START
+        add hl,bc
+bd_say_bytes:
+        call vw_number_out
+        ld hl,msg_bytes
+        call vw_copy
+        call bd_length
+        ld (v_message),hl
+        ret
+
+; f5: compile, and run. The program is checked as it runs, gets the
+; screen as the firmware first has it, and comes back to ed_warm.
+bd_run:
+        ld a,MODE_DEBUG
+        call bd_compile
+        ret nz
+        call bd_forget
+        call SCR_INITIALISE
+        call TXT_INITIALISE
+        call GRA_INITIALISE
+        ld a,1
+        ld (rt_break),a
+        ld hl,(ide_top)
+        jp x_run
+
+; The clipboard was where the program now is.
+bd_forget:
+        ld hl,CLIPBOARD
+        ld (c_end),hl
+        ld hl,0
+        ld (c_lines),hl
+        ret
+
+; ed_warm: the program has come back. If it ended, its screen stays until
+; a key is pressed; if it was stopped, or at fault, the cursor goes to the
+; line it was at and the status line says why.
 ed_warm:
         ld sp,(ide_top)
         xor a
         ld (rt_break),a
+        inc a
+        ld (bd_ran),a
 ed_warm_flush:
         call KM_READ_CHAR       ; what was typed while it ran is not ours
         jr c,ed_warm_flush
+        ld a,(rt_err)
+        or a
+        jr nz,ed_warm_fault
         call KM_WAIT_KEY
         call sc_mode
         call ed_open
         call vw_all
         jp ed_loop
+ed_warm_fault:
+        call sc_mode
+        call ed_open
+        ld hl,(rt_at_line)
+        call bd_go
+        ld a,(rt_err)
+        sub 50
+        ld hl,msg_faults
+        jr z,ed_warm_say
+        ld b,a
+ed_warm_next:
+        ld e,(hl)
+        ld d,0
+        add hl,de
+        inc hl
+        djnz ed_warm_next
+ed_warm_say:
+        ld (v_message),hl
+        jp ed_loop
+
+; f9: build the program: compiled with no checks, and written with the
+; runtime as one file that RUN"NAME starts.
+bd_build:
+        ld hl,msg_build
+        ld de,bd_name
+        ld c,NAME_MOST
+        call pr_ask
+        ret c
+        ld hl,bd_name
+        ld a,(hl)
+        or a
+        ret z
+        ld b,a
+bd_build_dot:
+        inc hl
+        ld a,(hl)
+        cp '.'
+        jr z,bd_build_named
+        djnz bd_build_dot
+        ld a,(bd_name)
+        cp 9
+        jr nc,bd_build_named
+        add a,4                 ; no ending given: .BIN
+        ld (bd_name),a
+        inc hl
+        ld (hl),'.'
+        inc hl
+        ld (hl),'B'
+        inc hl
+        ld (hl),'I'
+        inc hl
+        ld (hl),'N'
+bd_build_named:
+        xor a
+        call bd_compile
+        ret nz
+        call bd_forget
+        ld hl,msg_saving
+        call vw_say
+        ld hl,(ide_top)         ; 2K for AMSDOS: above the program, below
+        ld de,-4000             ; the stack
+        add hl,de
+        ex de,hl
+        ld a,(bd_name)
+        ld b,a
+        ld hl,bd_name+1
+        call CAS_OUT_OPEN
+        jr nc,bd_build_failed
+        ld hl,(CP_END)
+        ld de,-RUNTIME_START
+        add hl,de
+        ex de,hl                ; DE = the bytes: the runtime, then the program
+        ld hl,RUNTIME_START
+        ld b,h
+        ld c,l                  ; where it is entered
+        push de
+        call x_save
+        pop de
+        jr nc,bd_build_abandon
+        push de
+        call CAS_OUT_CLOSE
+        pop de
+        jr nc,bd_build_abandon
+        push de
+        call ed_open
+        ld hl,msg_built
+        ld de,bd_text+1
+        call vw_copy
+        pop hl
+        jp bd_say_bytes
+bd_build_abandon:
+        call CAS_OUT_ABANDON
+bd_build_failed:
+        call ed_open
+        ld hl,msg_not_saved
+        jp fl_failed
+
+; CTRL-W: what a variable holds, after the program has run. The compiler
+; still has the names, the memory still has the values.
+bd_watch:
+        ld a,(bd_ran)
+        or a
+        ld hl,msg_not_run
+        jp z,bd_watch_say
+        xor a
+        ld (bd_what),a
+        ld hl,msg_value
+        ld de,bd_what
+        ld c,WHAT_MOST
+        call pr_ask
+        ret c
+        ; The name, up to a bracket, goes to the compiler.
+        ld hl,bd_what
+        ld a,(hl)
+        or a
+        ret z
+        ld b,a
+        ld de,XBUF+1
+        ld c,0
+bd_watch_name:
+        inc hl
+        ld a,(hl)
+        cp '('
+        jr z,bd_watch_named
+        cp ' '
+        jr z,bd_watch_skip
+        ld (de),a
+        inc de
+        inc c
+bd_watch_skip:
+        djnz bd_watch_name
+bd_watch_named:
+        ld a,c
+        ld (XBUF),a
+        ; The subscripts, if any: numbers.
+        ld de,0
+        ld (bd_first),de
+        ld (bd_second),de
+        ld c,0                  ; how many
+        ld a,b
+        or a
+        jr z,bd_watch_ask
+        dec b
+        call bd_watch_number
+        ld (bd_first),de
+        inc c
+        cp ','
+        jr nz,bd_watch_ask
+        call bd_watch_number
+        ld (bd_second),de
+        inc c
+bd_watch_ask:
+        push bc
+        ld a,MODE_LOOKUP
+        ld (CP_MODE),a
+        call x_compile
+        pop bc
+        ld a,(CP_ERROR)
+        or a
+        ld hl,msg_no_name
+        jp nz,bd_watch_say
+        ld a,(CP_MODE)          ; its dimensions
+        cp c
+        ld hl,msg_subscripts
+        jp nz,bd_watch_say
+        ; Within its dimensions?
+        ld hl,(CP_LINE)
+        ld de,(bd_first)
+        or a
+        sbc hl,de
+        jp c,bd_watch_outside
+        ld hl,(CP_VARS)
+        ld de,(bd_second)
+        or a
+        sbc hl,de
+        jp c,bd_watch_outside
+        ; Where it is: the second subscript counts whole rows.
+        ld hl,(CP_LINE)
+        inc hl
+        call SB_MUL16
+        ld de,(bd_first)
+        add hl,de
+        ld a,(CP_POS)
+        and 7
+        cp 3
+        jr z,bd_watch_at
+        cp 4
+        jr z,bd_watch_at
+        add hl,hl
+bd_watch_at:
+        ld de,(CP_END)
+        add hl,de
+        ld (bd_first),hl        ; its address, or a constant's value
+        ; " name = "
+        ld de,bd_text+1
+        ld a,' '
+        ld (de),a
+        inc de
+        ld hl,bd_what
+        call vw_copy
+        ld hl,msg_is
+        call vw_copy
+        ld a,(CP_POS)
+        ld c,a
+        and 7
+        cp 4
+        jr z,bd_watch_string
+        ld hl,(bd_first)
+        bit 7,c
+        jr nz,bd_watch_number_out       ; a constant: that is its value
+        push de
+        push bc
+        ld a,RAM_BASE
+        call x_peek
+        ld e,a
+        ld d,0
+        pop bc
+        ld a,c
+        cp 3
+        jr z,bd_watch_got       ; a byte
+        inc hl
+        ld a,RAM_BASE
+        push bc
+        call x_peek
+        pop bc
+        ld d,a
+bd_watch_got:
+        ex de,hl
+        pop de
+bd_watch_number_out:
+        ld a,c
+        and 7
+        cp 2
+        jr z,bd_watch_fixed
+        call vw_number_out
+        jr bd_watch_done
+bd_watch_fixed:
+        push de
+        call SB_STR_FIX
+        pop de
+        call vw_copy
+        jr bd_watch_done
+bd_watch_string:
+        ld a,'"'
+        ld (de),a
+        inc de
+        ld hl,(bd_first)
+        push de
+        ld a,RAM_BASE
+        call x_peek
+        pop de
+        cp 21
+        jr c,bd_watch_length
+        ld a,20                 ; the start of a long one
+bd_watch_length:
+        or a
+        jr z,bd_watch_quote
+        ld b,a
+bd_watch_char:
+        inc hl
+        push bc
+        push de
+        ld a,RAM_BASE
+        call x_peek
+        pop de
+        pop bc
+        ld (de),a
+        inc de
+        djnz bd_watch_char
+bd_watch_quote:
+        ld a,'"'
+        ld (de),a
+        inc de
+bd_watch_done:
+        call bd_length
+bd_watch_say:
+        ld (v_message),hl
+        ret
+bd_watch_outside:
+        ld hl,msg_outside
+        jr bd_watch_say
+; A number of the answer: HL is before its first digit, B characters are
+; left after that one. Out: DE = it, A = the character that ended it (0 at
+; the end of the answer)
+bd_watch_number:
+        ld de,0
+bd_watch_digit:
+        ld a,b
+        or a
+        ret z
+        dec b
+        inc hl
+        ld a,(hl)
+        cp ' '
+        jr z,bd_watch_digit
+        sub '0'
+        cp 10
+        jr nc,bd_watch_ended
+        push hl
+        ld h,d
+        ld l,e
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl               ; ten times
+        ld e,a
+        ld d,0
+        add hl,de
+        ex de,hl
+        pop hl
+        jr bd_watch_digit
+bd_watch_ended:
+        add a,'0'
+        ret
 
 msg_compiling:  defb 13,' Compiling...'
 msg_fine:       defb 12,' No errors: '
+msg_built:      defb 8,' Built: '
 msg_bytes:      defb 6,' bytes'
+msg_build:      defb 11,' Build as: '
+msg_value:      defb 11,' Value of: '
+msg_is:         defb 3,' = '
+msg_not_run:    defb 23,' Run the program first.'
+msg_no_name:    defb 30,' The program has no such name.'
+msg_subscripts: defb 26,' Not that many subscripts.'
+msg_outside:    defb 24,' Subscript out of range.'
+msg_faults:
+        defb 23,' Subscript out of range'
+        defb 17,' Division by zero'
+        defb 12,' Out of data'
+        defb 11,' Stack full'
+        defb 9,' Stopped.'

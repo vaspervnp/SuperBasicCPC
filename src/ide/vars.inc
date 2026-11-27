@@ -77,5 +77,10 @@ n_table:        defs 4*NV_MOST  ; for each label, its line's number and place
 b_cut:          defs 1
 
 ; build.asm
-bd_text:        defs 50         ; what the compiler said: a length byte, then the words
+bd_text:        defs 70         ; what there is to say: a length byte, then the words
+bd_name:        defs 14         ; the file a program is built as
+bd_what:        defs 32         ; the variable asked about
+bd_first:       defs 2
+bd_second:      defs 2
+bd_ran:         defs 1          ; the program has run since it was compiled
 s_message:      defs 24

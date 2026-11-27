@@ -42,9 +42,10 @@ machine.
 | `CTRL-R` | Replace the one at the cursor (the new text is asked for) and find the next |
 | `CTRL-A` | Replace every one from the cursor to the end of the text |
 | `CTRL-G` | Go to a line by its number |
-| `f5` | Compile the program and run it. When it ends its screen stays until a key is pressed; `ESC` stops it when it comes to a `frame` or a `pause` |
+| `f5` | Compile the program and run it, with its checks. When it ends its screen stays until a key is pressed. `ESC` stops it, and so does a fault (a subscript out of range, a division by zero, no `DATA` left, a full stack): the cursor is then on the line it was at, and the status line says why |
 | `f6` | Look for errors only: the status line says how long the program is |
-| `f9` | Build: with M6 |
+| `f9` | Build: the name is asked for (`.BIN` is added to one with no ending), and the program is written to the disc with the runtime, as one file that `RUN"NAME` starts. It has none of the checks |
+| `CTRL-W` | After a run: what a variable holds. The name is asked for; an element of an array is `t(3)` or `m(1,2)`, with numbers |
 
 A block is whole lines. What is copied or cut stays in the clipboard until
 the next copy or cut.
@@ -132,7 +133,7 @@ and every access to the text goes through them:
 | `&008E` | `x_peek` | `A` = a page: `A` = the byte at `HL` in it |
 
 The compiler uses the same two, and the system page has more for it and for
-running the program: [COMPILER.md](COMPILER.md) lists them all, 82 bytes.
+running the program: [COMPILER.md](COMPILER.md) lists them all, 96 bytes.
 
 A run that crosses from one page to the next is copied in two parts. What is
 copied to or from is always in base memory outside the window.
@@ -185,11 +186,11 @@ repeats 25 times a second, is kept up with.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 0, `&4000` | 8.6K | The editor's code and tables |
+| Extra page 0, `&4000` | 9.5K | The editor's code and tables |
 | after it | 3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
 | Extra pages 2, 3 | 32K | The text |
-| Extra page 1, `&4000` | 12.7K | The compiler, and 3.3K for its names |
-| `&0080`–`&00D1` | 82 | The routines of the system page |
+| Extra page 1, `&4000` | 13K | The compiler, and 3K for its names |
+| `&0080`–`&00DF` | 96 | The routines of the system page |
 | `&00E0`–`&00EE` | 15 | What the editor tells the compiler, and is told |
 | `&1E00`–`&1EFF` | 256 | The stored form of the open line |
 | `&1F00`–`&1FFF` | 256 | A stored line on its way to or from the text |
@@ -197,10 +198,10 @@ repeats 25 times a second, is kept up with.
 | `&2800`–`&97FF` | 28K | The clipboard |
 | the 4.6K below the top of free memory | | The stack; while the compiler runs, its tokens and trees below it |
 
-The editor takes 12K of its 16K page. `&1C00`–`&1FFF` belongs to the
+The editor takes 13K of its 16K page. `&1C00`–`&1FFF` belongs to the
 runtime of a running program, which sets it up again each time it starts.
-The clipboard lies where a compiled program does: `f5` empties it (`f6` does
-not).
+The clipboard lies where a compiled program does: `f5` and `f9` empty it
+(`f6` does not).
 
 ## Trying it in an emulator
 

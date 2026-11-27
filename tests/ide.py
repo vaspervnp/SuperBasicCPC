@@ -34,6 +34,7 @@ FIRMWARE = {
     'CAS_OUT_CLOSE': 0xBC8F,
     'CAS_OUT_ABANDON': 0xBC92,
     'CAS_OUT_CHAR': 0xBC95,
+    'CAS_OUT_DIRECT': 0xBC98,
     'CAS_CATALOG': 0xBC9B,
 }
 
@@ -189,6 +190,13 @@ class Ide(Runtime):
 
     def _cas_out_char(self, cpu):
         self.writing[1].append(cpu.a)
+        cpu.f = 0x01
+
+    def _cas_out_direct(self, cpu):
+        """A binary file: the memory as it is, with what is in the window."""
+        self.writing[1][:] = self.peek(cpu.hl, cpu.de)
+        self.headers.add(self.writing[0])
+        self.entry = cpu.bc
         cpu.f = 0x01
 
     def _cas_out_close(self, cpu):

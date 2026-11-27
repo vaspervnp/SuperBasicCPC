@@ -22,6 +22,7 @@ x_switch        equ SYS_CODE+29         ; A = a page: its code runs from here on
 x_compile       equ SYS_CODE+34         ; from the editor: call the compiler
 x_run           equ SYS_CODE+46         ; from the editor: run the program; HL = top of memory
 x_keyword       equ SYS_CODE+65         ; from the compiler: carry if the E characters at HL are a keyword
+x_save          equ SYS_CODE+82         ; from the editor: write HL, DE bytes, entered at BC, as a file
 
 ; What the editor tells the compiler, and what it is told.
 CP_BLOCK        equ #00E0

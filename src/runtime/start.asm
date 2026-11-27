@@ -36,6 +36,8 @@ rt_start_drive:
 rt_run:
         ld (rt_mem_top),hl
         ld (rt_exit),de
+        xor a
+        ld (rt_err),a
         ld de,1-RT_CENTRAL_SIZE
         add hl,de               ; HL = the central area
         ld sp,hl
@@ -103,6 +105,54 @@ rt_end:
         ld hl,(rt_exit)
         jp (hl)
 
+; rt_debug: a program compiled for the editor calls this wherever it may
+; go round again: before a jump, a GOSUB, and the end of a loop. The
+; stack is looked at, and ESC once a frame.
+; Destroys: AF, B, HL
+rt_debug:
+        ld a,(rt_heap+1)        ; the stack must stay well above what the
+        add a,2                 ; program keeps in memory
+        ld b,a
+        ld hl,0
+        add hl,sp
+        ld a,h
+        cp b
+        ld a,53
+        jr c,rt_error
+        ld hl,(rt_time_ptr)
+        ld a,(hl)
+        ld hl,rt_seen
+        cp (hl)
+        ret z
+        ld (hl),a
+        ld a,KEY_ESC
+        call KM_TEST_KEY
+        ret z
+        ld a,54
+        jr rt_error
+
+; rt_bound: a subscript in a program compiled for the editor: HL must be
+; below DE, both taken as unsigned.
+; Destroys: F
+rt_bound:
+        or a
+        sbc hl,de
+        add hl,de
+        ret c
+        ld a,50
+        ; fall through
+
+; rt_error: a fault in a program that the editor runs. The program ends,
+; and the editor finds the fault in rt_err and its line in rt_at_line.
+; In: A = the number of the error
+rt_error:
+        ld (rt_err),a
+        ld hl,(rt_mem_top)
+        ld de,1-RT_CENTRAL_SIZE
+        add hl,de
+        ld sp,hl                ; whatever the stack had come to
+        jr rt_end
+
 ; A program on its own has nothing to return to.
 rt_reset:
         rst 0
@@ -151,7 +201,8 @@ rt_frame_passed:
         ld a,KEY_ESC            ; run from the editor: ESC stops it here
         call KM_TEST_KEY
         jp z,rt_sound_tick
-        jp rt_end
+        ld a,54
+        jr rt_error
 
 ; rt_pause: wait HL frames.
 ; Destroys: AF, BC, DE, HL

@@ -79,8 +79,18 @@ xi_keyword:
         call xi_switch
         pop af
         ret
+; x_save: from the editor: CAS OUT DIRECT of a binary file, with base
+; memory in the window.
+xi_save:
+        push bc
+        ld bc,GA_PORT+RAM_BASE
+        out (c),c
+        pop bc
+        ld a,2
+        call CAS_OUT_DIRECT
+        jr xi_back
         org $
 x_image_end:
         assert xi_ldir==x_ldir && xi_back+1==x_home && xi_peek==x_peek && xi_poke==x_poke
-        assert xi_switch==x_switch && xi_compile==x_compile && xi_run==x_run && xi_keyword==x_keyword
+        assert xi_switch==x_switch && xi_compile==x_compile && xi_run==x_run && xi_keyword==x_keyword && xi_save==x_save
         assert SYS_CODE+x_image_end-x_image<=CP_BLOCK
