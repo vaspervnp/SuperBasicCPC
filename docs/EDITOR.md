@@ -42,13 +42,18 @@ machine.
 | `CTRL-R` | Replace the one at the cursor (the new text is asked for) and find the next |
 | `CTRL-A` | Replace every one from the cursor to the end of the text |
 | `CTRL-G` | Go to a line by its number |
-| `f5`, `f6`, `f9` | Compile and run, check, build: with M5 and M6 |
+| `f5` | Compile the program and run it. When it ends its screen stays until a key is pressed; `ESC` stops it when it comes to a `frame` or a `pause` |
+| `f6` | Look for errors only: the status line says how long the program is |
+| `f9` | Build: with M6 |
 
 A block is whole lines. What is copied or cut stays in the clipboard until
 the next copy or cut.
 
 Before a text with changes is replaced (`f3`, `CTRL-N`) the editor asks, and
 only `Y` goes on.
+
+At an error of the compiler ([COMPILER.md](COMPILER.md)) the cursor goes to
+the line and the column where it is, and the status line says what it is.
 
 ## A line is stored as the cursor leaves it
 
@@ -118,13 +123,16 @@ refuses to leave a line that has grown past what is free.
 ### Reaching the text
 
 The editor's code runs in extra page 0, in the same window at `&4000` where
-the pages of the text appear. Two routines in the system page, 21 bytes
-together, do the copying, and every access to the text goes through them:
+the pages of the text appear. Two routines in the system page do the copying,
+and every access to the text goes through them:
 
 | Address | | |
 |---|---|---|
-| `&0080` | `x_ldir` | `A` = a page: select it, `LDIR`, select the editor's page again |
+| `&0080` | `x_ldir` | `A` = a page: select it, `LDIR`, select the page of the running code again |
 | `&008E` | `x_peek` | `A` = a page: `A` = the byte at `HL` in it |
+
+The compiler uses the same two, and the system page has more for it and for
+running the program: [COMPILER.md](COMPILER.md) lists them all, 82 bytes.
 
 A run that crosses from one page to the next is copied in two parts. What is
 copied to or from is always in base memory outside the window.
@@ -177,28 +185,29 @@ repeats 25 times a second, is kept up with.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 0, `&4000` | 8.3K | The editor's code and tables |
+| Extra page 0, `&4000` | 8.6K | The editor's code and tables |
 | after it | 3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
 | Extra pages 2, 3 | 32K | The text |
-| `&0080`–`&0094` | 21 | `x_ldir`, `x_peek` |
+| Extra page 1, `&4000` | 12.7K | The compiler, and 3.3K for its names |
+| `&0080`–`&00D1` | 82 | The routines of the system page |
+| `&00E0`–`&00EE` | 15 | What the editor tells the compiler, and is told |
 | `&1E00`–`&1EFF` | 256 | The stored form of the open line |
 | `&1F00`–`&1FFF` | 256 | A stored line on its way to or from the text |
 | `&2000`–`&27FF` | 2K | AMSDOS's buffer while a file is open |
-| `&2800`–`&9FFF` | 30K | The clipboard |
-| below the top of free memory | | The stack |
+| `&2800`–`&97FF` | 28K | The clipboard |
+| the 4.6K below the top of free memory | | The stack; while the compiler runs, its tokens and trees below it |
 
-The editor takes 11.5K of its 16K page. `&1C00`–`&1FFF` belongs to the
+The editor takes 12K of its 16K page. `&1C00`–`&1FFF` belongs to the
 runtime of a running program, which sets it up again each time it starts.
-The clipboard lies where a compiled program will: from M5 on, running the
-program empties it.
-
-Extra page 1 (`&C5`) is not used yet: it is the compiler's.
+The clipboard lies where a compiled program does: `f5` empties it (`f6` does
+not).
 
 ## Trying it in an emulator
 
 ```
 make run-ide                 # boot the editor in Caprice32
 make shot-ide KEYS='F3 "starcat.sb" RETURN DOWN*30 F7'
+make shot-ide KEYS='F3 "starcat.sb" RETURN F5'      # the game, compiled there
 ```
 
 Caprice32 cannot be told to press the function or cursor keys. `make
@@ -206,7 +215,9 @@ shot-ide` therefore boots `SBT.BIN`, the loader with a list of keys in it:
 it puts a routine of its own in the place of the firmware's `KM WAIT KEY`,
 which gives the editor those keys and then holds. `tools/idekeys.py` has the
 words of `KEYS`; `START` and `TIME` type the frames that the keys between
-them took, which is where the table above comes from.
+them took, which is where the table above comes from. The routine lies at
+`&8800`: a long clipboard, or a program that is run and reaches that far,
+writes over it.
 
 ## Not done
 

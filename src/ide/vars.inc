@@ -75,4 +75,7 @@ n_top:          defs 1
 n_at:           defs 1
 n_table:        defs 4*NV_MOST  ; for each label, its line's number and place
 b_cut:          defs 1
+
+; build.asm
+bd_text:        defs 50         ; what the compiler said: a length byte, then the words
 s_message:      defs 24

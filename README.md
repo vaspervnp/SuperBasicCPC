@@ -4,17 +4,19 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 to M4 are done. A game can be written in SuperBasic on a PC,
-> compiled with `tools/sbc.py` and run on an emulated CPC: the language with
-> its game library (sprites, tiles, drawing, keyboard and joystick, sound,
-> fixed point). The first game, [examples/starcatch.sb](examples/starcatch.sb),
-> keeps 50 turns a second in Caprice32. Over nine small benchmarks compiled
-> code runs 29 times faster than Locomotive BASIC with integer variables, from
-> 5 to 57 times ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor runs on
-> the CPC: a program is written, saved and loaded there
-> ([docs/EDITOR.md](docs/EDITOR.md)). The compiler on the CPC itself is next
-> (M5): until then a program is compiled on the PC. The order of work is in
-> [MILESTONES.md](MILESTONES.md).
+> **Status:** M0 to M5 are done. A game is written, compiled and run on the
+> CPC itself, in an emulator: the editor ([docs/EDITOR.md](docs/EDITOR.md)),
+> and behind `f5` a compiler that gives, byte for byte, what the reference
+> compiler on the PC gives ([docs/COMPILER.md](docs/COMPILER.md)). The
+> language has its game library (sprites, tiles, drawing, keyboard and
+> joystick, sound, fixed point). The first game,
+> [examples/starcatch.sb](examples/starcatch.sb), keeps 50 turns a second in
+> Caprice32, and compiles there in under four seconds. Over nine small
+> benchmarks compiled code runs 29 times faster than Locomotive BASIC with
+> integer variables, from 5 to 57 times
+> ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Building a stand-alone program
+> on disc, and the checks of debug mode, are next (M6). Nothing has been run
+> on a real CPC yet. The order of work is in [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
 
@@ -166,7 +168,7 @@ in M7.
 
 ## The editor
 
-What follows is there and works, except where M5 is named;
+What follows is there and works, except where M6 is named;
 [docs/EDITOR.md](docs/EDITOR.md) has every key, how the text is kept and what
 things take.
 
@@ -183,8 +185,8 @@ things take.
 - Every line is **turned into tokens** as the cursor leaves it: less memory,
   faster compilation, keywords shown uniformly
   ([docs/TOKENS.md](docs/TOKENS.md)).
-- On a compile or run-time error the cursor goes to the line at fault, with the
-  message on the status line (M5).
+- On a compile error the cursor goes to the place at fault, with the message
+  on the status line. Run-time errors do the same with M6.
 
 The function keys (numeric keypad `f0`–`f9`):
 
@@ -194,12 +196,12 @@ The function keys (numeric keypad `f0`–`f9`):
 | `f1` | Help |
 | `f2` / `f3` | Save / Load |
 | `f4` | The disc's catalogue |
-| `f5` | Compile and run (M5) |
-| `f6` | Check only: compile without running (M5) |
+| `f5` | Compile and run |
+| `f6` | Check only: compile without running |
 | `f7` | Label navigator |
 | `f8` | Find |
 | `f9` | Build a stand-alone binary on disc (M6) |
-| `ESC` | Stop marking; while a program runs, stop it and return to the editor (M5) |
+| `ESC` | Stop marking; while a program runs, stop it at its next `frame` and return to the editor |
 
 ## Architecture
 
@@ -314,11 +316,12 @@ SuperBasic is written on a PC and tested in an emulator.
 make          build/sb.dsk
 make run      boot it in Caprice32 with RUN"SB"
 make shot     boot it headless, screenshot in build/shots
-make ide      build/sbide.dsk: the editor, with the examples as text files
+make ide      build/sbide.dsk: the editor and the compiler, with the
+              examples as text files
 make run-ide  boot it in Caprice32; make shot-ide KEYS='...' types keys
               into it and takes a screenshot
-make test     the runtime, compiled programs and the editor in a Z80
-              emulator; documents checked against code
+make test     the runtime, compiled programs, the editor and the compiler
+              in a Z80 emulator; documents checked against code
 make costs    T-states of runtime routines, compiled statements and sprites
 make bench    the benchmarks against Locomotive BASIC, in Caprice32
 make tokens   write the keyword table of docs/TOKENS.md
@@ -329,7 +332,9 @@ Tests come at two levels. In a bare Z80 emulator from Python, fast and with
 the firmware trapped: the runtime's routines, a suite of SuperBasic programs
 with the output each must give, random expressions checked against a model
 of the language, the drawing routines against a model of screen memory, and
-the editor, with the CPC's memory pages, against a model of an editor. In Caprice32: whole programs on the emulated machine.
+the editor, with the CPC's memory pages, against a model of an editor; and
+the compiler of the CPC against the reference compiler, byte for byte. In
+Caprice32: whole programs on the emulated machine.
 A real 6128 is tried before each release (M8).
 
 ```
@@ -337,13 +342,14 @@ SuperBasicCPC/
 ├── README.md
 ├── MILESTONES.md
 ├── Makefile
-├── docs/          language, tokens, code generation, the editor, memory map,
-│                  benchmarks
+├── docs/          language, tokens, code generation, the editor, the compiler,
+│                  memory map, benchmarks
 ├── src/
 │   ├── firmware.inc   firmware entries and hardware ports
 │   ├── tokens.def     the keyword tokens
 │   ├── runtime/       run-time library (Z80)
 │   ├── ide/           the editor, and the loader that starts it
+│   ├── compiler/      the compiler on the CPC
 │   └── probe/         the memory experiments
 ├── examples/      SuperBasic programs
 ├── bench/         the benchmark, in SuperBasic and in Locomotive BASIC
@@ -351,8 +357,6 @@ SuperBasicCPC/
 │                  for pictures, disc and emulator scripts, the Z80 test harness
 └── tests/         unit tests; programs/ holds the suite of SuperBasic programs
 ```
-
-To come: `src/compiler/`.
 
 ## Open questions
 

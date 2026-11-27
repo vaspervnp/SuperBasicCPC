@@ -25,6 +25,8 @@ rt_start_drive:
         pop af
         ld hl,(AMSDOS_AREA)
         ld (hl),a
+        xor a
+        ld (rt_break),a         ; a program on its own is not stopped
         ex de,hl
         ld de,rt_reset
         ; fall through
@@ -142,7 +144,14 @@ rt_frame_wait:
         halt
         cp (hl)
         jr z,rt_frame_wait
-        jp rt_sound_tick
+rt_frame_passed:
+        ld a,(rt_break)
+        or a
+        jp z,rt_sound_tick
+        ld a,KEY_ESC            ; run from the editor: ESC stops it here
+        call KM_TEST_KEY
+        jp z,rt_sound_tick
+        jp rt_end
 
 ; rt_pause: wait HL frames.
 ; Destroys: AF, BC, DE, HL

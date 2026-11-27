@@ -1,8 +1,9 @@
 ; SuperBasic CPC - the loader: SB.BIN, what RUN"SB starts
 ;
 ; It brings the ROMs back (the firmware has shut them down), loads the
-; runtime to #0100 and the IDE into extra page 0, and enters the IDE with
-; that page in the window and the stack at the top of free memory.
+; runtime to #0100, the editor into extra page 0 and the compiler into
+; extra page 1, and enters the editor with its page in the window and the
+; stack at the top of free memory.
 
 ;
 ; Assembled with KEY_SCRIPT defined it is SBT.BIN, for trying the editor
@@ -18,7 +19,7 @@ RUNTIME_AT      equ #0100
 IDE_AT          equ #4000
 KM_WAIT_KEY     equ #BB18
 KL_TIME_PLEASE  equ #BD0D
-KS_AT           equ #A000       ; where the script of keys goes
+KS_AT           equ #8800       ; where the script of keys goes
 
         org LOADER
 
@@ -48,6 +49,14 @@ ld_drive:
         ld de,IDE_AT
         call ld_file
         jr nc,ld_failed
+        ld bc,GA_PORT+RAM_BANK5
+        out (c),c
+        ld hl,ld_compiler
+        ld de,IDE_AT
+        call ld_file
+        jr nc,ld_failed
+        ld bc,GA_PORT+RAM_BANK4
+        out (c),c
         ifdef KEY_SCRIPT
         ld hl,ks_image
         ld de,KS_AT
@@ -96,11 +105,13 @@ ld_file:
 ld_top:         defw 0
 ld_runtime:     defb 'SBRT.BIN'
 ld_ide:         defb 'SBED.BIN'
-ld_message:     defb 'SuperBasic: SBRT.BIN or SBED.BIN is missing.',13,10,0
+ld_compiler:    defb 'SBCP.BIN'
+ld_message:     defb 'SuperBasic: SBRT.BIN, SBED.BIN or SBCP.BIN is missing.',13,10,0
 
         ifdef KEY_SCRIPT
-; What stands in for KM WAIT KEY: the next key of the script. It lies
-; above the editor's clipboard and below its stack.
+; What stands in for KM WAIT KEY: the next key of the script. It lies in
+; the middle of free memory, where a short clipboard, the compiler (which
+; works at the top) and a small program that is run all leave it alone.
 ;   1      note the time
 ;   2      the frames since then, as digits, are the next keys
 ;   3      no more keys, ever: the screen stays as it is

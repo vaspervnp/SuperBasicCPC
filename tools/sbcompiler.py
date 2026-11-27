@@ -27,6 +27,7 @@ STACK_ROOM = 256
 STRING_CAPACITY = 40
 MAX_NAME = 31
 MAX_BLOCKS = 16
+MAX_DEPTH = 16                  # brackets inside brackets
 
 ERRORS = {
     1: 'Syntax error', 2: 'Bad character', 3: 'Line too long', 4: 'Name too long',
@@ -38,7 +39,7 @@ ERRORS = {
     17: 'Too many nested blocks', 18: 'Cannot assign', 19: 'Division by zero',
     20: 'Step is zero', 21: 'File not found', 22: 'Program too large',
     23: 'Too many names', 24: 'String expression too complex',
-    25: 'Not in this version yet', 26: 'Bad picture row',
+    25: 'Not in this version yet', 26: 'Bad picture row', 27: 'Expression too complex',
 }
 
 
@@ -55,6 +56,16 @@ def s16(value):
 
 def u16(value):
     return value & 0xFFFF
+
+
+# What a byte of a stored line is. Bytes from #80 up are tokens, never
+# letters or digits, whatever characters they would be.
+def is_digit(byte):
+    return 0x30 <= byte <= 0x39
+
+
+def is_letter(byte):
+    return 0x41 <= byte <= 0x5A or 0x61 <= byte <= 0x7A
 
 
 # --- the lexer: one stored line -> tokens ------------------------------------
@@ -102,13 +113,13 @@ class Lexer:
                 end = len(body) if end < 0 else end
                 add(('str', bytes(body[i + 1:end]), i))
                 i = end + 1
-            elif c.isdigit() or (c == '.' and chr(body[i + 1] if i + 1 < len(body) else 0).isdigit()):
+            elif is_digit(b) or (c == '.' and is_digit(body[i + 1] if i + 1 < len(body) else 0)):
                 start = i
-                while i < len(body) and chr(body[i]).isdigit():
+                while i < len(body) and is_digit(body[i]):
                     i += 1
                 if i < len(body) and body[i] == ord('.'):       # fixed point
                     i += 1
-                    while i < len(body) and chr(body[i]).isdigit():
+                    while i < len(body) and is_digit(body[i]):
                         i += 1
                     whole, _, decimals = body[start:i].decode('ascii').partition('.')
                     # To the nearest sixteenth, a half going up.
@@ -137,9 +148,9 @@ class Lexer:
                     self.error(8, i)
                 add(('num', s16(value), i))
                 i = match.end()
-            elif c.isalpha():
+            elif is_letter(b):
                 start = i
-                while i < len(body) and (chr(body[i]).isalnum() or body[i] == ord('_')):
+                while i < len(body) and (is_letter(body[i]) or is_digit(body[i]) or body[i] == ord('_')):
                     i += 1
                 if i - start > MAX_NAME:
                     self.error(4, start)
@@ -491,6 +502,7 @@ class Compiler:
             self.line_number = index + 1
             self.current = []
             self.lex = Lexer(stored, self.line_number)
+            self.depth = 0
             self.compile_line()
             self.listing.append((self.line_number, sbtokens.detokenize(stored), self.current))
         if self.blocks:
@@ -606,7 +618,12 @@ class Compiler:
     # --- parsing expressions
 
     def expression(self):
-        return self.parse_binary(0)
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            self.lex.fail(27)
+        node = self.parse_binary(0)
+        self.depth -= 1
+        return node
 
     LEVELS = (('xor',), ('or',), ('and',), None, RELATIONS, ('<<', '>>'), ('+', '-'),
               ('mod',), ('*', '/'))

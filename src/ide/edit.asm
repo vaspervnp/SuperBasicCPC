@@ -851,8 +851,8 @@ ed_keys:
         defb #83 : defw fl_load
         defb #84 : defw fl_catalogue
         defb 'N'-64 : defw fl_new
-        defb #85 : defw ed_later
-        defb #86 : defw ed_later
+        defb #85 : defw bd_run
+        defb #86 : defw bd_check
         defb #89 : defw ed_later
         defb #87 : defw nv_labels
         defb #88 : defw sr_find
@@ -865,4 +865,4 @@ ed_keys:
 msg_bad_char:   defb 44,' This character may only be in a string or a'
 msg_too_long:   defb 15,' Line too long.'
 msg_no_room:    defb 14,' Memory full. '
-msg_later:      defb 31,' The compiler comes next: M5.  '
+msg_later:      defb 26,' Building comes next: M6. '

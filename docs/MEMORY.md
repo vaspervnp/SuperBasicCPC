@@ -44,8 +44,8 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes), and from `&0080` the two routines through which the IDE reaches the pages of the text (21 bytes) |
-| `&0100–&1BFF` | 6.75K | Runtime library (3,785 bytes after M3) |
+| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program and runs it (82 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
+| `&0100–&1BFF` | 6.75K | Runtime library (3,804 bytes after M5) |
 | `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
 | `&1D90–&1DFF` | 112 | Work area of the drawing routines |
 | `&1E00–&1EFF` | 256 | The sixteen sprites |
@@ -69,7 +69,7 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
 | Value | Contents while the IDE runs |
 |---|---|
 | `&C4` | Editor, tokenizer, files, menus |
-| `&C5` | Compiler, symbol table, address → line table |
+| `&C5` | Compiler, its names and labels |
 | `&C6`, `&C7` | Source text in tokens (32K) |
 
 ## Rules that follow
@@ -96,10 +96,12 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
 ## The IDE
 
 While the editor runs it uses base memory too: `&1E00`–`&1FFF` for stored
-lines on their way, `&2000`–`&27FF` for AMSDOS's buffer, `&2800`–`&9FFF`
-for the clipboard, and the top of free memory for its stack.
-[EDITOR.md](EDITOR.md) has the whole of it. Three more things were learned
-in Caprice32 while it was written:
+lines on their way, `&2000`–`&27FF` for AMSDOS's buffer, `&2800`–`&97FF`
+for the clipboard, and the top of free memory for its stack. The compiler
+takes the 4.6K below the top for its tokens, its trees and its stack, and
+writes the program from `&2000` up. [EDITOR.md](EDITOR.md) and
+[COMPILER.md](COMPILER.md) have the whole of it. Three more things were
+learned in Caprice32 while the editor was written:
 
 | Question | Result |
 |---|---|
@@ -112,7 +114,8 @@ in Caprice32 while it was written:
 - A real CPC 6128.
 - A machine with more expansion ROMs, or with a memory expansion beyond 128K.
 - How deep the firmware's own stack may go.
-- The cost of switching banks for every line the compiler reads.
+- The cost of switching banks for every line the compiler reads, on its own:
+  the whole of a pass is 115 lines a second ([COMPILER.md](COMPILER.md)).
 
 ## Running the experiments again
 

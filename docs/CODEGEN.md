@@ -778,5 +778,10 @@ score with tiles.
 
 `env`, `sfx`, `load`, `save` and the additions of M7 get their rules here
 when they are implemented: until then they are the error *Not in this
-version yet*. So do the debug checks (`ESC`, subscripts,
-division by zero, the stack), which M6 adds.
+version yet*. So do the debug checks (`ESC` at every line, subscripts,
+division by zero, the stack), which M6 adds. Until then the code of a program
+is the same wherever it is run from, and `ESC` is looked at by the runtime:
+`SB_FRAME` ends the program if the editor started it and `ESC` is down.
+
+The compiler on the CPC ([COMPILER.md](COMPILER.md)) writes what this
+document says, byte for byte: `make test` compares the two.

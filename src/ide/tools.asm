@@ -734,7 +734,7 @@ hp_text:
         defb 56,' CTRL-R  replace the one at the cursor and find the next'
         defb 45,' CTRL-A  replace every one from the cursor on'
         defb 0
-        defb 29,' f5  compile and run: with M5'
+        defb 79,' f5  compile and run     f6  look for errors     ESC  stop it at its next frame'
         defb 0
         defb 80,' A line is checked as the cursor leaves it: keywords are shown in small letters.'
         defb 0

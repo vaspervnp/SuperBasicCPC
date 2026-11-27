@@ -1,0 +1,176 @@
+# The compiler on the CPC
+
+`f5` in the editor compiles the program and runs it; `f6` only looks for
+errors. This is the compiler that does it: where it lives, what it keeps, how
+long it takes, and how it is known to be right. Its sources are in
+[src/compiler/](../src/compiler/); `make ide` puts it on `build/sbide.dsk` as
+`SBCP.BIN`.
+
+What it compiles is in [LANGUAGE.md](LANGUAGE.md), and what comes out in
+[CODEGEN.md](CODEGEN.md): it is the reference compiler,
+[tools/sbcompiler.py](../tools/sbcompiler.py), written again in Z80, routine
+for routine, and the two give the same bytes.
+
+Everything here was measured in **Caprice32 4.6.0** as a CPC 6128, and
+tested in a Z80 emulator with a model of the memory pages. Nothing was run
+on a real machine.
+
+![Star Catcher, compiled on the CPC](img/native.png)
+
+## What it is given, and what it gives
+
+The editor closes the line the cursor is on, writes where the text is and
+how much memory there is into a block of the system page, and calls the
+compiler through `x_compile`:
+
+| Address | | |
+|---|---|---|
+| `&00E0` | `CP_GAP` | The text is the places before this one, |
+| `&00E2` | `CP_TAIL` | and those from this one on ([EDITOR.md](EDITOR.md)) |
+| `&00E4` | `CP_TOP` | The last free byte of base memory |
+| `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors |
+| `&00E7` | `CP_ERROR` | 0, or the number of the error; its words are then at `&1F00`, a length byte first |
+| `&00E8` | `CP_POS` | Where in the body of the stored line the error is; `&FF` for the whole line |
+| `&00E9` | `CP_LINE` | The line of the error |
+| `&00EB` | `CP_END` | The first byte after the program |
+| `&00ED` | `CP_VARS` | The bytes of its variables |
+
+The compiled program lies in base memory from `&2000` up: code, then the
+`DATA` items, then the string literals, as `sbc` writes them to a file.
+
+An error is a place in the *stored* line. The editor has the tokenizer, so it
+is the editor that turns that into a column: it puts the cursor there and the
+words on the status line.
+
+## Two passes
+
+The text is read twice, a stored line at a time, straight from its two pages.
+A line is turned into tokens (a number is worked out once, a name is found
+once), a statement into a small tree for each expression, and the tree into
+code. The first pass only counts the code: it finds where every label and
+every variable lies. The second writes the same code with the addresses in.
+Nothing is patched afterwards, and `f6` is the first pass alone.
+
+Constants are worked out by the runtime's own routines (`SB_MUL16`,
+`SB_FIXDIV` and the rest), so what the compiler folds is what the program
+would have got.
+
+The border changes every sixteen lines: a sign of life while a long program
+compiles.
+
+## Memory
+
+| Where | Size | |
+|---|---|---|
+| Extra page 1, `&4000` | 12.2K | The compiler's code and tables |
+| after it | 0.5K | Its variables |
+| after them, to `&7FFF` | 3.3K | Names and labels, from the bottom up; the addresses of the compiler's own labels, from the top down |
+| `&1F00`–`&1FFF` | 256 | The stored line being compiled |
+| below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
+| below that | 1K | The tokens of one line |
+
+The page is the 16K the plan gave the compiler, and it is nearly full: the
+risk [MILESTONES.md](../MILESTONES.md) named. What a 255-byte line can need
+was moved out of it, to the top of base memory, where nothing else is while
+the compiler runs.
+
+### Reaching what is not in the page
+
+The compiler runs in the window at `&4000`, where the pages of the text
+appear, and the program it writes goes to base memory under that window. The
+routines of the system page do what must be done with another page there
+(they are the editor's, with more of them now):
+
+| Address | | |
+|---|---|---|
+| `&0080` | `x_ldir` | `A` = a page: `LDIR` with it in the window |
+| `&0089` | `x_home` | A byte: the page of the code that is running. The routines put it back in the window before they return |
+| `&008E` | `x_peek` | `A` = a page: `A` = the byte at `HL` in it |
+| `&0095` | `x_poke` | Write `A` to `HL` in base memory |
+| `&009D` | `x_switch` | `A` = a page: its code runs from here on |
+| `&00A2` | `x_compile` | From the editor: call the compiler |
+| `&00AE` | `x_run` | From the editor: run the program; its `END` comes back to the editor |
+| `&00C1` | `x_keyword` | From the compiler: is a name a keyword? (The editor has the list.) |
+
+Every byte of the program is written through `x_poke`, and every line of the
+text is read through `x_ldir`.
+
+## Limits of its own
+
+The reference compiler has none of these; a program that meets one compiles
+with `sbc` and not on the CPC.
+
+| | |
+|---|---|
+| Names and labels | 3.3K for all of them: a variable or a constant takes its name and 10 bytes, a label its name and 11, each `IF`, loop or comparison that needs a place to jump to 2 bytes more. Past that: *Too many names*. Star Catcher uses 643 bytes of it; 1,000 lines of made-up program, 1.7K |
+| The program | It must end 4.6K below the top of memory, for the compiler's tokens, trees and stack: 30K of program on a 6128 with AMSDOS alone. Past that: *Program too large* |
+| `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records |
+| `ESC` | A program run from the editor is stopped by `ESC` when it comes to a `frame` or a `pause`. One that never does cannot be stopped: the checks at every line are M6 |
+
+And one that both compilers have, new with this one: brackets (of an
+expression, a subscript or a function's arguments) nested more than 16 deep
+are the error *Expression too complex* (27).
+
+## What it takes
+
+In Caprice32, with Star Catcher (209 lines, 6.6K of text, 2,492 bytes
+compiled):
+
+| | Frames | Seconds |
+|---|---|---|
+| `f6`: looking for errors | 91 | 1.8 |
+| `f5`: compiling, starting the program (which ends at once) and coming back | 189 | 3.8 |
+
+That is 115 lines a second for each pass. In the Z80 emulator of the tests a
+pass over the game is 5.6 million T-states, which the 1.28 of
+[BENCHMARKS.md](BENCHMARKS.md) makes 90 frames: the two agree. A text that
+fills the 32K (1,043 lines, 32.9K compiled) would take 39 seconds by the same
+count; it was not run in Caprice32.
+
+## How it is known to be right
+
+`make test` compiles with both compilers, and compares the bytes, or the
+number, line and column of the error ([tests/test_native.py](../tests/test_native.py)):
+
+- every program of `tests/programs`, the examples and the benchmark;
+- 130 lines that are wrong, each in its own way;
+- 40 programs of random expressions, those of `test_expressions.py`;
+- 800 random expressions of constants, with numbers written in every way;
+- 300 random programs out of a grammar of the whole language, of which a
+  third are whole programs and the rest have an error somewhere;
+- a program of 1,043 lines, which fills both pages of the text.
+
+While it was written, 3,000 more random programs and 4,000 more constant
+expressions went through both, with no difference.
+
+[tests/test_ide_build.py](../tests/test_ide_build.py) goes through the
+editor: `f6`, `f5`, an error and where the cursor is after it, a program run
+and the editor after it, `ESC`.
+
+What the tests found, in the order they found it:
+
+- **In the reference compiler:** `x<=y` with no spaces was not compiled at
+  all. Its lexer took the token of `<=` for a letter (Python calls the byte
+  `&F5` one), and stopped with an error of Python's own. No program of the
+  suite had a comparison without spaces. The lexer now knows letters and
+  digits as the bytes they are.
+- **In the plan:** the trees of a statement were first given 96 nodes. Lines
+  of 200 characters out of the random grammar need twice that, so they have
+  256, and no longer a place in the compiler's page.
+- **In the emulator runs:** the routine that feeds keys to the editor
+  (`make shot-ide`) was at `&A000`, which is now where the compiler keeps its
+  trees. It moved to `&8800`; the first timings, taken before that, were
+  nonsense. The clipboard, which went up to `&A000`, now ends at `&9800`.
+- **In the new compiler:** nothing that got as far as a wrong byte. The
+  programs of the suite, Star Catcher among them, came out the same the first
+  time it assembled.
+
+## Not done
+
+- Nothing was run on a real CPC.
+- `incbin` from a disc was tried in Caprice32 with one small file.
+- The names and labels have 3.3K. A long program with many names would need
+  more than the page has left.
+- The compiler is not fast: 115 lines a second. Most of it goes in finding
+  names and in writing the code a byte at a time.
+- A program that never comes to a `frame` cannot be stopped (M6).

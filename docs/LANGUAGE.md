@@ -606,11 +606,14 @@ cursor there.
 | 24 | String expression too complex | Two joined strings at once (section 2) |
 | 25 | Not in this version yet | A part of the language this compiler does not have |
 | 26 | Bad picture row | In `pixels`: not a whole number of screen bytes, or a pen the mode does not have |
+| 27 | Expression too complex | Brackets inside brackets more than 16 deep |
 
 ### While running, in debug mode
 
 A program run from the editor is checked for these; the editor then shows the
-line. A program built to disc is not checked.
+line. A program built to disc is not checked. (They come with M6. Until
+then `ESC` stops a program run from the editor when it comes to a `frame` or
+a `pause`, and no message is shown.)
 
 | # | Message |
 |---|---|
@@ -629,6 +632,7 @@ line. A program built to disc is not checked.
 | Characters in a string | 255 |
 | Dimensions of an array | 2 |
 | Nested blocks | 16 |
+| Brackets inside brackets | 16 |
 | Labels in one `on … goto` | 127 |
 | Integer | −32768…32767 |
 | Fixed point | −2048…2047.9375 |
@@ -636,3 +640,4 @@ line. A program built to disc is not checked.
 | A picture | 80 screen bytes by 200 lines: the screen |
 | Tiles in a set | 256 |
 | Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |
+| A program compiled on the CPC | 30K, and 3.3K of names and labels ([COMPILER.md](COMPILER.md)) |

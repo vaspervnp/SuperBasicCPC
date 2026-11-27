@@ -2,9 +2,10 @@
 #   make          assemble build/sb.dsk
 #   make run      boot it in Caprice32 (RUN"SB")
 #   make shot     boot it headless and save a screenshot in build/shots
-#   make ide      build/sbide.dsk: the editor, with the examples as text
+#   make ide      build/sbide.dsk: the editor and the compiler, with the
+#                 examples as text
 #   make run-ide  boot it in Caprice32; make shot-ide for a screenshot
-#   make test     the runtime, compiled programs and the editor in a Z80
+#   make test     the runtime, compiled programs, the editor and the compiler in a Z80
 #                 emulator; the documents that are checked against the code
 #   make costs    T-states of the runtime routines
 #   make tokens   write the keyword table of docs/TOKENS.md from src/tokens.def
@@ -84,8 +85,9 @@ shot: $(DSK)
 
 # --- the IDE ------------------------------------------------------------------
 #
-# build/sbide.dsk: RUN"SB starts the loader, which loads the runtime and the
-# editor. The examples are on the disc as text, to load in the editor.
+# build/sbide.dsk: RUN"SB starts the loader, which loads the runtime, the
+# editor and the compiler. The examples are on the disc as text, to load in
+# the editor.
 
 IDE      := $(BUILD)/ide/ide.bin
 IDE_DSK  := $(BUILD)/sbide.dsk
@@ -99,22 +101,46 @@ $(KEYWORDS): src/tokens.def tools/sbtokens.py
 $(IDE): $(wildcard src/ide/*.asm src/ide/*.inc) src/firmware.inc $(KEYWORDS)
 	$(call asm,src/ide/ide.asm,$@,$(BUILD)/ide/ide.sym,-I $(BUILD)/gen)
 
+# The compiler: extra page 1. It has the tokens and the runtime's entries
+# as names, written from where they are defined.
+COMPILER := $(BUILD)/compiler/compiler.bin
+TOKENS   := $(BUILD)/gen/tokens.inc
+ENTRIES  := $(BUILD)/gen/entries.inc
+
+$(TOKENS): src/tokens.def tools/sbtokens.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sbtokens.py --equ > $@
+
+$(ENTRIES): $(RUNTIME) tools/sbsyms.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sbsyms.py $(BUILD)/runtime/runtime.sym SB_ > $@
+
+$(COMPILER): $(wildcard src/compiler/*.asm) src/ide/shared.inc src/ide/textio.asm src/firmware.inc $(TOKENS) $(ENTRIES)
+	$(call asm,src/compiler/compiler.asm,$@,$(BUILD)/compiler/compiler.sym,-I $(BUILD)/gen)
+
 $(BUILD)/ide/loader.bin: src/ide/loader.asm src/firmware.inc
 	$(call asm,src/ide/loader.asm,$@,$(BUILD)/ide/loader.sym)
 
-$(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(wildcard examples/*.sb) tools/dsk_ext.py tools/sbtext.py
+$(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard examples/*.sb) \
+		tests/programs/incbin.sb tests/programs/SHAPE.BIN tools/dsk_ext.py tools/sbtext.py
 	@rm -rf $(IDE_DISC) $@ && mkdir -p $(IDE_DISC)
 	@cp $(BUILD)/ide/loader.bin $(IDE_DISC)/SB.BIN
 	@cp $(RUNTIME) $(IDE_DISC)/SBRT.BIN
 	@cp $(IDE) $(IDE_DISC)/SBED.BIN
+	@cp $(COMPILER) $(IDE_DISC)/SBCP.BIN
 	@$(PYTHON) tools/sbtext.py examples/starcatch.sb $(IDE_DISC)/STARCAT.SB
 	@$(PYTHON) tools/sbtext.py examples/m1demo.sb $(IDE_DISC)/M1DEMO.SB
+	@$(PYTHON) tools/sbtext.py tests/programs/incbin.sb $(IDE_DISC)/INCBIN.SB
+	@cp tests/programs/SHAPE.BIN $(IDE_DISC)/SHAPE.BIN
 	$(IDSK) $@ -n > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SB.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SBRT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SBED.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBCP.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/STARCAT.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/M1DEMO.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/INCBIN.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SHAPE.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
 	$(PYTHON) -I tools/dsk_ext.py --fit $@
 
 ide: $(IDE_DSK)
@@ -136,7 +162,7 @@ shot-ide: $(IDE_DSK) FORCE
 
 # --- tests in a Z80 emulator ------------------------------------------------
 
-test: $(RUNTIME) $(IDE)
+test: $(RUNTIME) $(IDE) $(COMPILER)
 	$(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)

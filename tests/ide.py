@@ -13,6 +13,9 @@ ROWS, COLS, SPARE = 25, 80, 48
 
 FIRMWARE = {
     'KM_WAIT_KEY': 0xBB18,
+    'TXT_INITIALISE': 0xBB4E,
+    'GRA_INITIALISE': 0xBBBA,
+    'SCR_INITIALISE': 0xBBFF,
     'SCR_SET_OFFSET': 0xBC05,
     'SCR_GET_LOCATION': 0xBC0B,
     'SCR_SET_MODE': 0xBC0E,
@@ -75,7 +78,11 @@ class Ide(Runtime):
         self.mode = 1                                   # as the firmware starts
         self.keys = []
         self.looks = []                                 # the screens LOOK asked for: 25 rows each
+        self.down = set()                               # the numbers of the keys held down
+        self.on_frame = None                            # called at each FRAME of a running program
+        self.trap(self.address('RT_FRAME'), self._frame)
         self.files = {}
+        self.headers = set()                            # the files that have a header
         self.reading = None
         self.writing = None
         self.flybacks = 0
@@ -103,6 +110,18 @@ class Ide(Runtime):
         return bytes(self.pages[0xC6] + self.pages[0xC7])
 
     # --- firmware
+
+    def _test_key(self, cpu):
+        cpu.f = 0x00 if cpu.a in self.down else 0x40    # Z unless it is down
+
+    def _frame(self, cpu):
+        """FRAME in a program run from the editor: the frame passes at once."""
+        counter = self.word(0x0042)                     # rt_time_ptr
+        value = (self.word(counter) + 1) & 0xFFFF
+        self.poke(counter, [value & 255, value >> 8])
+        if self.on_frame:
+            self.on_frame()
+        return self.address('RT_FRAME_PASSED')
 
     def _km_wait_key(self, cpu):
         while self.keys and self.keys[0] == LOOK:
@@ -142,6 +161,10 @@ class Ide(Runtime):
         if name in self.files:
             self.reading = list(self.files[name])
             cpu.f = 0x01
+            if name in self.headers:            # a binary file: its length is known
+                cpu.a, cpu.bc = 0x02, len(self.reading)
+            else:
+                cpu.a, cpu.bc = 0x16, 0
         else:
             cpu.f = 0x00
 
@@ -253,8 +276,8 @@ class Ide(Runtime):
 
     # --- the editor
 
-    def start(self):
-        self.call('IDE_COLD', max_ticks=50_000_000)
+    def start(self, top=0xABFB):
+        self.call('IDE_COLD', max_ticks=50_000_000, hl=top)
 
     def type(self, *keys):
         """Give the editor keys: strings and key codes."""

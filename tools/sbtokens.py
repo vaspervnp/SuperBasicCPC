@@ -208,9 +208,23 @@ def assembly():
     return '\n'.join(lines) + '\n'
 
 
+SYMBOL_NAMES = {'<=': 'LE', '>=': 'GE', '<>': 'NE', '<<': 'SHL', '>>': 'SHR'}
+
+
+def equates():
+    """A name for every token, for src/compiler: T_IF, T_CHR_S (chr$), T_LE (<=)."""
+    lines = ['; Written by tools/sbtokens.py --equ from src/tokens.def. Do not edit.', '']
+    for value, keyword, _, _ in TABLE:
+        name = SYMBOL_NAMES.get(keyword) or keyword.upper().replace('$', '_S')
+        lines.append('%-15s equ #%02X' % ('TK_' + name, value))
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     if sys.argv[1:] == ['--asm']:
         sys.stdout.write(assembly())
+    elif sys.argv[1:] == ['--equ']:
+        sys.stdout.write(equates())
     elif sys.argv[1:] in (['--doc'], ['--check']):
         with open(TOKENS_DOC) as f:
             document = f.read()

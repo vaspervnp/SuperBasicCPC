@@ -31,6 +31,7 @@ rt_map_cols     equ SYS_PAGE+41 ; byte
 rt_map_rows     equ SYS_PAGE+42 ; byte
 rt_mixer        equ SYS_PAGE+43 ; byte: what was last written to the sound mixer
 rt_snd_time     equ SYS_PAGE+44 ; 3 bytes: frames each channel still sounds, 0 = no limit
+rt_break        equ SYS_PAGE+47 ; byte: not 0 if ESC ends the program (the editor sets it)
 
 ; Below the program, from the top down.
 RT_STR_ACC      equ PROGRAM_START-256   ; 256 bytes: joined strings are put together here

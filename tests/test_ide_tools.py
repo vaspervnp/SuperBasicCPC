@@ -3,7 +3,7 @@ import os
 import unittest
 
 from common import ROOT
-from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F1, F2, F3, F4, F5, F7, F8, LOOK, RETURN,
+from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F1, F2, F3, F4, F7, F8, F9, LOOK, RETURN,
                  SHIFT_RIGHT, UP, Ide, ctrl)
 
 import sbtokens
@@ -158,8 +158,8 @@ class Files(ToolCase):
         self.assertIn('SuperBasic CPC - the editor', help_page[0])
         self.assertTrue(any('f7  labels' in row for row in help_page))
         self.assertEqual(m.rows(0, 2), ['typed', '', ''])
-        m.type(F5)
-        self.assertIn('M5', self.status())
+        m.type(F9)
+        self.assertIn('M6', self.status())
 
 
 class Blocks(ToolCase):

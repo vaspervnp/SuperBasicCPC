@@ -1,15 +1,12 @@
-; SuperBasic CPC IDE - reaching the source text
+; SuperBasic CPC IDE - the routines of the system page
 ;
-; The text is 32K: extra page 2 (#C6) holds its bytes 0 to 16383, extra
-; page 3 (#C7) the rest. A place in the text is a number from 0 to 32767.
-; The IDE's own code is in the window too, so the copying is done by two
-; routines in the system page, which every page shares.
-
-TEXT_SIZE       equ #8000
-WINDOW          equ #4000
-
-x_ldir          equ SYS_CODE                    ; A = page: LDIR with it selected
-x_peek          equ SYS_CODE+x_peek_image-x_image   ; A = page: A = (HL) with it selected
+; The editor, the compiler and the pages of the text all appear in the same
+; window at #4000. What must be done with another page there - copying the
+; text, writing a compiled program into base memory, going from the editor
+; to the compiler and to the running program - is done by these few
+; routines in the system page, which every page shares (shared.inc has
+; their addresses). x_home is the page whose code is running: the routines
+; put it back in the window before they return.
 
 ; sys_install: copy the routines to the system page.
 ; Destroys: BC, DE, HL
@@ -20,129 +17,70 @@ sys_install:
         ldir
         ret
 
-; They hold no addresses of their own, so they run wherever they are.
 x_image:
+        org SYS_CODE,$
+; x_ldir: LDIR with the page A in the window.
+xi_ldir:
         push bc
         ld b,GA_PORT/256
         out (c),a
         pop bc
         ldir
-x_back_image:
-        ld bc,GA_PORT+RAM_BANK4
+; x_back: the page of the running code again.
+; Destroys: BC
+xi_back:
+        ld bc,GA_PORT+RAM_BANK4         ; the page is x_home
         out (c),c
         ret
-x_peek_image:
+; x_peek: A = the byte at HL with the page A in the window.
+xi_peek:
         ld b,GA_PORT/256
         out (c),a
         ld a,(hl)
-        jr x_back_image
+        jr xi_back
+; x_poke: write A to HL in base memory.
+xi_poke:
+        ld bc,GA_PORT+RAM_BASE
+        out (c),c
+        ld (hl),a
+        jr xi_back
+; x_switch: the code of page A runs from here on.
+xi_switch:
+        ld (x_home),a
+        jr xi_back
+; x_compile: call the compiler, from the editor.
+xi_compile:
+        ld a,RAM_BANK5
+        call xi_switch
+        call COMPILER
+        ld a,RAM_BANK4
+        jr xi_switch
+; x_run: run the compiled program, from the editor.
+; In: HL = the last free byte of base memory
+xi_run:
+        ld bc,GA_PORT+RAM_BASE
+        out (c),c
+        ld de,xi_done
+        jp RUN_ENTRY
+; Where the program's END comes: back to the editor.
+xi_done:
+        ld a,RAM_BANK4
+        call xi_switch
+        jp IDE_START+6
+; x_keyword: from the compiler: is the name at HL, of E characters, a
+; keyword? Carry if it is. The editor has the list.
+xi_keyword:
+        ld a,RAM_BANK4
+        call xi_switch
+        ld a,e
+        call IDE_START+9
+        push af
+        ld a,RAM_BANK5
+        call xi_switch
+        pop af
+        ret
+        org $
 x_image_end:
-        assert SYS_CODE+x_image_end-x_image<=#0100
-
-; t_part: where a run of the text is, and how much of it is in one page.
-; In:  HL = place in the text, BC = bytes (1 or more)
-; Out: A = the page, HL = the address in the window, BC = the bytes of the
-;      run that are in that page; t_rest = the bytes left, which start the
-;      next page
-; Destroys: F
-t_part:
-        push de
-        ld a,h
-        rlca
-        rlca
-        and 1
-        add a,RAM_BANK6
-        ld (t_page),a
-        ld a,h
-        and #3F
-        ld d,a
-        ld e,l                  ; DE = the place within its page
-        ld hl,WINDOW
-        or a
-        sbc hl,de               ; HL = bytes from there to the end of the page
-        or a
-        sbc hl,bc
-        jr nc,t_part_whole
-        ; HL = minus what does not fit.
-        xor a
-        sub l
-        ld l,a
-        sbc a,a
-        sub h
-        ld h,a
-        ld (t_rest),hl
-        ex de,hl                ; DE = the rest, HL = the place in the page
-        push hl
-        ld h,b
-        ld l,c
-        or a
-        sbc hl,de
-        ld b,h
-        ld c,l                  ; BC = what does fit
-        pop de
-        jr t_part_address
-t_part_whole:
-        ld hl,0
-        ld (t_rest),hl
-t_part_address:
-        ld hl,WINDOW
-        add hl,de
-        pop de
-        ld a,(t_page)
-        ret
-
-; t_read: copy BC bytes of the text from place HL to DE, in base memory
-; outside the window.
-; Destroys: AF, BC, DE, HL
-t_read:
-        ld a,b
-        or c
-        ret z
-        call t_part
-        call x_ldir
-        ld bc,(t_rest)
-        ld a,b
-        or c
-        ret z
-        ld hl,WINDOW
-        ld a,RAM_BANK7
-        jp x_ldir
-
-; t_write: copy BC bytes from DE, in base memory outside the window, to
-; place HL of the text.
-; Destroys: AF, BC, DE, HL
-t_write:
-        ld a,b
-        or c
-        ret z
-        call t_part
-        ex de,hl
-        call x_ldir
-        ld bc,(t_rest)
-        ld a,b
-        or c
-        ret z
-        ld de,WINDOW
-        ld a,RAM_BANK7
-        jp x_ldir
-
-; t_peek: A = the byte at place HL of the text.
-; Destroys: F
-t_peek:
-        push bc
-        push hl
-        ld a,h
-        rlca
-        rlca
-        and 1
-        add a,RAM_BANK6
-        ld c,a
-        ld a,h
-        and #3F
-        or WINDOW/256
-        ld h,a
-        ld a,c
-        call x_peek
-        pop hl
-        pop bc
-        ret
+        assert xi_ldir==x_ldir && xi_back+1==x_home && xi_peek==x_peek && xi_poke==x_poke
+        assert xi_switch==x_switch && xi_compile==x_compile && xi_run==x_run && xi_keyword==x_keyword
+        assert SYS_CODE+x_image_end-x_image<=CP_BLOCK

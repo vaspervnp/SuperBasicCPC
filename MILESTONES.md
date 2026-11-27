@@ -23,7 +23,7 @@ Every milestone ends with something that runs and can be shown.
 | M2 | Reference compiler on the PC | Large | M1 | Done |
 | M3 | Game library and first game | Large | M2 | Done; `env`, `sfx` moved to M7 |
 | M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | Done |
-| M5 | Native compiler | Very large | M3, M4 | |
+| M5 | Native compiler | Very large | M3, M4 | Done |
 | M6 | Build to disc and debugging | Medium | M5 | |
 | M7 | Advanced features | Large | M6 | |
 | M8 | Finishing and version 1.0 | Medium | M7 | |
@@ -253,18 +253,19 @@ What is not as the plan had it, or was learned on the way:
 
 **Goal:** `f5` in the editor compiles and runs the program; `ESC` returns.
 
-- [ ] Parser and code generation in Z80, built on `CODEGEN.md`
-- [ ] Symbol table in bank 5
-- [ ] Writing the code to base memory from inside a bank
-- [ ] Two passes, with a sign of progress
-- [ ] Error report: the cursor on the line, the message on the status line
-- [ ] Running: entering the program and a clean return (screen, colours,
+- [x] Parser and code generation in Z80, built on `CODEGEN.md`
+- [x] Symbol table in bank 5
+- [x] Writing the code to base memory from inside a bank
+- [x] Two passes, with a sign of progress
+- [x] Error report: the cursor on the line, the message on the status line
+- [x] Running: entering the program and a clean return (screen, colours,
       interrupts, banks)
-- [ ] Stopping with `ESC` in debug mode
-- [ ] `incbin` from disc while compiling
-- [ ] Differential tests: for every program of the suite, the native compiler
+- [x] Stopping with `ESC`: where the program waits for a frame. At every
+      line, with the other checks of debug mode: M6
+- [x] `incbin` from disc while compiling
+- [x] Differential tests: for every program of the suite, the native compiler
       and `sbc` produce identical bytes
-- [ ] Compile time measured for the M3 game
+- [x] Compile time measured for the M3 game
 
 **Done when:** the M3 game is written, compiled and run entirely on the CPC,
 and the differential tests pass.
@@ -273,6 +274,35 @@ and the differential tests pass.
 its symbol table does not fit in one bank, the choices are: less room for
 source, a compiler in two phases loaded one after the other, or requiring a
 memory expansion.
+
+**Outcome:** Star Catcher is loaded in the editor, compiled and run with
+`f5`, in Caprice32: 3.8 seconds from the key to the game (1.8 for `f6`, which
+only looks for errors). The compiler is 12.2K of Z80, `tools/sbcompiler.py`
+written again routine for routine, and the two give the same bytes: for every
+program of the suite and the examples, for 1,100 random expressions, for 300
+random programs out of a grammar of the whole language (and the same error at
+the same column for those that are wrong), and for a program of 1,043 lines
+that fills the text. [docs/COMPILER.md](docs/COMPILER.md) has the rest.
+
+What is not as the plan had it, or was learned on the way:
+
+- The compiler fits its page, with 3.3K left for names and labels: enough for
+  the game five times over, not for any program that fits the 32K of text.
+  What one line needs while it is compiled (its tokens, the trees of a
+  statement) is at the top of base memory instead, so a program compiled on
+  the CPC can be 30K long, not 35K.
+- `ESC` is looked at by the runtime's `frame`, not by code at every line: the
+  compiled code is still the same wherever it runs, and a loop without a
+  `frame` cannot be stopped until M6.
+- The address → line table of M6 has no room in the compiler's page.
+- A new error for both compilers: brackets more than 16 deep (27).
+- The differential tests found a fault in the *reference* compiler (a
+  comparison written without spaces, `x<=y`, was not compiled at all) and
+  none in the new one that reached a wrong byte: every program of the suite
+  came out the same the first time the compiler assembled. Writing it from a
+  compiler that already worked, routine for routine, is why.
+- 115 lines a second for a pass. A text that fills the memory would take
+  some 40 seconds.
 
 ---
 
