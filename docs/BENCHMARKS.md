@@ -73,5 +73,5 @@ And where SuperBasic has an advantage that is part of its design:
 
 The benchmark program compiles to 1,157 bytes of code and data, to which
 every SuperBasic program adds the runtime: 1,054 bytes at the end of M2 and
-3,912 with the game library of M3 and the checks of M6 (5,294 with what M7
+3,912 with the game library of M3 and the checks of M6 (5,708 with what M7
 has added so far), in the 6.3K kept for it below the program.

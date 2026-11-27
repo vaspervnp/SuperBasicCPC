@@ -1,0 +1,61 @@
+' SuperBasic CPC - scrolling through the CRTC (M7).
+' A landscape goes by, four pixels at a time: SCROLL moves the screen, and
+' the program draws the one column of tiles that comes in at the right.
+' Q and A move the ship; ESC ends.
+
+const ROWS = 25
+mode 0 : border 0
+ink 0, 0 : ink 1, 26 : ink 2, 18 : ink 3, 9 : ink 4, 24 : ink 5, 6 : ink 6, 20
+tileset @tiles, 2, 8
+
+' How high the land is, column by column, round and round.
+dim byte ground(255)
+randomize 7
+h = 6
+for i = 0 to 255
+  h = h + rnd(3) - 1
+  if h < 2 then h = 2
+  if h > 12 then h = 12
+  if i > 240 and h > 6 then h = h - 1    ' so that the end meets the start
+  if i > 240 and h < 6 then h = h + 1
+  ground(i) = h
+next
+
+for c = 0 to 39 : column c, c : next
+at = 39 : shipy = 60
+:again
+  frame
+  beat = beat + 1
+  ' Straight after FRAME, and in this order: the beam is at the top of the
+  ' screen, and what is drawn stays ahead of it on its way down.
+  if beat and 1 then scroll 1, 0
+  sprite 0, @ship, 40, shipy
+  sprites
+  if beat and 1 then at = (at + 1) and 255 : column 39, at
+  if key(KEY_Q) and shipy > 8 then shipy = shipy - 2
+  if key(KEY_A) and shipy < 90 then shipy = shipy + 2
+  if not key(KEY_ESC) then goto again
+end
+
+' One column of the screen: the sky with a star here and there, and the
+' land from its height down.
+proc column(byte c, byte which)
+  local byte r, top
+  top = ROWS - ground(which)
+  fill c * 4, 0, 4, top * 8, 0          ' the sky in one go
+  tile c, top, 1
+  for r = top + 1 to ROWS - 1 : tile c, r, 2 : next
+  r = (which * 7) and 31
+  if r < top - 1 then tile c, r, 3
+endproc
+
+:tiles
+pixels 0, "....", "....", "....", "....", "....", "....", "....", "...."
+pixels 0, "2222", "2222", "2323", "3232", "3333", "3333", "3333", "3333"
+pixels 0, "3333", "3353", "3333", "3333", "5333", "3333", "3335", "3333"
+pixels 0, "....", "....", ".1..", "....", "....", "....", "....", "...."
+
+:ship
+bytes 4, 8
+pixelsm 0, "..66....", ".6666...", "66116666", "64444446"
+pixelsm 0, "64444446", "66666666", ".6666...", "..66...."

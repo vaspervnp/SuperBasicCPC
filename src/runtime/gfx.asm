@@ -3,6 +3,48 @@
 ; These write straight to screen memory at #C000. Coordinates are in
 ; pixels of the current mode, x from the left and y from the top, and
 ; anything off the screen is left out.
+;
+; Screen memory is eight blocks of 2K, one for each of the eight lines of
+; a row of characters; in a block the rows follow each other, 80 bytes
+; each. SCROLL moves where the screen starts in the blocks, and a block
+; goes round: the byte after its last is its first. So once the screen
+; has been scrolled, one row of characters is in two pieces, and a run of
+; bytes along a line may have to go round. Three things take care of it:
+; - rt_scr_shift, for every address worked out from a line and a column;
+; - going down a line stays in its block (RES 3 after the step to the
+;   next row of characters), which costs nothing worth counting, and is
+;   done always;
+; - going right a byte at a time with RIGHT_HL or RIGHT_DE instead of INC,
+;   in loops of their own. A picture is drawn by them only on a screen
+;   that was scrolled (rt_scrolled) and only if the place where the block
+;   goes round may be in it (rt_joins): everything else is drawn as fast
+;   as on a screen that was never scrolled.
+
+; The next byte to the right, in a block that goes round. Destroys: AF
+        macro RIGHT_HL
+        inc l
+        jr nz,@same
+        inc h
+        ld a,h
+        and 7
+        jr nz,@same
+        ld a,h
+        sub 8
+        ld h,a
+@same
+        mend
+        macro RIGHT_DE
+        inc e
+        jr nz,@same
+        inc d
+        ld a,d
+        and 7
+        jr nz,@same
+        ld a,d
+        sub 8
+        ld d,a
+@same
+        mend
 
 ; Work area.
 g_pat           equ RT_GFX+0    ; byte: the pen as the leftmost pixel of a byte
@@ -37,6 +79,7 @@ rt_gfx_init_line:
         inc de
         call rt_line_down
         djnz rt_gfx_init_line
+        call rt_scr_home
         ld a,1
         ; fall through
 
@@ -85,7 +128,101 @@ rt_line_down:
         ld de,SCREEN+SCREEN_BYTES
         add hl,de
         pop de
+        res 3,h                 ; in its block, if the row goes round
         ret
+
+; rt_scr_home: the screen starts where its memory starts: after MODE.
+; Destroys: HL
+rt_scr_home:
+        ld hl,0
+        ld (rt_scr_offset),hl
+        ld (rt_scrolled),hl     ; (and the byte after it, which is free)
+        ret
+
+; rt_scr_shift: HL = where the byte that is at HL in a screen that was
+; never scrolled is now.
+; Destroys: AF, DE
+rt_scr_shift:
+        ld a,(rt_scrolled)
+        or a
+        ret z
+        ld de,(rt_scr_offset)
+        ld a,h
+        add hl,de
+        xor h
+        and #F8
+        ret z
+        ld a,h                  ; into the next block: round, to the start of its own
+        sub 8
+        ld h,a
+        ret
+
+; rt_joins: carry if the place where a block goes round may be among B
+; lines of C bytes from the screen address DE on. (It may: rows of
+; characters are counted whole.)
+; Destroys: AF
+rt_joins:
+        push hl
+        push de
+        push bc
+        ld a,d
+        cpl
+        and 7
+        ld h,a
+        ld a,e
+        cpl
+        ld l,a
+        inc hl                  ; HL = the bytes from DE to the end of its block
+        ex de,hl
+        ld l,c
+        ld h,0                  ; HL = the bytes it spans: its width,
+        ld a,b
+        add a,6
+        rra
+        srl a
+        srl a                   ; and 80 for every row of characters after the first
+        jr z,rt_joins_spanned
+        ld bc,SCREEN_BYTES
+rt_joins_row:
+        add hl,bc
+        dec a
+        jr nz,rt_joins_row
+rt_joins_spanned:
+        ex de,hl
+        or a
+        sbc hl,de               ; carry: more than there are to the end
+        pop bc
+        pop de
+        pop hl
+        ret
+
+; rt_scroll: move the screen HL characters to the right and DE rows down
+; over its picture (so the picture goes left and up). A character is two
+; bytes of screen, a row eight lines. What comes in at the edges is
+; whatever the memory holds: the program draws over it.
+; Destroys: AF, BC, DE, HL
+rt_scroll:
+        add hl,hl               ; bytes across
+        ex de,hl
+        ld b,h
+        ld c,l
+        add hl,hl
+        add hl,hl
+        add hl,bc               ; rows times 5,
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; times 80: bytes
+        add hl,de
+        ld de,(rt_scr_offset)
+        add hl,de
+        ld a,h
+        and 7
+        ld h,a                  ; a block goes round at 2K
+        ld (rt_scr_offset),hl
+        ld a,1
+        ld (rt_scrolled),a
+        jp SCR_SET_OFFSET
 
 ; rt_line_address: HL = the screen address of line HL (0 to 199).
 ; Destroys: AF, DE
@@ -164,6 +301,7 @@ rt_point_column:
         call rt_line_address
         pop de
         add hl,de
+        call rt_scr_shift
         ld a,(rt_pixmask)
         ld d,a
         ld a,(g_pat)
@@ -263,6 +401,7 @@ rt_fill:
         call rt_line_address
         pop de
         add hl,de               ; HL = the top left byte
+        call rt_scr_shift
         ld a,(g_byte)
         ld c,a                  ; C = the pen in every pixel
         pop af
@@ -296,6 +435,9 @@ rt_fill_wide:
         ld a,(g_sx)
         cpl
         ld e,a                  ; E = and at the right
+        ld a,(rt_scrolled)
+        or a
+        jr nz,rt_fill_round_line
 rt_fill_wide_line:
         push hl
         ld a,(hl)
@@ -325,6 +467,37 @@ rt_fill_wide_right:
         dec a
         ld (g_dy),a
         jr nz,rt_fill_wide_line
+        ret
+
+; The same on a screen that was scrolled: the line may go round.
+rt_fill_round_line:
+        push hl
+        ld a,(hl)
+        xor c
+        and d
+        xor c
+        ld (hl),a
+        RIGHT_HL
+        ld a,(rt_fill_whole+1)
+        or a
+        jr z,rt_fill_round_right
+        ld b,a
+rt_fill_round_byte:
+        ld (hl),c
+        RIGHT_HL
+        djnz rt_fill_round_byte
+rt_fill_round_right:
+        ld a,(hl)
+        xor c
+        and e
+        xor c
+        ld (hl),a
+        pop hl
+        call rt_line_down
+        ld a,(g_dy)
+        dec a
+        ld (g_dy),a
+        jr nz,rt_fill_round_line
         ret
 
 ; A = all the pixels of a byte less the B leftmost ones.

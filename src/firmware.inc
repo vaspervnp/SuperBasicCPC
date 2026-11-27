@@ -28,6 +28,7 @@ CAS_OUT_CHAR      equ #BC95
 CAS_OUT_DIRECT    equ #BC98
 KL_ROM_WALK       equ #BCCB
 KL_INIT_BACK      equ #BCCE
+SCR_SET_OFFSET    equ #BC05     ; HL = where the screen starts in its memory
 KL_NEW_FRAME_FLY  equ #BCD7
 KL_L_ROM_DISABLE  equ #B909     ; A = the state of the ROMs before
 KL_ROM_RESTORE    equ #B90C     ; A = the state to go back to

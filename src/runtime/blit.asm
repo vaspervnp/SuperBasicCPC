@@ -83,6 +83,7 @@ rt_clip_whole_column:
         ld h,(hl)
         ld l,a
         add hl,de
+        call rt_scr_shift
         ld (b_scr),hl
         xor a
         ld (b_skip),a
@@ -189,6 +190,7 @@ rt_clip_down:
         ld e,a
         ld d,0
         add hl,de
+        call rt_scr_shift
         ld (b_scr),hl
         pop de
 
@@ -247,6 +249,7 @@ rt_blit_down:
         ex de,hl
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
+        res 3,h
         ex de,hl
 rt_blit_count:
         ld a,(b_h)
@@ -263,11 +266,29 @@ rt_blit:
         ret c
         ld hl,(b_src)
         ld de,(b_scr)
+        ld bc,(b_w)             ; C = bytes across, B = lines
+        ld a,(rt_scrolled)
+        or a
+        call nz,rt_joins
+        jr c,rt_blit_round
         ld a,(b_skip)
         or a
         jr nz,rt_blit_line
-        ld bc,(b_w)             ; all of it shows: C = bytes across, B = lines,
-        jp rt_put               ; and it goes as a sprite's background does
+        jp rt_put               ; all of it shows: it goes as a sprite's background does
+rt_blit_round:                  ; on a screen that was scrolled
+        push de
+        ld a,(b_w)
+        ld b,a
+rt_blit_round_byte:
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        RIGHT_DE
+        djnz rt_blit_round_byte
+        pop de
+        call rt_blit_next
+        jr nz,rt_blit_round
+        ret
 rt_blit_line:
         push de
         ld a,(b_w)
@@ -297,7 +318,7 @@ rt_blitx_byte:
         xor (hl)
         ld (de),a
         inc hl
-        inc de
+        RIGHT_DE                ; always: this one is not in a hurry
         djnz rt_blitx_byte
         pop de
         call rt_blit_next
@@ -318,6 +339,12 @@ rt_blitm:
 ; sprites spend their time in, so the width and what to pass after each
 ; line are written into the instructions that use them.
 rt_blitm_clipped:
+        ld de,(b_scr)
+        ld bc,(b_w)
+        ld a,(rt_scrolled)
+        or a
+        call nz,rt_joins
+        jr c,rt_blitm_round
         ld a,(b_w)
         ld (rt_blitm_width+1),a
         ld a,(b_skip)
@@ -356,10 +383,33 @@ rt_blitm_down:
         ld e,a
         ld a,d
         adc a,SCREEN/256
+        and #F7
         ld d,a
 rt_blitm_next:
         dec c
         jr nz,rt_blitm_line
+        ret
+
+; The same on a screen that was scrolled.
+rt_blitm_round:
+        ld hl,(b_src)
+        ld de,(b_scr)
+rt_blitm_round_line:
+        push de
+        ld a,(b_w)
+        ld b,a
+rt_blitm_round_byte:
+        ld a,(de)
+        and (hl)
+        inc hl
+        or (hl)
+        inc hl
+        ld (de),a
+        RIGHT_DE
+        djnz rt_blitm_round_byte
+        pop de
+        call rt_blit_next
+        jr nz,rt_blitm_round_line
         ret
 
 ; rt_grab: copy a part of the screen to a store.
@@ -367,6 +417,10 @@ rt_blitm_next:
 ; In:  HL = the store, DE = screen address, B = lines, C = bytes across
 ; Destroys: AF, BC, DE, HL
 rt_grab:
+        ld a,(rt_scrolled)
+        or a
+        call nz,rt_joins
+        jr c,rt_grab_round
         ex de,hl                ; HL = screen, DE = store
         ld a,c
         ld (rt_grab_width+1),a
@@ -382,12 +436,55 @@ rt_grab_width:
         jr nc,rt_grab_next
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
+        res 3,h
 rt_grab_next:
         dec a
         jr nz,rt_grab_line
         ret
 
+; The same two on a screen that was scrolled.
+rt_grab_round:
+        push de
+        push bc
+        ld b,c
+rt_grab_round_byte:
+        ld a,(de)
+        ld (hl),a
+        inc hl
+        RIGHT_DE
+        djnz rt_grab_round_byte
+        jr rt_round_down
+rt_put_round:
+        push de
+        push bc
+        ld b,c
+rt_put_round_byte:
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        RIGHT_DE
+        djnz rt_put_round_byte
+        pop bc
+        pop de
+        ex de,hl
+        call rt_line_down
+        ex de,hl
+        djnz rt_put_round
+        ret
+rt_round_down:
+        pop bc
+        pop de
+        ex de,hl
+        call rt_line_down
+        ex de,hl
+        djnz rt_grab_round
+        ret
+
 rt_put:
+        ld a,(rt_scrolled)
+        or a
+        call nz,rt_joins
+        jr c,rt_put_round
         ld a,c
         cp RUN_BYTES+1
         jr nc,rt_put_wide
@@ -424,6 +521,7 @@ rt_put_run_end:
         ld e,a
         ld a,d
         adc a,SCREEN/256
+        and #F7
         ld d,a
 rt_put_next:
         djnz rt_put_line
@@ -444,6 +542,7 @@ rt_put_width:
         jr nc,rt_put_wide_next
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
+        res 3,h
 rt_put_wide_next:
         ex de,hl
         dec a

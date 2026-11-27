@@ -94,6 +94,7 @@ SB_SFX:         jp rt_sfx
 SB_MUSIC:       jp rt_music
 SB_LOAD:        jp rt_load
 SB_SAVE:        jp rt_save
+SB_SCROLL:      jp rt_scroll
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'

@@ -377,7 +377,10 @@ follow what the demo games ask for.
 - [ ] Data in the extra banks (`bank`), with memory expansions supported
 - [ ] Sprites with pixel accuracy (pre-shifted)
 - [ ] Double buffering with screen swapping
-- [ ] Scrolling the screen through the CRTC
+- [x] Scrolling the screen through the CRTC: `scroll across, down`, in
+      steps of a character and of a row; every drawing routine follows a
+      scrolled screen. No part of the screen stays still, and the steps are
+      not finer than the chip gives
 - [ ] Music playback from a tracker. `music` plays tunes of three channels
       in the project's own format, written as text and converted by
       `tools/sbmusic.py`; nothing reads the files of a tracker

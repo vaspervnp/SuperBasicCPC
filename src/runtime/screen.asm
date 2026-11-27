@@ -10,7 +10,8 @@ rt_mode:
         cp 3
         ret nc
         push af
-        call SCR_SET_MODE
+        call SCR_SET_MODE       ; which puts the screen back where its memory starts
+        call rt_scr_home
         pop af
         call rt_gfx_mode
         jp rt_sprites_forget

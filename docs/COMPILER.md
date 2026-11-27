@@ -158,9 +158,9 @@ number, line and column of the error ([tests/test_native.py](../tests/test_nativ
 
 - every program of `tests/programs`, the examples and the benchmark;
 - 130 lines that are wrong, each in its own way;
-- 149 small programs with procedures, labels of their own, the string
-  functions, the arrays of strings, the timers, the sound and the files
-  of M7, most of them wrong, and one with 127 procedures;
+- 155 small programs with procedures, labels of their own, the string
+  functions, the arrays of strings, the timers, the sound, the files and
+  the scrolling of M7, most of them wrong, and one with 127 procedures;
 - 40 programs of random expressions, those of `test_expressions.py`;
 - 800 random expressions of constants, with numbers written in every way;
 - 300 random programs out of a grammar of the whole language, procedures

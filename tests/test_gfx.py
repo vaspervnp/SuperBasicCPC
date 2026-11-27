@@ -12,10 +12,20 @@ RT_LINES, RT_SPRITE_TABLE = 0x1C00, 0x1E00      # src/runtime/sysvars.inc
 
 
 class Machine(Runtime):
+    SCROLLS = ()                        # what SCROLL is given before anything is drawn
+
     def __init__(self, mode=1):
         super().__init__()
+        self.offset = 0
         self.call('RT_GFX_INIT')
         self.set_mode(mode)
+        for across, down in self.SCROLLS:
+            self.scroll(across, down)
+
+    def scroll(self, across, down):
+        self.call('SB_SCROLL', hl=word(across), de=word(down))
+        self.offset = (self.offset + 2 * across + BYTES * down) % 0x800
+        assert self.calls[-1][0] == 'SCR_SET_OFFSET' and self.calls[-1][4] == self.offset
 
     def set_mode(self, mode):
         self.mode = mode
@@ -25,12 +35,12 @@ class Machine(Runtime):
         self.poke(ARG0, [first & 255, first >> 8 & 255, second & 255, second >> 8 & 255])
 
     def screen(self):
-        return Screen.of(self, self.mode)
+        return Screen.of(self, self.mode, self.offset)
 
     def noise(self, rng):
         """Fill the screen with random bytes; -> the model of it."""
-        model = Screen(self.mode, [bytearray(rng.randrange(256) for _ in range(BYTES))
-                                   for _ in range(LINES)])
+        model = Screen(self.mode, offset=self.offset,
+                       memory=[bytearray(rng.randrange(256) for _ in range(0x800)) for _ in range(8)])
         model.to(self)
         return model
 
@@ -194,6 +204,10 @@ class Sprites(GfxCase):
                     x, y = rng.randrange(-40, 165), rng.randrange(-20, 210)
                     self.sprite(number, name, x, y)
                     on[number] = (name, x, y)
+            if m.SCROLLS and frame % 5 == 2:            # the screen moves under them
+                across, down = rng.randrange(-3, 4), rng.randrange(-2, 3)
+                m.scroll(across, down)
+                background.scroll(across, down)
             m.call('SB_SPRITES')
             model = background.copy()
             for number in sorted(on):
@@ -320,6 +334,160 @@ class Tiles(GfxCase):
         self.draw(model, 3, 2, 4)
         self.same(m, model)
         self.assertEqual(m.call('SB_MAPGET', hl=3, de=2).hl, 0)
+
+
+
+# --- the same on a screen that SCROLL has moved -------------------------------
+#
+# Every test above again, with the screen starting somewhere else in its
+# memory: so that a row of characters is in two pieces, at another place
+# each time.
+
+class Scrolled:
+    def setUp(self):
+        Machine.SCROLLS = self.SCROLLS
+        self.addCleanup(setattr, Machine, 'SCROLLS', ())
+        super().setUp()
+
+
+class ScrolledDrawing(Scrolled, Drawing):
+    SCROLLS = ((30, 3),)                # the row in two pieces is the 22nd
+
+
+class ScrolledPictures(Scrolled, Pictures):
+    SCROLLS = ((10, 20), (7, -8))       # the 14th
+
+
+class ScrolledPicturesBack(Scrolled, Pictures):
+    SCROLLS = ((-5, -2),)               # the 3rd, scrolled the other way
+
+
+class ScrolledSprites(Scrolled, Sprites):
+    SCROLLS = ((33, 9),)
+
+    def test_a_larger_picture_takes_new_room(self):
+        pass                            # (it counts memory, which is the same)
+
+
+class ScrolledTiles(Scrolled, Tiles):
+    SCROLLS = ((12, 11),)
+
+
+class Scrolling(GfxCase):
+    def test_what_scroll_asks_of_the_firmware(self):
+        m = Machine(1)
+        for across, down, offset in ((1, 0, 2), (0, 1, 82), (-1, -1, 0), (-1, 0, 0x7FE),
+                                     (2, 25, 0x7FE + 4 + 2000 - 0x800), (1000, 1000, None)):
+            m.scroll(across, down)
+            if offset is not None:
+                self.assertEqual(m.offset, offset)
+            self.assertEqual(m.word(0x40 + 43), m.offset)
+
+    def test_the_picture_moves(self):
+        m = Machine(1)
+        model = m.noise(random.Random(4))
+        before = [bytes(model.rows[y][x] for x in range(BYTES)) for y in range(LINES)]
+        m.scroll(3, 2)
+        after = m.screen()
+        for y in range(LINES - 16):
+            self.assertEqual(bytes(after.rows[y][x] for x in range(BYTES - 6)), before[y + 16][6:], y)
+
+    def test_mode_puts_the_screen_back(self):
+        m = Machine(1)
+        m.scroll(5, 5)
+        m.call('SB_MODE', hl=0)
+        self.assertEqual((m.word(0x40 + 43), m.peek(0x40 + 45)[0]), (0, 0))
+        m.offset, m.mode = 0, 0
+        model = m.noise(random.Random(1))
+        m.call('SB_PLOT', hl=159, de=199, bc=5)
+        model.plot(159, 199, 5)
+        self.same(m, model)
+
+
+
+class AcrossTheJoin(GfxCase):
+    """Things drawn right over the place where a row of the scrolled screen
+    is in two pieces."""
+
+    SCROLLS = ((30, 3), (10, 12), (-5, -2), (0, 13), (77, 0))
+    PER = 2                             # pixels in a byte, in mode 0
+
+    def machines(self):
+        for across, down in self.SCROLLS:
+            m = Machine(0)
+            m.scroll(across, down)
+            join = 0x800 - m.offset     # the byte of the screen that starts a block
+            self.assertLess(join, BYTES * 25)
+            yield m, join % BYTES, join // BYTES * 8, random.Random(across * 100 + down)
+
+    def test_fill_and_plot(self):
+        for m, column, line, rng in self.machines():
+            model = m.noise(rng)
+            for x, y, w, h in ((column * 2 - 5, line - 3, 11, 14), (0, line, 160, 8),
+                               (column * 2 - 1, line + 7, 2, 1), (column * 2 - 2, line - 1, 3, 3)):
+                pen = rng.randrange(1, 16)
+                m.args(word(x), word(y))
+                m.call('SB_FILL', hl=word(w), de=word(h), bc=pen)
+                model.fill(x, y, w, h, pen)
+                self.same(m, model, 'fill %r, the join at byte %d of line %d' % ((x, y, w, h), column, line))
+            for x in range(column * 2 - 3, column * 2 + 3):
+                m.call('SB_PLOT', hl=word(x), de=line + 2, bc=9)
+                model.plot(x, line + 2, 9)
+            self.same(m, model, 'plot')
+
+    def test_pictures(self):
+        for m, column, line, rng in self.machines():
+            model = m.noise(rng)
+            for entry, how, masked in (('SB_BLIT', 'copy', False), ('SB_BLITX', 'xor', False),
+                                       ('SB_BLITM', 'mask', True)):
+                for width, height in ((2, 5), (3, 20), (7, 9), (20, 3), (80, 30)):
+                    picture = random_picture(rng, 0, width, height, masked)
+                    m.poke(PICTURE, picture_bytes(picture))
+                    for back in sorted({1, width // 2, width - 1}):
+                        x, y = (column - back) * self.PER, line - height // 2
+                        m.call(entry, hl=PICTURE, de=word(x), bc=word(y))
+                        model.blit(picture, x, y, how)
+                        self.same(m, model, '%s %dx%d at %r' % (entry, width, height, (x, y)))
+
+    def test_sprites(self):
+        for m, column, line, rng in self.machines():
+            m.poke(HEAP, [0x00, 0x90])
+            m.call('RT_CLEAR_BYTES', hl=RT_SPRITE_TABLE, bc=256)
+            m.poke(0x1D90 + 60, [0])
+            pictures = []
+            for number, (width, height) in enumerate(((2, 8), (4, 16), (16, 9), (17, 7), (30, 12))):
+                picture = random_picture(rng, 0, width, height, masked=True)
+                m.poke(0x6000 + number * 0x400, picture_bytes(picture))
+                pictures.append(picture)
+            background = m.noise(rng)
+            for step in range(6):
+                model = background.copy()
+                for number, picture in enumerate(pictures):
+                    x = (column - 1 - (step * (number + 1)) % picture[0]) * self.PER
+                    y = line - 2 - step
+                    m.args(number)
+                    m.call('SB_SPRITE', hl=0x6000 + number * 0x400, de=word(x), bc=word(y))
+                    model.blit(picture, x, y, 'mask')
+                m.call('SB_SPRITES')
+                self.same(m, model, 'step %d, the join at byte %d of line %d' % (step, column, line))
+            for number in range(len(pictures)):
+                m.call('SB_SPRITEOFF', hl=number)
+            m.call('SB_SPRITES')
+            self.same(m, background, 'all off')
+
+    def test_tiles(self):
+        for m, column, line, rng in self.machines():
+            width, height = 5, 6
+            pictures = [random_picture(rng, 0, width, height) for _ in range(3)]
+            m.poke(0x6000, b''.join(picture_bytes(p)[2:] for p in pictures))
+            m.call('SB_TILESET', hl=0x6000, de=width, bc=height)
+            model = m.noise(rng)
+            for tile_column in range(BYTES // width):
+                for tile_row in range(max(line // height - 2, 0), min(line // height + 3, 33)):
+                    tile = rng.randrange(3)
+                    m.call('SB_TILE', hl=tile_column, de=tile_row, bc=tile)
+                    model.blit(pictures[tile], tile_column * width * self.PER, tile_row * height)
+            self.same(m, model, 'the join at byte %d of line %d' % (column, line))
 
 
 if __name__ == '__main__':

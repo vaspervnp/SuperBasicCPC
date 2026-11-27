@@ -664,6 +664,48 @@ load "TITLE.SCR", &C000               ' a whole screen: 16K
   goes on, with nothing loaded or saved. AMSDOS writes its own message on
   the screen.
 
+### Scrolling
+
+| Statement | |
+|---|---|
+| `scroll across, down` | Moves the screen over its picture: `across` characters to the right and `down` rows down, so that the picture goes left and up. Negative numbers go the other way. |
+
+```basic
+frame
+scroll 1, 0                   ' the picture goes one step to the left
+sprites                       ' the sprites are put where they were on the screen
+column 39, next_column        ' and the program draws what came in at the right
+```
+
+![examples/scroll.sb](img/scroll.png)
+
+- It is the display chip that moves the screen, so a step costs nothing
+  to speak of whatever is on the screen; but the steps are coarse. A
+  **character** is two bytes of screen: 4 pixels in mode 0, 8 in mode 1, 16
+  in mode 2. A **row** is 8 lines.
+- Nothing is drawn. The whole picture moves, sprites and text included,
+  and at the edge that comes in there is whatever the screen's memory
+  holds there: after a step across, a column 2 bytes wide whose contents
+  are a column of the other edge, one row out; after a step down, a row.
+  The program draws over it.
+- Coordinates stay those of the screen: `0, 0` is the top left of what is
+  seen, before and after. So a sprite that is given the same place stays
+  where it is on the screen while the land goes by under it; `sprites`
+  puts back what it covered, wherever that has gone.
+- There is no part of the screen that stays: a score would go with the
+  rest, and must be drawn again after a step (or kept in sprites).
+- Do the step straight after `frame`, then `sprites`, then the new column
+  from the top down: the beam is then at the top of the screen and what is
+  drawn stays ahead of it. A step that is not finished in its frame shows
+  for a frame as it is.
+- `print`, `locate` and `cls` follow the screen. `mode` puts it back where
+  it started.
+- Drawing on a screen that has been scrolled is a little slower
+  ([CODEGEN.md](CODEGEN.md), section 10).
+
+[examples/scroll.sb](../examples/scroll.sb) is a landscape going by under
+a ship.
+
 ### Still to come
 
 `bank`; `include "FILE"`. Until

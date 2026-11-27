@@ -189,8 +189,18 @@ rt_sprite_room:
         ld a,(b_w)
         ld (ix+S_W),a
         set 1,(ix+S_FLAGS)
+        ex de,hl                ; DE = the screen address
+        ld c,a
+        ld b,(ix+S_H)
+        ld a,(rt_scrolled)      ; over the place where a scrolled screen goes
+        or a                    ; round, every sprite goes the way of a wide one
+        call nz,rt_joins
+        ex de,hl
+        ld a,c
+        jr c,rt_sprite_wide
         cp RUN_BYTES+1
         jr c,rt_sprite_narrow
+rt_sprite_wide:
         ; A wide one: keep what it covers, then draw it.
         ex de,hl                ; DE = the screen address
         ld c,a
@@ -257,6 +267,7 @@ rt_sprite_down:
         ld e,a
         ld a,d
         adc a,SCREEN/256
+        and #F7
         ld d,a
 rt_sprite_next:
         dec (ix+S_LEFT)

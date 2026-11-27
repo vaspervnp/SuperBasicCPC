@@ -392,6 +392,12 @@ save "A", 5,
 save "A", 5, "B"
 save x$ + y$, a + b, a * b : load x$ + y$, a + b
 x = load
+scroll 1, 0 : scroll -dx, dy * 2 : scroll 0, 0
+scroll 1
+scroll 1, 2, 3
+scroll "a", 1
+x = scroll
+scroll = 1
 dim a(3), m(2, 2)|dim byte b(5)|dim s$(2) * 7|x = @a(1) + @b(i) + @m(i, j) + @s$(2) + @s$(i)
 x = @a(1)
 const K = 3|x = @K(1)
@@ -547,7 +553,7 @@ class Grammar:
                 ('line', 5, 5), ('fill', 5, 5), ('blit', 3, 3), ('blitm', 3, 3), ('blitx', 3, 3),
                 ('sprite', 4, 4), ('spriteoff', 1, 1), ('sprites', 0, 0), ('tileset', 3, 3),
                 ('tile', 3, 3), ('drawmap', 3, 3), ('sound', 3, 4), ('randomize', 0, 1),
-                ('env', 5, 5), ('sfx', 2, 2), ('music', 1, 1),
+                ('env', 5, 5), ('sfx', 2, 2), ('music', 1, 1), ('scroll', 2, 2),
                 ('poke', 2, 2), ('dpoke', 2, 2), ('call', 1, 1))
             count = r.randint(low, high) if r.random() > 0.01 else r.randrange(7)
             return (name + ' ' + ', '.join(self.expression(2, self.pick('int', 'int', 'int', 'fix'))

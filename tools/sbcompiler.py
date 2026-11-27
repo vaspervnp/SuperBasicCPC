@@ -450,6 +450,7 @@ COMMANDS = {    # keyword: (entry, fewest arguments, most)
     'sprites': ('SB_SPRITES', 0, 0), 'tileset': ('SB_TILESET', 3, 3),
     'tile': ('SB_TILE', 3, 3), 'drawmap': ('SB_DRAWMAP', 3, 3), 'sound': ('SB_SOUND', 3, 4),
     'env': ('SB_ENV', 5, 5), 'sfx': ('SB_SFX', 2, 2), 'music': ('SB_MUSIC', 1, 1),
+    'scroll': ('SB_SCROLL', 2, 2),
 }
 NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'abs': (1, 1), 'sgn': (1, 1), 'min': (2, 2), 'max': (2, 2), 'rnd': (1, 1), 'time': (0, 0),

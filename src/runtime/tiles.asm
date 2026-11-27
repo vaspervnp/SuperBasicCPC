@@ -173,6 +173,7 @@ rt_tile_draw:
         pop hl                  ; HL = the line address
         jr nc,rt_tile_draw_off2
         add hl,de
+        call rt_scr_shift
         ex (sp),hl              ; the screen address is kept; H = the tile
         ; The picture: tiles + tile * size.
         ld a,h

@@ -132,6 +132,7 @@ $(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard exa
 	@$(PYTHON) tools/sbtext.py examples/m1demo.sb $(IDE_DISC)/M1DEMO.SB
 	@$(PYTHON) tools/sbtext.py examples/procs.sb $(IDE_DISC)/PROCS.SB
 	@$(PYTHON) tools/sbtext.py examples/sound.sb $(IDE_DISC)/SOUND.SB
+	@$(PYTHON) tools/sbtext.py examples/scroll.sb $(IDE_DISC)/SCROLL.SB
 	@$(PYTHON) tools/sbtext.py tests/programs/incbin.sb $(IDE_DISC)/INCBIN.SB
 	@cp tests/programs/SHAPE.BIN $(IDE_DISC)/SHAPE.BIN
 	$(IDSK) $@ -n > /dev/null 2>&1
@@ -143,6 +144,7 @@ $(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard exa
 	$(IDSK) $@ -i $(IDE_DISC)/M1DEMO.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/PROCS.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SOUND.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SCROLL.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/INCBIN.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SHAPE.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
 	$(PYTHON) -I tools/dsk_ext.py --fit $@

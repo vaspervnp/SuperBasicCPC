@@ -186,6 +186,7 @@ registers the table names as results.
 | `&01F3` | `SB_MUSIC` | `HL` tune | | |
 | `&01F6` | `SB_LOAD` | `HL` name, a string; `DE` address | | |
 | `&01F9` | `SB_SAVE` | `HL` name; `DE` length, `BC` address | | |
+| `&01FC` | `SB_SCROLL` | `HL` characters across, `DE` rows down | | 213 and the firmware's `SCR SET OFFSET` |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -859,6 +860,46 @@ last two columns. The firmware is outside these figures. Measured in
 Caprice32: `key` takes about 800 T-states of the CPC, `joy` about 560, and
 printing a character in mode 1 about 12,000, which is why a game draws its
 score with tiles.
+
+### A screen that was scrolled
+
+Screen memory is eight blocks of 2K, one for each of the eight lines of a
+row of characters; in a block the 25 rows follow each other, 80 bytes each,
+and 48 bytes are left over. `scroll` moves where the screen starts in the
+blocks (the firmware's `SCR SET OFFSET` tells the display chip), and a
+block goes round: after its last byte comes its first. So on a screen that
+has been scrolled one row of characters is in two pieces, and the runtime
+must know where:
+
+- every address worked out from a line and a column has the start added,
+  round the block;
+- going down a line stays in its block;
+- a picture, a sprite or a tile that may lie over the place where the
+  block goes round is drawn by loops that look at every step to the right;
+  all the others by the same loops as on a screen never scrolled.
+
+T-states, mode 0, in the Z80 emulator: on a screen never scrolled, on one
+that was, and there for a thing that lies over that place.
+
+| | Never scrolled | Scrolled | Over the join |
+|---|---|---|---|
+| `plot` | 651 | 702 | 702 |
+| `tile`, 2 bytes by 8 lines | 2,195 | 2,471 | 2,471 |
+| `blit`, 8 bytes by 16 lines | 4,166 | 4,721 | 10,110 |
+| `blitm`, 4 by 16 | 6,035 | 6,338 | 8,274 |
+| `sprites`, one of 4 by 16 that has moved | 9,911 | 10,466 | 20,179 |
+| `fill`, 20 bytes by 16 lines | 12,619 | 15,811 | 15,811 |
+| `drawmap`, 40 by 25 tiles | 2,135,662 | 2,440,352 | |
+
+A sprite costs 6% more, a tile 13%; `fill` a quarter more, because it
+always goes the careful way on such a screen. The place where the block
+goes round is one byte column of one row of characters: few things lie
+over it.
+
+One turn of [examples/scroll.sb](../examples/scroll.sb) with a step in it
+(the step, a sprite put back and drawn, a column of 25 tiles' height drawn)
+takes 63,000 T-states on average and 67,700 at most: it fits in a frame of
+79,872.
 
 ## 11. Not yet compiled
 

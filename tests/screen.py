@@ -2,9 +2,14 @@
 
 Screen memory is 200 lines of 80 bytes at #C000. A byte holds 2, 4 or 8
 pixels in modes 0, 1 and 2, the bits of each pixel's pen spread through it.
+
+It is eight blocks of 2K, one for each line of a row of characters, and
+in a block the rows follow each other. The screen may start anywhere in
+the blocks (SCROLL moves it), and a block goes round.
 """
 SCREEN = 0xC000
 LINES, BYTES = 200, 80
+BLOCK = 0x800
 PIXELS = {0: 2, 1: 4, 2: 8}             # in a byte
 PENS = {0: 16, 1: 4, 2: 2}
 
@@ -41,28 +46,64 @@ def decode(mode, value):
     return pens
 
 
-class Screen:
-    """Screen memory as 200 rows of 80 bytes, drawn on as the runtime should."""
+class Row:
+    """A line of the screen: row[x] is its byte x, wherever that lies."""
 
-    def __init__(self, mode, rows=None):
+    def __init__(self, screen, y):
+        self.block = screen.memory[y % 8]
+        self.start = screen.offset + (y // 8) * BYTES
+
+    def __getitem__(self, x):
+        return self.block[(self.start + x) % BLOCK]
+
+    def __setitem__(self, x, value):
+        self.block[(self.start + x) % BLOCK] = value
+
+
+class Rows:
+    def __init__(self, screen):
+        self.screen = screen
+
+    def __getitem__(self, y):
+        return Row(self.screen, y)
+
+
+class Screen:
+    """Screen memory, drawn on as the runtime should: rows[y][x] is byte x
+    of line y of what is seen, memory the eight blocks, offset where in
+    them the screen starts."""
+
+    def __init__(self, mode, rows=None, memory=None, offset=0):
         self.mode = mode
-        self.rows = rows or [bytearray(BYTES) for _ in range(LINES)]
+        self.offset = offset
+        self.memory = memory or [bytearray(BLOCK) for _ in range(8)]
+        self.rows = Rows(self)
+        for y, row in enumerate(rows or []):
+            for x, value in enumerate(row):
+                self.rows[y][x] = value
 
     @classmethod
-    def of(cls, machine, mode):
-        return cls(mode, [bytearray(machine.peek(line_address(y), BYTES)) for y in range(LINES)])
+    def of(cls, machine, mode, offset=0):
+        return cls(mode, offset=offset,
+                   memory=[bytearray(machine.peek(SCREEN + line * BLOCK, BLOCK)) for line in range(8)])
 
     def to(self, machine):
-        for y, row in enumerate(self.rows):
-            machine.poke(line_address(y), row)
+        for line, block in enumerate(self.memory):
+            machine.poke(SCREEN + line * BLOCK, block)
 
     def copy(self):
-        return Screen(self.mode, [bytearray(row) for row in self.rows])
+        return Screen(self.mode, memory=[bytearray(block) for block in self.memory], offset=self.offset)
+
+    def scroll(self, across, down):
+        """As SCROLL: the screen starts so many characters and rows further on."""
+        self.offset = (self.offset + 2 * across + BYTES * down) % BLOCK
 
     def __eq__(self, other):
-        return self.rows == other.rows
+        return not self.differences(other, 1)
 
     def differences(self, other, limit=5):
+        if self.offset == other.offset and self.memory == other.memory:
+            return []
         return [(x, y, self.rows[y][x], other.rows[y][x]) for y in range(LINES)
                 for x in range(BYTES) if self.rows[y][x] != other.rows[y][x]][:limit]
 

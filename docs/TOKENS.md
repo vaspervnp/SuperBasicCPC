@@ -176,6 +176,7 @@ from the start, so that a program written now does not break later.
 | `&C5` | `music` | statement | M7 |
 | `&C6` | `pixels` | statement | M3 |
 | `&C7` | `pixelsm` | statement | M3 |
+| `&C8` | `scroll` | statement | M7 |
 | `&D0` | `abs` | function | M2 |
 | `&D1` | `sgn` | function | M2 |
 | `&D2` | `min` | function | M2 |

@@ -21,7 +21,7 @@ Z80 code.
 > their own, labels of their own, `left$`, `right$`, `mid$`, `val`, arrays
 > of strings, the timers `every` and `after`, and sound with envelopes,
 > effects and music are there (nobody has listened to the music yet: the
-> emulator ran silent); scrolling is not. Nothing has
+> emulator ran silent), and so is scrolling through the display chip. Nothing has
 > been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
@@ -153,7 +153,7 @@ peek dpeek len asc chr$ str$ hex$`. `sin` and `cos` use a table and an angle of
 
 | Group | Commands |
 |---|---|
-| Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle) |
+| Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle), `scroll across,down` (the display chip moves the screen) |
 | Timing | `frame` (wait for flyback), `time` (frame counter), `pause n` |
 | Sprites, low level | `blit img,x,y` (opaque), `blitm` (masked), `blitx` (XOR) |
 | Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)` |

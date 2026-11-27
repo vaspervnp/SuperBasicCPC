@@ -202,6 +202,7 @@ c_commands:
         COMMAND TK_ENV,SB_ENV,5,5
         COMMAND TK_SFX,SB_SFX,2,2
         COMMAND TK_MUSIC,SB_MUSIC,1,1
+        COMMAND TK_SCROLL,SB_SCROLL,2,2
         defb 0
 
 ; The other statements: the keyword and what compiles it.
