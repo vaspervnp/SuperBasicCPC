@@ -1,0 +1,32 @@
+' My first game: a ship that the joystick moves.
+' It is the program of docs/GUIDE.md, as that leaves it.
+
+mode 0
+border 0 : ink 0, 0 : ink 1, 26 : ink 2, 6
+x = 72 : y = 96
+
+:again
+  frame
+  sprites
+  j = joy(0)
+  if (j and JOY_LEFT) or key(KEY_LEFT) then x = x - 2
+  if (j and JOY_RIGHT) or key(KEY_RIGHT) then x = x + 2
+  if (j and JOY_UP) or key(KEY_UP) then y = y - 2
+  if (j and JOY_DOWN) or key(KEY_DOWN) then y = y + 2
+  if x < 0 then x = 0
+  if x > 144 then x = 144
+  if y < 0 then y = 0
+  if y > 192 then y = 192
+  if (j and JOY_FIRE) or key(KEY_SPACE) then sound 1, 120, 12, 5
+  sprite 0, @ship, x, y
+  goto again
+
+:ship bytes 8, 8
+pixelsm 0, ".......11......."
+pixelsm 0, "......1111......"
+pixelsm 0, "......1221......"
+pixelsm 0, ".....112211....."
+pixelsm 0, "...1111111111..."
+pixelsm 0, ".11111111111111."
+pixelsm 0, "111..111111..111"
+pixelsm 0, "11....2..2....11"

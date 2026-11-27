@@ -1,0 +1,274 @@
+# User manual
+
+How to work with SuperBasic CPC: the disc, the editor, running and building
+a program, files, working from a PC, and what to do when the machine says
+no. [GUIDE.md](GUIDE.md) is the place to start; this is what to read after
+it. [REFERENCE.md](REFERENCE.md) has every statement in the order of the
+alphabet, and [LANGUAGE.md](LANGUAGE.md) the language exactly.
+
+Everything here is as it was seen in **Caprice32 4.6.0** set up as a CPC
+6128, and in the Z80 emulator of the tests. Nothing was run on a real CPC,
+and where something was not tried even in an emulator, this page says so.
+
+## 1. What it is
+
+SuperBasic is a BASIC for writing games on an Amstrad CPC 6128, on the
+machine itself. There is a full-screen editor in place of the `Ready`
+prompt, labels in place of line numbers, and a compiler in place of an
+interpreter: `f5` turns the program into Z80 machine code and runs it, and
+`f9` writes it to the disc as a file that starts from BASIC with no
+SuperBasic in sight.
+
+It is not Locomotive BASIC, and does not run its programs. There is no
+direct mode: nothing is typed and obeyed at once. Numbers are whole numbers,
+or fixed-point ones in sixteenths: there is no floating point.
+
+## 2. Starting
+
+A CPC 6128, or an emulator set up as one: the editor and the compiler live
+in the second 64K. A 464 or a 664 cannot run them.
+
+```
+RUN"SB
+```
+
+| On the disc | |
+|---|---|
+| `SB.BIN` | What `RUN"SB` starts: it loads the three below |
+| `SBRT.BIN` | The runtime: what a compiled program calls for sprites, sound, numbers |
+| `SBED.BIN` | The editor |
+| `SBCP.BIN` | The compiler |
+| `FIRST.SB` | The program of the guide |
+| `STARCAT.SB`, `GLIMMER.SB` | Two whole games |
+| `PROCS.SB`, `SOUND.SB`, `SCROLL.SB`, `M1DEMO.SB` | Small programs that show one thing each |
+| `INCBIN.SB`, `SHAPE.BIN` | A program that takes a file of the disc into itself, and that file |
+
+To work on a disc of your own, copy the four `.BIN` files to it. They are
+read once, when the editor starts.
+
+`make ide` writes this disc as `build/sbide.dsk`, and `make run-ide` starts
+Caprice32 with it.
+
+## 3. The editor
+
+The text is the program. The cursor goes anywhere in it; what is typed is
+put in, or typed over what is there after `CTRL-O`. The bottom row is the
+status line: the file's name, a `*` if the text has changes that are not on
+the disc, the line and column of the cursor, and the room left. A message
+takes its place until the next key.
+
+The keys used most:
+
+| Key | |
+|---|---|
+| Cursor keys; with `SHIFT`; with `CTRL` up and down | Move; to the ends of the line and by screens; to the first and the last line |
+| `RETURN` | A new line, starting under the first character of this one |
+| `DEL`, `CLR` | Delete backwards, forwards |
+| `CTRL-D` | Delete the line |
+| `COPY`, then `COPY` or `CTRL-X`; `CTRL-V` | Mark lines, and copy or cut them; paste |
+| `f1` | A page of all the keys |
+| `f2`, `f3`, `f4` | Save, load, the disc's catalogue |
+| `f5`, `f6`, `f9` | Compile and run; look for errors only; build to disc |
+| `f7` | The list of labels: choose one and go there |
+| `f8`, `CTRL-L` | Find; find the next |
+| `f0` | 80 columns, or 40 columns with colours |
+
+All of them are in [EDITOR.md](EDITOR.md).
+
+- **A line is tidied when the cursor leaves it.** Keywords go to small
+  letters and spaces at its end are dropped. A line with a character that
+  belongs only in strings and comments is not left until it is put right:
+  the status line says so.
+- **There are no line numbers.** Places in a program have names: a line
+  that begins `:name`. `f7` lists them, which is how to find one's way in a
+  long program, and `CTRL-G` goes to a line by its number in the text when
+  a message gave one.
+- **A line holds up to 255 characters,** but one that is longer than the
+  screen is wide is awkward to read: 80 columns in the mode the editor
+  starts in, 40 after `f0`.
+- **There is no undo.** `CTRL-X` with nothing marked cuts the line the
+  cursor is on, and `CTRL-V` puts it back: that is the nearest thing.
+- **The text has 32,000 bytes** in its stored form, in which a keyword is
+  one byte: about a thousand lines.
+
+## 4. Running a program
+
+`f5` compiles the text and runs the program. The first game, 209 lines,
+takes under four seconds to compile; the second, 455 lines, about ten (by
+count: it was not timed).
+
+- **If the compiler finds a mistake**, nothing runs: the cursor goes to the
+  line and the column, and the status line says what is wrong
+  ([LANGUAGE.md](LANGUAGE.md), section 9, has every message). The compiler
+  stops at the first mistake. `f6` looks for mistakes without running.
+- **When the program ends**, its screen stays until a key is pressed.
+- **`ESC` stops a running program** and brings the editor back. It is
+  looked at where a program goes round: at a `goto`, a `gosub`, the end of
+  a loop, `frame` and `pause`.
+- **A program run this way is checked as it runs.** When one of these
+  happens it stops, the cursor goes to the line it was at, and the status
+  line says which:
+
+  | | |
+  |---|---|
+  | *Subscript out of range* | An element of an array that the array has not got |
+  | *Division by zero* | |
+  | *Out of data* | A `read` with no `data` left |
+  | *Stack full* | `gosub` without `return`, over and over; or a program with no memory left |
+  | *Cannot read or write the file* | `load` or `save`: no such file, the disc full, no room for the 2K a file needs while it is open |
+
+- **`CTRL-W` after a run** asks for the name of a variable and shows what
+  it held: `x`, `t(3)`, `m(1,2)`. Not a parameter or a `local` of a
+  procedure, nor an array of strings.
+
+The checks cost room and time: a checked program is a third to a half
+longer, and somewhat slower. The second game still keeps its 50 turns a
+second with them.
+
+**Save before `f5`** when the program pokes memory, calls machine code, or
+has pictures it might run into. Such a program can take the machine with
+it, and the text is then gone.
+
+## 5. Building a game
+
+`f9` asks for a name, compiles the program without the checks, and writes
+it to the disc as one file: the runtime and the program together. `.BIN` is
+added to a name with no ending. The status line then says how long the file
+is: its first 7.9K are the runtime and the room the runtime works in, the
+rest is the program.
+
+```
+RUN"NAME
+```
+
+starts it from BASIC on a CPC 6128. (A built program uses only the first
+64K, and may well run on a 464 or a 664 with a disc drive: that was not
+tried.)
+
+- A built program is not checked: a subscript out of range writes
+  somewhere, and nothing stops it. Get it right with `f5` first.
+- `ESC` does not stop it. It runs until its `end`, which resets the
+  machine.
+- Files that the program reads as it runs (`load`) must be on the disc it
+  is run from. A file taken in with `incbin` is part of the program
+  already.
+- A program, its variables and its stack have about 35K together.
+
+## 6. Files
+
+| Key | |
+|---|---|
+| `f2` | Saves the text. The name is asked for, with its ending: `game.sb` |
+| `f3` | Loads a text, in place of the one in memory. If that has changes, the editor asks first, and only `Y` goes on |
+| `f4` | The catalogue of the disc |
+| `CTRL-N` | A new, empty text |
+
+`ESC` leaves a question without doing anything.
+
+A program on the disc is plain text: lines that end in CR and LF, and the
+byte `&1A` after the last. Any editor on a PC can write one;
+`tools/sbtext.py` copies it into the form the CPC wants, and `iDSK` puts it
+on a disc image:
+
+```
+python3 tools/sbtext.py game.sb GAME.SB
+iDSK disc.dsk -i GAME.SB -t 0
+```
+
+Files are read and written a character at a time, which is slow: the 6.6K
+of the first game loads in 7.5 seconds, and a text that fills the memory in
+36.
+
+## 7. Working on a PC
+
+Everything the CPC does with a program, a PC does faster, and an emulator
+runs the result. `tools/sbc.py` is the same compiler, in Python: the two
+are tested to give the same bytes for every program of this project.
+
+```
+python3 tools/sbc.py game.sb -o build/game.dsk --listing build/game.lst
+make run PROGRAM=game.sb
+```
+
+The first writes a disc with `GAME.BIN` on it, to start with `RUN"GAME`,
+and a listing of the Z80 code made for every line. The second builds and
+starts Caprice32 with it.
+
+| Tool | |
+|---|---|
+| `tools/sbc.py` | The compiler: a `.sb` text to a `.bin` or a `.dsk` |
+| `tools/sbpic.py` | An image file to the `pixels` or `pixelsm` lines of a picture, or of a set of tiles |
+| `tools/sbmusic.py` | A text of notes to the `bytes` of a tune or a sound effect ([SOUND.md](SOUND.md)) |
+| `tools/sbtext.py` | A text file to the form the CPC's editor loads |
+
+The README says what must be installed for them and for `make`.
+
+## 8. Making it fast
+
+A game's loop is `frame`, `sprites`, and then the turn's work. If the work
+takes longer than a fiftieth of a second, that turn takes two, and nothing
+on the screen says so: the game is only slower.
+
+- **Count.** `time` counts frames. Let the program count its own turns and
+  print both numbers when it ends: they should be the same.
+- **Do not print in the loop.** A character takes a seventh of a frame.
+  Draw a score as tiles, or as a picture.
+- **Use bytes** (`byte n`, `dim byte m(...)`) for counters and for maps:
+  they are worked with in about half the time.
+- **Spread the work.** What happens rarely need not happen in one turn: a
+  figure of the score now and the next one a turn later.
+- **Ask only when it can matter.** `collide` and `key` are not free.
+- **Small sprites.** A sprite of 16 by 16 pixels in mode 0 takes almost a
+  quarter of a frame: with four of them there is no room left for the
+  turn's work.
+
+[CODEGEN.md](CODEGEN.md), section 10, has what everything costs, and
+[LANGUAGE.md](LANGUAGE.md), section 7, how a game that scrolls keeps its
+time.
+
+## 9. How much room
+
+| | |
+|---|---|
+| The text in the editor | 32,000 bytes in its stored form |
+| A program compiled on the CPC | 30K with the list of its names, which has 6.6K at most |
+| A program, its variables and its stack | About 35K |
+| A string | 255 characters; 40 unless `dim` says otherwise |
+| An array | Two dimensions |
+| Sprites | 16 |
+| Timers | 8 |
+| Procedures | 127 |
+
+A program too large for the compiler on the CPC (*Program too large*, *Too
+many names*) may still compile with `tools/sbc.py` on a PC, which has only
+the 35K to keep to. The whole list is in [LANGUAGE.md](LANGUAGE.md),
+section 10, and [COMPILER.md](COMPILER.md).
+
+## 10. When the machine says no
+
+| What happens | What to do |
+|---|---|
+| `SuperBasic: SBRT.BIN, SBED.BIN or SBCP.BIN is missing.` | The disc `RUN"SB` was typed on has not got all four `.BIN` files |
+| A message on the status line and the cursor on a line, after `f5`, `f6` or `f9` | A mistake in the program: section 9 of [LANGUAGE.md](LANGUAGE.md) |
+| *Program too large* | The code, the variables and a stack do not fit: smaller arrays, fewer pictures. On the CPC the list of names counts too: the same program may fit when compiled on a PC |
+| *Too many names* | Shorter names help a little, fewer help more; or compile on a PC |
+| *String expression too complex* | Two joined strings at once: put one in a variable first |
+| The program stops with the cursor on a line | One of the checks of section 4: the status line says which, and `CTRL-W` shows the variables |
+| The program is slow | Section 8 |
+| The machine hangs or resets when the program runs | The program ran into its data, or poked where it should not. The text is lost unless it was saved |
+| A message of the disc system in the middle of the screen (`Drive A: disc missing`, `Retry, Ignore or Cancel?`) | It is AMSDOS that asks, and it is answered as in BASIC. The editor draws its screen again afterwards |
+
+What a full disc, a disc taken out in the middle of a save, or a file that
+cannot be read do to the editor has not been tried one by one yet. Until
+it has: keep a second copy of anything that took long to write.
+
+## 11. What is not there
+
+- Undo; a direct mode; floating point.
+- `bank` and `include`: the compiler knows the words and says *Not in this
+  version yet*.
+- Sprites placed to the pixel: in mode 0 a picture moves in steps of two
+  pixels across.
+- Music from a tracker: tunes are written as text for `tools/sbmusic.py`.
+- A real CPC. Everything was done in emulators, without sound: nobody has
+  heard the music.

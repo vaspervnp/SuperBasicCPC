@@ -423,8 +423,15 @@ when one needs them.
 ## M8 — Finishing and version 1.0
 
 - [ ] Peephole optimisation, and the benchmarks run again
-- [ ] User manual, command reference, a "your first game" guide
-- [ ] Help inside the editor (`f1`)
+- [x] User manual, command reference, a "your first game" guide:
+      [docs/MANUAL.md](docs/MANUAL.md), [docs/REFERENCE.md](docs/REFERENCE.md),
+      [docs/GUIDE.md](docs/GUIDE.md). The guide's programs were typed into
+      the editor key by key in Caprice32 and run there; the tests compile
+      them and every example of the reference with both compilers, and fly
+      the guide's ship with a joystick. Nobody but their author has read
+      them yet
+- [ ] Help inside the editor (`f1`). A page of the editor's keys has been
+      there since M4; nothing on the language
 - [ ] A real CPC 6128
 - [ ] Behaviour with a full disc, full memory, read errors
 - [ ] Release disc image with examples

@@ -27,6 +27,18 @@ Z80 code.
 > Nothing has been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
+## Where to read
+
+| | |
+|---|---|
+| [docs/GUIDE.md](docs/GUIDE.md) | **Your first game**: from an empty editor to a ship the joystick moves, in half an hour |
+| [docs/MANUAL.md](docs/MANUAL.md) | The user manual: the editor, running, building, files, a PC, speed, trouble |
+| [docs/REFERENCE.md](docs/REFERENCE.md) | Every statement, function and operator, in the order of the alphabet, with examples |
+| [docs/LANGUAGE.md](docs/LANGUAGE.md) | The language exactly, with its grammar and its errors |
+| [docs/SOUND.md](docs/SOUND.md) | Envelopes, effects, music, and how a tune is written |
+| [docs/EDITOR.md](docs/EDITOR.md), [docs/COMPILER.md](docs/COMPILER.md), [docs/CODEGEN.md](docs/CODEGEN.md), [docs/MEMORY.md](docs/MEMORY.md), [docs/TOKENS.md](docs/TOKENS.md) | How it is made, and what things cost |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | How fast it is, against Locomotive BASIC |
+
 ## A first taste
 
 ```basic
