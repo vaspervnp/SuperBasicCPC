@@ -9,6 +9,10 @@ is the core language, **M3** the game library, **M7** the later additions.
 The game library is described here only as far as its names and arguments; M3
 writes it out in full.
 
+The compiler that exists, `tools/sbc.py`, compiles the core language of
+sections 4 and 5. Fixed point, the game library and the later additions give
+the error *Not in this version yet*.
+
 ## 1. Programs and lines
 
 A program is lines of text. It runs from the first line; running off the end
@@ -33,11 +37,12 @@ is the same as `end`.
 
 A name is a letter followed by letters, digits and `_`, at most 31 characters,
 and may end in a type mark: `%`, `!` or `$`. A name may not be a keyword
-([TOKENS.md](TOKENS.md) lists them), nor a keyword with `%` added. A keyword is
-recognised only as a whole name: `fork` and `total` are ordinary names.
+([TOKENS.md](TOKENS.md) lists them), nor a keyword with `%` added: `line`,
+`time`, `step` and `after` are taken. A keyword is recognised only as a whole
+name: `fork` and `total` are ordinary names.
 
-Labels, variables and constants are three separate sets: `ship` may be a label
-and a variable at once.
+Labels are a set of their own: `ship` may be a label and a variable at once.
+Variables, arrays and constants share one set, so a name is one of the three.
 
 ### Numbers
 
@@ -119,8 +124,11 @@ garbage collection: nothing a program does with strings can pause it.
 - `dim name$ * 20` declares capacity 20 (1 to 255).
 - A string variable used without a declaration has capacity 40.
 - Storing a longer string cuts it to the capacity, with no error.
-- A string expression is worked out in one buffer of 255 characters belonging
-  to the runtime; a longer result is cut.
+- Strings joined with `+` are put together in one buffer of 255 characters
+  belonging to the runtime; a longer result is cut. Because there is only the
+  one, a comparison needs a variable or a literal on at least one side, and
+  brackets cannot put one joined string inside another: `a$ + (b$ + c$)` is
+  the error *String expression too complex*, `a$ + b$ + c$` is fine.
 
 ### Arrays
 
@@ -167,8 +175,10 @@ Operators of one level are worked from left to right.
 - A comparison gives −1 for true and 0 for false. Comparisons of integers are
   signed. Strings compare character by character.
 - `and`, `or`, `xor`, `not` work on all 16 bits. Used on the results of
-  comparisons they act as the logical operations. Both sides are always
-  worked out.
+  comparisons they act as the logical operations.
+- In a condition, when both sides of an `and` or an `or` are comparisons (or
+  `and`, `or`, `not` of comparisons), the right side is not worked out if the
+  left side decides. Only `rnd` can show the difference.
 - `@label` is the address of the code or data that follows the label, as a number.
 
 Where a condition is asked for (`if`, `while`, `until`), any value other than
@@ -246,8 +256,8 @@ next [variable]
   is a constant, 1 if left out, and never zero. With a positive step the loop
   goes on while the variable is not above `last`; with a negative one, while
   it is not below. If `first` is already beyond `last`, the body is not run at all.
-- A `for` whose `last` is the largest value of its type never ends, because
-  the variable wraps.
+- An integer `for` whose `last` is 32767, or −32768 going down, never ends,
+  because the variable wraps. A byte loop does end at 255 and at 0.
 - `exit for`, `exit while`, `exit repeat` leave the innermost loop of that kind.
 - Blocks may be nested 16 deep.
 
@@ -268,18 +278,21 @@ first use of what it declares.
 
 | Statement | |
 |---|---|
-| `data item, ...` | Values for `read`: integer or fixed-point constants and strings. |
+| `data item, ...` | Values for `read`: constant numbers and strings. |
 | `read variable, ...` | Take the next items. |
 | `restore [name]` | The next `read` takes the first item after the label, or the first of the program. |
 | `bytes b, ...` | Those bytes, in place. |
 | `words w, ...` | Those 16-bit values, in place, low byte first. |
 | `incbin "FILE.EXT"` | The contents of a file, in place. |
 
-`bytes`, `words` and `incbin` put raw data in the program where they stand,
-to be reached through a label: `@shape` after `:shape`. If the program runs
-into data of any kind it steps over it.
+`data` items take no room among the statements and may stand anywhere.
+`bytes`, `words` and `incbin` put raw data in the program exactly where they
+stand, to be reached through a label: `@shape` after `:shape`. The program
+must not run into them: keep them after an `end`, a `goto` or a `return`. A
+value in `words` may be the address of a label, for tables of addresses.
 
-`read` gives an error in debug mode when no items are left.
+`read` gives an error in debug mode when no items are left. A number read
+where a string lies, or the other way round, gives nonsense.
 
 ### Text
 
@@ -312,7 +325,7 @@ number is printed with up to four decimals, without trailing zeros.
 | `poke address, value` | Store a byte. |
 | `dpoke address, value` | Store 16 bits, low byte first. |
 | `call address` | Call machine code; it comes back with `RET`. |
-| `inline b, ...` | Those bytes, as machine code run where they stand. |
+| `inline b, ...` | Those bytes, as machine code run where they stand. The same as `bytes`, said for code. |
 
 Machine code may use `AF`, `BC`, `DE`, `HL`, `IX` and `IY` freely and must
 leave the alternate registers and the stack as it found them
@@ -405,7 +418,7 @@ statement   = [ "let" ] target "=" expr
             | command [ expr { "," expr } ] ;
 
 dimension   = name "(" constant [ "," constant ] ")" | name "*" constant ;
-item        = [ "-" ] number | string ;
+item        = constant | string ;
 target      = variable | name "(" expr [ "," expr ] ")" ;
 variable    = name ;
 constant    = expr ;                    (* worked out when compiling *)
@@ -458,9 +471,9 @@ cursor there.
 | 11 | Not an array | A subscript on something not declared with `dim` |
 | 12 | Wrong number of subscripts | |
 | 13 | Wrong number of arguments | |
-| 14 | `next` without `for` | And likewise `wend`, `until`, `else`, `elseif`, `endif` |
-| 15 | `for` without `next` | And likewise any block not closed at the end of the program |
-| 16 | `exit` outside a loop | |
+| 14 | No block to end here | `next` without `for`, and likewise `wend`, `until`, `else`, `elseif`, `endif`; `next` naming another variable |
+| 15 | Block not closed | A `for`, `while`, `repeat` or `if` still open at the end of the program; the line is where it began |
+| 16 | Exit outside a loop | |
 | 17 | Too many nested blocks | More than 16 |
 | 18 | Cannot assign | To a constant, or to `time` |
 | 19 | Division by zero | In a constant expression |
@@ -468,6 +481,8 @@ cursor there.
 | 21 | File not found | `incbin` |
 | 22 | Program too large | No room left for code, variables and a stack |
 | 23 | Too many names | The compiler's own table is full |
+| 24 | String expression too complex | Two joined strings at once (section 2) |
+| 25 | Not in this version yet | A part of the language this compiler does not have |
 
 ### While running, in debug mode
 
@@ -491,6 +506,7 @@ line. A program built to disc is not checked.
 | Characters in a string | 255 |
 | Dimensions of an array | 2 |
 | Nested blocks | 16 |
+| Labels in one `on … goto` | 127 |
 | Integer | −32768…32767 |
 | Fixed point | −2048…2047.9375 |
 | Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |

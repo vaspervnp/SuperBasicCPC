@@ -29,6 +29,7 @@ STUB = 0xFF00           # CALL routine / JP DONE
 DONE = 0xFF10           # JR $, with the breakpoint that ends a call
 STACK = 0xFE00
 TICKS_MASK = 0xFFFFFF   # z80 1.0.0 reads back a wrong top byte of ticks_to_stop
+SLICE = 4_000_000       # T-states asked of the emulator at a time
 REGISTERS = ('a', 'bc', 'de', 'hl', 'ix', 'iy')
 
 
@@ -83,8 +84,6 @@ class Machine:
 
     def call(self, target, max_ticks=5_000_000, **registers):
         """Call a routine; return its registers, flags and T-states used."""
-        if not 0 < max_ticks <= TICKS_MASK // 2:
-            raise ValueError('max_ticks must fit in 23 bits')
         cpu = self.cpu
         address = self.address(target)
         # The breakpoint is not on the return address: the emulator reports
@@ -96,10 +95,15 @@ class Machine:
                 raise ValueError('unknown register: ' + name)
             setattr(cpu, name, value)
         cpu.sp, cpu.pc = STACK, STUB
-        cpu.ticks_to_stop = max_ticks
+        used = 0
         while True:
-            # run() also returns at the end of each emulated video frame.
+            # The emulator counts down from at most 24 bits, and run() also
+            # returns at the end of each emulated video frame.
+            slice_ = min(max_ticks - used, SLICE)
+            cpu.ticks_to_stop = slice_
             cpu.run()
+            left = cpu.ticks_to_stop & TICKS_MASK
+            used += slice_ - left if left <= slice_ else slice_ + (TICKS_MASK + 1 - left)
             if cpu.pc == DONE:
                 break
             if cpu.pc in self.traps:
@@ -108,14 +112,12 @@ class Machine:
                     handler(cpu)
                 cpu.pc = self.word(cpu.sp)              # as a RET
                 cpu.sp = (cpu.sp + 2) & 0xFFFF
-                continue
-            left = cpu.ticks_to_stop & TICKS_MASK
-            if left == 0 or left > max_ticks:       # used up, or gone below zero
+            elif used >= max_ticks:
                 raise Timeout('%s did not return within %d T-states' % (target, max_ticks))
         result = SimpleNamespace(**{name: getattr(cpu, name) for name in REGISTERS})
         result.f = cpu.f
         result.carry = bool(cpu.f & 1)
         result.zero = bool(cpu.f & 0x40)
         # Less the stub's own CALL (17) and JP (10).
-        result.ticks = max_ticks - (cpu.ticks_to_stop & TICKS_MASK) - 27
+        result.ticks = used - 27
         return result

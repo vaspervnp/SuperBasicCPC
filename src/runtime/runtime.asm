@@ -42,12 +42,29 @@ SB_BORDER:      jp rt_border
 SB_FRAME:       jp rt_frame
 SB_PAUSE:       jp rt_pause
 SB_TIME:        jp rt_time
+SB_SHL:         jp rt_shl
+SB_SHR:         jp rt_shr
+SB_ON_GOTO:     jp rt_on_goto
+SB_ON_GOSUB:    jp rt_on_gosub
+SB_JPHL:        jp rt_jphl
+SB_READ_INT:    jp rt_read_int
+SB_READ_STR:    jp rt_read_str
+SB_STR_COPY:    jp rt_str_copy
+SB_STR_START:   jp rt_str_start
+SB_STR_ADD:     jp rt_str_add
+SB_STR_CMP:     jp rt_str_cmp
+SB_STR_CHR:     jp rt_str_chr
+SB_STR_INT:     jp rt_str_int
+SB_STR_HEX:     jp rt_str_hex
+SB_ASC:         jp rt_asc
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'
         include 'runtime/random.asm'
         include 'runtime/print.asm'
         include 'runtime/screen.asm'
+        include 'runtime/strings.asm'
+        include 'runtime/flow.asm'
 
 RUNTIME_END:
-        assert RUNTIME_END<=PROGRAM_START
+        assert RUNTIME_END<=RT_STR_ACC

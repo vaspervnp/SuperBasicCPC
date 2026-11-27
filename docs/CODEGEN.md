@@ -1,14 +1,19 @@
 # Code generation
 
 What a SuperBasic compiler writes: where a program lies in memory, how it
-uses the registers, how it calls the runtime, and the code for each statement.
-The reference compiler (M2) and the native one (M5) both follow this
-document, which is why they can be required to give the same bytes.
+uses the registers, how it calls the runtime, and the code for every
+expression and statement.
 
-It covers what the runtime of M1 supports. [src/demo/demo.asm](../src/demo/demo.asm)
-is a program compiled by hand to these rules, and runs (`make shot`). Section
-7 lists what M2 has yet to add. The patterns here are the plain ones; M2
-measures them against Locomotive BASIC and tightens those that matter.
+The reference compiler ([tools/sbcompiler.py](../tools/sbcompiler.py)) does
+exactly what is written here, and the native compiler (M5) must give the same
+bytes. Where this document and the reference compiler differ, the document has
+the bug. `sbc --listing` shows the code made for any program.
+
+The rules are written so that they can be followed on the CPC itself: one
+expression at a time is held as a small tree, and every choice between two
+pieces of code depends on the source text alone, never on an address. That
+last point is what lets two passes over the source give code of the same
+length.
 
 Addresses are written `&XXXX`. T-state figures come from `make costs`: a
 plain Z80, CALL and jump table entry included.
@@ -18,43 +23,62 @@ plain Z80, CALL and jump table entry included.
 | Addresses | Contents |
 |---|---|
 | `&0100` | The jump table of the runtime, then the runtime |
-| `&2000` | The program: its code, with literals and data where they stand |
-| after the code | The variables. Not in the file: the program clears them as it starts |
+| `&1F00` | 256 bytes where the runtime puts joined strings together |
+| `&2000` | The program's code |
+| after the code | The DATA items, in the order of the source |
+| after them | The string literals |
+| after them | The variables. Not in the file: the program clears them as it starts |
 | below the top of free memory | The stack, growing down |
 
 A stand-alone program is one file, loaded at `&0100` and entered at `&0100`
-(`SB_START`). It holds the runtime and the code, with zeros between the end
-of the runtime and `&2000`.
+(`SB_START`). It holds the runtime and the program, with zeros between them.
 
-A program begins by clearing its variables and ends, after its last
-statement, with a jump to `SB_END`:
+Every program starts with the same fifteen bytes and ends with the same three:
 
 ```
-        ld hl,variables
-        ld bc,length_of_variables
+        ld hl,variables         ; the address after the string literals
+        ld bc,size              ; the size of all variables
         call SB_CLEAR
+        ld hl,data              ; the first DATA item
+        ld (&0049),hl           ; rt_data_ptr
         ...
         jp SB_END
 ```
+
+A compiler refuses a program whose variables would end less than 256 bytes
+below `&ABE6`, the top of memory on a 6128 with AMSDOS alone.
+
+### Variables
+
+Each variable gets the next free place, in the order the names first appear
+in the source: 2 bytes for an integer, 1 for a byte, capacity + 1 for a
+string, and for an array the size of an element times the number of
+elements. A `for` whose limit is not a constant takes a hidden variable of
+the loop variable's type at that point.
+
+The element `a(i)` of a one-dimensional array is at `a + i × size`; `a(i, j)`
+of an array dimensioned `(n, m)` is at `a + (j × (n + 1) + i) × size`.
+
+### Labels made by the compiler
+
+Jumps inside the code of one statement or block go to places with no name in
+the source. They are written `L0`, `L1`, … here and in listings.
 
 ## 2. Registers
 
 | Register | Use |
 |---|---|
-| `HL` | The value of an integer or fixed-point expression; the address of a string |
+| `HL` | The value of an expression; the address of a string |
 | `DE` | The second operand of an operation |
-| `BC` | The third argument of a runtime call; free otherwise |
-| `A` | The value of a byte expression; scratch |
-| `SP` | Return addresses of `gosub`, and values put aside while an expression is worked out |
+| `BC` | The third argument of a runtime call; scratch |
+| `A` | The low byte of an expression worked out in 8 bits; scratch |
+| `SP` | Return addresses of `gosub`, and values put aside inside one expression |
 | `IX`, `IY` | Not used by compiled code |
 | `AF'`, `BC'`, `DE'`, `HL'` | **Never touched.** The firmware keeps its own state in them |
 
-Nothing is kept in a register from one statement to the next: every statement
-starts from memory and leaves its results there. A `goto` may therefore land
-anywhere.
-
-The stack holds nothing between statements except return addresses, so a
-jump into or out of a loop is safe.
+Nothing is kept in a register from one statement to the next, and the stack
+holds nothing between statements but return addresses. A `goto` may therefore
+land anywhere.
 
 Interrupts stay on. The lower ROM is off while a program runs and the base
 memory is selected at `&4000`.
@@ -66,8 +90,7 @@ Their addresses are fixed for good; new ones are added at the end.
 `tests/test_abi.py` checks this table against the assembled runtime.
 
 After a call the compiler takes `AF`, `BC`, `DE` and `HL` as lost, except the
-registers the table names as results. Routines keep more than that, as their
-sources say, but compiled code does not count on it.
+registers the table names as results.
 
 | Address | Entry | In | Out | T-states |
 |---|---|---|---|---|
@@ -75,9 +98,9 @@ sources say, but compiled code does not count on it.
 | `&0103` | `SB_RUN` | `HL` last free byte, `DE` where `end` goes | does not return | |
 | `&0106` | `SB_END` | | does not return | |
 | `&0109` | `SB_CLEAR` | `HL` address, `BC` length | | |
-| `&010C` | `SB_MUL16` | `HL`, `DE` | `HL` = `HL` × `DE` | 830–910 |
-| `&010F` | `SB_DIV16` | `HL`, `DE` | `HL` = `HL` / `DE`, `DE` = remainder | 1320–1470 |
-| `&0112` | `SB_MOD16` | `HL`, `DE` | `HL` = `HL` mod `DE` | 1360–1500 |
+| `&010C` | `SB_MUL16` | `HL`, `DE` | `HL` = `HL` × `DE` | 390–470 if either is below 256, else to 840 |
+| `&010F` | `SB_DIV16` | `HL`, `DE` | `HL` = `HL` / `DE`, `DE` = remainder | 610–1030 if `DE` is below 256, else to 1490 |
+| `&0112` | `SB_MOD16` | `HL`, `DE` | `HL` = `HL` mod `DE` | as `SB_DIV16`, and 31 |
 | `&0115` | `SB_CMP16` | `HL`, `DE` | carry if `HL` < `DE` (signed), Z if equal | 82 |
 | `&0118` | `SB_NEG` | `HL` | `HL` = −`HL` | 61 |
 | `&011B` | `SB_ABS` | `HL` | `HL` | 46–84 |
@@ -103,233 +126,522 @@ sources say, but compiled code does not count on it.
 | `&0157` | `SB_FRAME` | | | |
 | `&015A` | `SB_PAUSE` | `HL` frames | | |
 | `&015D` | `SB_TIME` | | `HL` frames since the start | |
+| `&0160` | `SB_SHL` | `HL`, `DE` count | `HL` = `HL` << `DE` | |
+| `&0163` | `SB_SHR` | `HL`, `DE` count | `HL` = `HL` >> `DE`, signed | |
+| `&0166` | `SB_ON_GOTO` | `HL` selector; a count byte and addresses after the `CALL` | goes to an address or on after them | |
+| `&0169` | `SB_ON_GOSUB` | the same | the same; the subroutine returns to after the addresses | |
+| `&016C` | `SB_JPHL` | `HL` address | calls it | |
+| `&016F` | `SB_READ_INT` | | `HL` the next DATA item | |
+| `&0172` | `SB_READ_STR` | | `HL` the next DATA item, a string | |
+| `&0175` | `SB_STR_COPY` | `HL` string, `DE` variable, `A` its capacity | | |
+| `&0178` | `SB_STR_START` | `HL` string | `HL` the accumulator, holding a copy | |
+| `&017B` | `SB_STR_ADD` | `HL` string | `HL` the accumulator, with the string joined on | |
+| `&017E` | `SB_STR_CMP` | `HL`, `DE` strings | carry if `HL` comes first, Z if equal | |
+| `&0181` | `SB_STR_CHR` | `HL` code | `HL` a one-character string | |
+| `&0184` | `SB_STR_INT` | `HL` | `HL` the number as a string | |
+| `&0187` | `SB_STR_HEX` | `HL`, `DE` least digits | `HL` the number in hexadecimal | |
+| `&018A` | `SB_ASC` | `HL` string | `HL` code of its first character, or 0 | |
 
-Arguments are whole 16-bit values even where only the low byte counts
-(`SB_MODE`, `SB_INK`), so that every statement passes its arguments the same way.
+One address in the system page is also used by compiled code: `&0049`,
+`rt_data_ptr`, the next DATA item.
 
-A string in memory is a length byte followed by that many characters.
+A string in memory is a length byte followed by that many characters. The
+strings `SB_STR_CHR`, `SB_STR_INT` and `SB_STR_HEX` give lie in small buffers
+of the runtime's and last until the next call of the same entry (`SB_STR_INT`
+and `SB_STR_HEX` share one).
 
-## 4. Expressions
+## 4. Expressions as trees
 
-An expression leaves its value in `HL`.
+An expression is parsed into a tree before any code is written for it. The
+nodes are:
 
-| Expression | Code |
+| Node | Stands for |
 |---|---|
-| A constant | `ld hl,value` |
-| An integer variable | `ld hl,(v)` |
-| `@label` | `ld hl,label` |
+| constant | A number known now |
+| address | A number known only in the second pass: of a label, a variable, a string literal, a DATA item, with a constant added. Never looked into |
+| memory | An integer or a byte at an address, which is itself a tree. **Direct** if that tree is an address: a variable, or an array element with constant subscripts |
+| operation | One or two operands and `+ - * / mod and or xor << >>`, minus, `not` |
+| comparison | Two operands and `= <> < > <= >=` |
+| function | `abs sgn min max rnd time peek dpeek len asc` |
+| string | A literal, a string variable, `chr$`, `str$`, `hex$`, or several of these joined |
+
+While the tree is built:
+
+- An operation or comparison of two constants becomes a constant. So does
+  minus or `not` of a constant, and `abs`, `sgn`, `min`, `max` of constants.
+- An address plus or minus a constant becomes an address.
+- An array element becomes a memory node whose address is the tree
+  `index × size + array`, built with the same rules: with constant subscripts
+  it folds to an address.
+
+Three properties of a node choose the code:
+
+- **simple**: a constant, an address, or a direct memory node. A register can
+  be loaded with it in one step.
+- **byte**: the value is known to be from 0 to 255. A constant in that range;
+  a memory node of a byte; `peek`, `len`, `asc`; `and` if either operand is a
+  byte; `or` and `xor` if both are; a byte divided by a constant power of two
+  or shifted right by a constant.
+- **truth**: a comparison, or `and`, `or`, `not` of truths.
+
+## 5. Sixteen-bit values: the result in `HL`
+
+The first rule that fits:
+
+| Node | Code |
+|---|---|
+| constant *k* | `ld hl,k` |
+| address | `ld hl,address` |
+| direct memory, integer | `ld hl,(v)` |
+| direct memory, byte | `ld hl,(v)` `ld h,0` |
+| comparison, or `not` of a truth | section 8, "a truth as a value" |
+| any other byte node | the 8-bit code of section 6, then `ld l,a` `ld h,0` |
+| memory, integer | the address tree, then `ld a,(hl)` `inc hl` `ld h,(hl)` `ld l,a` |
+| minus | the operand, then `xor a` `sub l` `ld l,a` `sbc a,a` `sub h` `ld h,a` |
+| `not` | the operand, then `ld a,h` `cpl` `ld h,a` `ld a,l` `cpl` `ld l,a` |
+| operation | below |
 | `time` | `call SB_TIME` |
-| A function of one argument | the argument, then `call` its entry |
-| `peek(e)` | *e*, then `ld l,(hl)` `ld h,0` |
-| `dpeek(e)` | *e*, then `ld a,(hl)` `inc hl` `ld h,(hl)` `ld l,a` |
+| `abs`, `sgn`, `rnd` | the argument, then `call` the entry |
+| `min`, `max` | the two arguments as a pair that may be exchanged, then `call` the entry |
+| `dpeek` | the argument, then `ld a,(hl)` `inc hl` `ld h,(hl)` `ld l,a` |
 
-Constant expressions are worked out by the compiler and never reach the
-program.
+Loading `DE` or `BC` with a simple operand is the same as for `HL`:
+`ld de,k`, `ld de,(v)` and, for a byte, `ld de,(v)` `ld d,0`.
 
-### Two operands
+### A pair of operands
 
-The left operand goes to `HL`, the right to `DE`, then the operation:
+Two operands *L* and *R* are worked out so that `HL` = *L* and `DE` = *R*.
+If the operation gives the same result either way round, they **may be
+exchanged**, which saves an instruction.
 
-```
-left operand -> HL
-right operand a constant:       ld de,value
-right operand a variable:       ld de,(v)
-right operand anything else:    push hl
-                                right operand -> HL
-                                ex de,hl
-                                pop hl
-```
+| | Code | Ends with |
+|---|---|---|
+| *R* simple | *L*, load `DE` with *R* | `HL` = *L*, `DE` = *R* |
+| *L* simple, may be exchanged | *R*, load `DE` with *L* | `HL` = *R*, `DE` = *L* |
+| *L* simple | *R*, `ex de,hl`, load `HL` with *L* | `HL` = *L*, `DE` = *R* |
+| neither, may be exchanged | *L*, `push hl`, *R*, `pop de` | `HL` = *R*, `DE` = *L* |
+| neither | *L*, `push hl`, *R*, `ex de,hl`, `pop hl` | `HL` = *L*, `DE` = *R* |
 
-| Operation | Code |
-|---|---|
-| `+` | `add hl,de` |
-| `-` | `or a` `sbc hl,de` |
-| `*` | `call SB_MUL16` |
-| `/` | `call SB_DIV16` |
-| `mod` | `call SB_MOD16` |
-| `and` | `ld a,h` `and d` `ld h,a` `ld a,l` `and e` `ld l,a` |
-| `or`, `xor` | the same with `or`, `xor` |
-| `min`, `max` | `call SB_MIN`, `call SB_MAX` |
+### Operations
 
-### One operand
+*k* is a constant operand. Where a row says "either side", the constant may be
+the left operand too.
 
 | Operation | Code |
 |---|---|
-| `-e` | `call SB_NEG` |
-| `not e` | `ld a,h` `cpl` `ld h,a` `ld a,l` `cpl` `ld l,a` |
-| `e + 1`, `e + 2` | `inc hl`, once or twice |
-| `e - 1`, `e - 2` | `dec hl`, once or twice |
+| *L* `+` *k*, either side | *L*, then **add** *k* |
+| *L* `+` *R* | pair (may be exchanged), `add hl,de` |
+| *L* `-` *k* | *L*, then **add** −*k* |
+| *L* `-` *R* | pair, `or a` `sbc hl,de` |
+| *L* `*` *k*, either side | *L*, then **multiply by** *k* |
+| *L* `*` *R* | pair (may be exchanged), `call SB_MUL16` |
+| *L* `/` 2ⁿ, n from 1 to 14 | *L*, then **divide by** 2ⁿ |
+| *L* `/` *R* | pair, `call SB_DIV16` |
+| *L* `mod` *R* | pair, `call SB_MOD16` |
+| *L* `and`/`or`/`xor` *k*, either side | *L*, then the operation **with a constant** |
+| *L* `and`/`or`/`xor` *R* | pair (may be exchanged), `ld a,h` *op* `d` `ld h,a` `ld a,l` *op* `e` `ld l,a` |
+| *L* `<<` *k* | *L*, then `add hl,hl` *k* and 15 times |
+| *L* `<<` *R* | pair, `call SB_SHL` |
+| *L* `>>` *k* | *L*, then `sra h` `rr l` *k* and 15 times |
+| *L* `>>` *R* | pair, `call SB_SHR` |
 
-### Comparisons
+**Add** *k*: nothing for 0; `inc hl` once, twice or three times for 1 to 3;
+`dec hl` likewise for −1 to −3; otherwise `ld de,k` `add hl,de`.
 
-A comparison sets the flags; section 5 shows how a condition jumps on them.
-Where its value is wanted (`ok = a < b`), the flags become −1 or 0:
+**Multiply by** *k*: `ld hl,0` for 0. If the size of *k* is above 255,
+`ld de,k` `call SB_MUL16`. Otherwise, with *s* the size of *k*: if *s* is not a
+power of two, `ld d,h` `ld e,l` first; then for every bit of *s* below its top
+one, from the highest down, `add hl,hl` and, if the bit is set, `add hl,de`.
+If *k* is negative, the code of minus follows. (So ×1 is no code, ×2 is
+`add hl,hl`, ×10 is `ld d,h` `ld e,l` `add hl,hl` `add hl,hl` `add hl,de`
+`add hl,hl`.)
+
+**Divide by** 2ⁿ: `/` cuts towards zero and a shift rounds down, so a
+negative number has 2ⁿ − 1 added first:
 
 ```
-        (flags)
-        ld hl,0
-        jr <false>,skip
-        dec hl
-skip:
+        bit 7,h
+        jr z,$+6                ; n = 1: jr z,$+3 / inc hl
+        ld de,2^n - 1
+        add hl,de
+        sra h : rr l            ; n times
 ```
 
-| Comparison | Operands | Code | False when |
+**With a constant**, a byte at a time, `l` with the low byte of *k* and then
+`h` with the high byte:
+
+| | `and` | `or` | `xor` |
 |---|---|---|---|
-| `a = b` | `HL` = a, `DE` = b | `or a` `sbc hl,de` | `nz` |
-| `a <> b` | `HL` = a, `DE` = b | `or a` `sbc hl,de` | `z` |
-| `a < b` | `HL` = a, `DE` = b | `call SB_CMP16` | `nc` |
-| `a >= b` | `HL` = a, `DE` = b | `call SB_CMP16` | `c` |
-| `a > b` | `HL` = b, `DE` = a | `call SB_CMP16` | `nc` |
-| `a <= b` | `HL` = b, `DE` = a | `call SB_CMP16` | `c` |
+| byte 0 | `ld r,0` | nothing | nothing |
+| byte 255 | nothing | `ld r,255` | `ld a,r` `cpl` `ld r,a` |
+| other *n* | `ld a,r` `and n` `ld r,a` | `ld a,r` `or n` `ld r,a` | `ld a,r` `xor n` `ld r,a` |
 
-For `>` and `<=` the operands are worked out in the order written and then
-exchanged with `ex de,hl`.
+## 6. Eight-bit values: the low byte in `A`
 
-## 5. Statements
+Used where only the low eight bits matter (a value stored in a byte or
+poked) and for byte nodes. The first rule that fits:
 
-*e* stands for the code of an expression.
+| Node | Code |
+|---|---|
+| constant | `xor a` for 0, else `ld a,n` |
+| direct memory, integer or byte | `ld a,(v)` |
+| memory | the address tree, then `ld a,(hl)` |
+| minus | the operand in 8 bits, `neg` |
+| `not`, unless its operand is a truth | the operand in 8 bits, `cpl` |
+| `+ - and or xor` | below |
+| *L* `<<` *k*; *L* `*` 2ⁿ | *L* in 8 bits, then `add a,a` that many times (`xor a` if 8 or more) |
+| *L* `/` 2ⁿ, *L* `>>` *k*, with *L* a byte | *L* in 8 bits, then `srl a` that many times (`xor a` if 8 or more) |
+| `peek` | the argument in 16 bits, `ld a,(hl)` |
+| `len` | the string, `ld a,(hl)` |
+| `asc` | the string, `call SB_ASC`, `ld a,l` |
+| anything else | the 16-bit code, `ld a,l` |
 
-### Assignment, jumps
+An 8-bit operand is **simple** if it is a constant or a direct memory node.
+Operating on `A` with one is `add a,n` (and `sub`, `and`, `or`, `xor`, `cp`),
+or `ld hl,v` `add a,(hl)`. Adding or subtracting the constant 1 is `inc a` or
+`dec a`; 255 is the other of the two.
+
+| *L* op *R* | Code |
+|---|---|
+| *R* simple | *L*, operate with *R* |
+| *L* simple, op not `-` | *R*, operate with *L* |
+| *L* simple, op `-` | *R*, `ld b,a`, load `A` with *L*, `sub b` |
+| neither | *R*, `push af`, *L*, `pop bc`, *op* `b` |
+
+## 7. Strings: the address in `HL`
+
+| Node | Code |
+|---|---|
+| literal | `ld hl,literal`; its length byte and characters go to the literals after the code, one copy for each use |
+| variable | `ld hl,v` |
+| `chr$(e)` | *e*, `call SB_STR_CHR` |
+| `str$(e)` | *e*, `call SB_STR_INT` |
+| `hex$(e [, d])` | *e* and *d* (1 if left out) as two arguments, `call SB_STR_HEX` |
+| parts joined with `+` | the first part, `call SB_STR_START`; then each other part, `call SB_STR_ADD` |
+
+Joined strings are built in the one accumulator, so a part after the first may
+not itself contain a join, and a comparison must have a literal or a variable
+on at least one side: otherwise the error *String expression too complex*.
+
+## 8. Comparisons and conditions
+
+A comparison is compiled to code that sets the flags, and gives the **flag
+that holds when it is true**: `z`, `nz`, `c`, `nc`, or the answer itself,
+*always* or *never*, when no code is needed.
+
+First, if the left operand is a constant and the right is not, the operands
+change places and the comparison is mirrored (`<` with `>`, `<=` with `>=`).
+
+### Strings
+
+For `>` and `<=` the operands change places and the comparison is mirrored.
+Then, if the right operand is a literal or a variable: the left string,
+`ld de,right`. Otherwise the right string, `ex de,hl`, `ld hl,left`. Then
+`call SB_STR_CMP`; true on `z` for `=`, `nz` for `<>`, `c` for `<`, `nc` for `>=`.
+
+### Two bytes
+
+When both operands are byte nodes, the flags of *x* − *y* come from:
+
+| | Code |
+|---|---|
+| *y* simple | *x* in 8 bits, `cp` with *y* |
+| *x* simple | *y* in 8 bits, `ld b,a`, load `A` with *x*, `cp b` |
+| neither | *y*, `push af`, *x*, `pop bc`, `cp b` |
+
+| Comparison | Code | True on |
+|---|---|---|
+| *L* `=` 0, *L* `<>` 0 | *L* in 8 bits, `or a` | `z`, `nz` |
+| *L* `=` *k*, *L* `<>` *k* | flags of *L* − *k* | `z`, `nz` |
+| *L* `>` *k*, *L* `<=` *k* | *never*, *always* if *k* is 255; else as *L* `>=` *k*+1, *L* `<` *k*+1 | |
+| *L* `<` *k*, *L* `>=` *k* | *never*, *always* if *k* is 0; else flags of *L* − *k* | `c`, `nc` |
+| *L* `>` *R*, *L* `<=` *R* | flags of *R* − *L* | `c`, `nc` |
+| the others | flags of *L* − *R* | `z` `nz` `c` `nc` for `=` `<>` `<` `>=` |
+
+### Integers
+
+| Comparison | Code | True on |
+|---|---|---|
+| *L* `=` 0, *L* `<>` 0 | *L*, `ld a,h` `or l` | `z`, `nz` |
+| *L* `=` *R*, *L* `<>` *R* | pair (may be exchanged), `or a` `sbc hl,de` | `z`, `nz` |
+| *L* `>` *k*, *L* `<=` *k* | *never*, *always* if *k* is 32767; else as *L* `>=` *k*+1, *L* `<` *k*+1 | |
+| *L* `<` *k*, *L* `>=` *k* | *L*, then **below** *k* | its flag, the opposite |
+| *L* `>` *R*, *L* `<=` *R* | pair with *R* in `HL` and *L* in `DE`, then **signed compare** | `c`, `nc` |
+| *L* `<` *R*, *L* `>=` *R* | pair, then **signed compare** | `c`, `nc` |
+
+**Below** *k*, for `HL` < *k*: *never* if *k* is −32768; `bit 7,h`, true on
+`nz`, if *k* is 0; otherwise, true on `c`:
+
+```
+        ld a,h
+        xor 128
+        ld h,a
+        ld de,k xor &8000
+        sbc hl,de
+```
+
+**Signed compare**, carry if `HL` < `DE`. With the sign bits turned over, the
+order of signed numbers is that of unsigned ones, and `xor` leaves the carry
+clear for the `sbc`:
+
+```
+        ld a,h
+        xor 128
+        ld h,a
+        ld a,d
+        xor 128
+        ld d,a
+        sbc hl,de
+```
+
+### A truth as a value
+
+A comparison whose value is wanted: its code, then `ld hl,0`, which leaves the
+flags alone, then
+
+```
+        jr <false>,$+3
+        dec hl
+```
+
+with only `dec hl` for *always* and nothing for *never*. `not` of a truth:
+
+```
+        (jump to L1 if false)
+        ld hl,-1
+        jp L2
+L1:     ld hl,0
+L2:
+```
+
+`and` and `or` of truths, as values, are the ordinary operations on −1 and 0.
+
+### Jumping on a condition
+
+A condition is compiled as "jump to a label if the condition is true" or "if
+it is false". The first rule that fits:
+
+| Condition | Code |
+|---|---|
+| constant | `jp label` if its truth is the one wanted, else nothing |
+| `not` of a truth | the operand, jumping on the opposite |
+| *A* `and` *B*, both truths, jump if false | *A* jumping to the label if false, then *B* the same |
+| *A* `and` *B*, both truths, jump if true | *A* jumping to a new label `Ln` if false, *B* jumping to the label if true, `Ln:` |
+| *A* `or` *B*, both truths | the mirror image: jump if true is two jumps to the label; jump if false goes round by `Ln` |
+| comparison | its code, then `jp` on its flag or the opposite; `jp` or nothing for *always* and *never* |
+| byte node | 8-bit code, `or a`, `jp nz` or `jp z` |
+| anything else | 16-bit code, `ld a,h` `or l`, `jp nz` or `jp z` |
+
+So the right side of `and` and `or` is skipped when the left side decides,
+but only between truths: `flags and 4` is worked out in full.
+
+## 9. Statements
+
+A statement is compiled as it is read. *e* stands for the code of an
+expression in 16 bits, *e₈* in 8 bits.
+
+### Assignment
+
+| Target | Code |
+|---|---|
+| integer, direct | *e*, `ld (v),hl` |
+| integer, through an address | the address tree, then `ld de,…` if the value is simple, else `push hl`, *e*, `ex de,hl`, `pop hl`; then `ld (hl),e` `inc hl` `ld (hl),d` |
+| byte, direct, `v = v + 1` or `v = v - 1` | `ld hl,v`, `inc (hl)` or `dec (hl)` |
+| byte, direct | *e₈*, `ld (v),a` |
+| byte, through an address, constant value | the address tree, `ld (hl),n` |
+| the same, simple value | the address tree, `ld a,(w)`, `ld (hl),a` |
+| the same, any other value | the address tree, `push hl`, *e₈*, `pop hl`, `ld (hl),a` |
+| string | the string, `ld de,v`, `ld a,capacity`, `call SB_STR_COPY` |
+
+### Jumps
 
 | Statement | Code |
 |---|---|
-| `v = e` | *e*, `ld (v),hl` |
-| `:name` | no code; the address is the label's |
+| `:name` | no code |
 | `goto name` | `jp name` |
 | `gosub name` | `call name` |
 | `return` | `ret` |
 | `end` | `jp SB_END` |
-| `poke a, e` with `a` constant | *e*, `ld a,l` `ld (a),a` |
-| `poke a, e` | *a*, `push hl`, *e*, `ld a,l` `pop hl` `ld (hl),a` |
-| `dpoke a, e` | *a*, `push hl`, *e*, `ex de,hl` `pop hl` `ld (hl),e` `inc hl` `ld (hl),d` |
-| `call e` | *e*, `call` a `jp (hl)` kept in the program |
-
-### Conditions
-
-A condition is compiled as a jump taken when it is false. If it is a
-comparison, the jump uses the flags of the table above: `jp nz`, `jp z`,
-`jp nc` or `jp c`. Anything else is worked out as a value and tested:
-
-```
-        e
-        ld a,h
-        or l
-        jp z,false
-```
+| `on e goto a, b, …` | *e*, `call SB_ON_GOTO`, a byte with the number of labels (at most 127), their addresses |
+| `on e gosub a, b, …` | the same with `SB_ON_GOSUB` |
 
 ### `if`
 
 ```
 if c then A else B                 if c then
                                      A
-        c: jp <false>,else         elseif d then
+        (jump to L1 if c false)    elseif d then
         A                            B
-        jp done                    else
-else:   B                            C
-done:                              endif
+        jp L2                      else
+L1:     B                            C
+L2:                                endif
 ```
 
-The block form is the same chain: each condition jumps to the next `elseif`
-or `else`, and each part but the last ends with `jp done`. With no `else`,
-the false jump goes to `done` and there is no `jp done`.
+With no `else`, there is no `jp L2` and no `L2`. The block form is the same
+chain: each condition jumps to the next `elseif`, `else` or `endif` if false,
+and each part followed by another ends with a `jp` to the `endif`. The label
+of the `endif` is made when the first `elseif` or `else` is met.
 
-### `while`, `repeat`
+`if c then goto name`, with nothing else on the line, is one jump: a
+comparison's code and `jp` on its flag to the label; for any other condition,
+a jump to a new label if false, `jp name`, the new label.
+
+### `while`, `repeat`, `exit`
 
 ```
 while c                            repeat
   A                                  A
 wend                               until c
 
-top:    c: jp <false>,done         top:    A
-        A                                  c: jp <false>,top
-        jp top
+L1:     (jump to L2 if c false)    L1:     A
+        A                                  (jump to L1 if c false)
+        jp L1                      L2:
+L2:
+```
+
+Both labels of a loop are made where the loop begins, the top one first.
+`exit` is a `jp` to the label after the innermost loop of the kind named.
+
+### `for` … `next`
+
+At `for`, in this order: if the limit is not a constant, it is worked out and
+stored in a hidden variable; the first value is worked out and stored in the
+variable, staying in `HL` (or `A`); three labels are made, body, entry and
+done; `jp entry` is written unless the first value and the limit are both
+constants and the body runs at least once; the body label is placed.
+
+At `next`, for an integer variable:
+
+```
+        ld hl,(v)
+        (add the step, as in section 5)
+        ld (v),hl
+entry:  (the test)
+        jp ...,body
 done:
 ```
 
-`exit` is a `jp` to the label after the loop.
+| Limit | Step | The test |
+|---|---|---|
+| constant *k* | up | `jp body` if *k* is 32767; else **below** *k*+1, `jp` on its flag |
+| constant *k* | down | **below** *k*, `jp` on the opposite of its flag |
+| variable | up | `ex de,hl`, `ld hl,(limit)`, **signed compare**, `jp nc,body` |
+| variable | down | `ld de,(limit)`, **signed compare**, `jp nc,body` |
 
-### `for`
+For a byte variable, where going past 255 or below 0 ends the loop:
 
 ```
-for v = first to last step s
-  A
-next
-
-        first
-        ld (v),hl
-        jp test
-body:   A
-        ld hl,(v)
-        (add s: inc hl for 1, dec hl for -1, else ld de,s / add hl,de)
-        ld (v),hl
-test:   (HL = last, DE = v for s > 0; HL = v, DE = last for s < 0)
-        call SB_CMP16
-        jp nc,body
+        ld a,(v)
+        add a,step              ; or: sub -step
+        ld (v),a
+        jp c,done
+entry:  (the test)
+done:
 ```
 
-For a positive step the test is `ld de,(v)` and then `last` into `HL`: the
-loop goes on unless `last` < `v`. If `last` is not a constant, it is worked
-out once before the loop and kept in a hidden variable of the program.
+| Limit | Step | The test |
+|---|---|---|
+| constant *k* | up | `jp body` if *k* is 255; else `cp k+1`, `jp c,body` |
+| constant *k* | down | `jp body` if *k* is 0; else `cp k`, `jp nc,body` |
+| variable | up | `ld hl,limit`, `cp (hl)`, `jp c,body`, `jp z,body` |
+| variable | down | `ld hl,limit`, `cp (hl)`, `jp nc,body` |
+
+### Data
+
+| Statement | Code |
+|---|---|
+| `data …` | none: each number goes to the DATA items as two bytes, each string as a length byte and its characters |
+| `read v`, integer | `call SB_READ_INT`, `ld (v),hl` |
+| `read v`, byte | `call SB_READ_INT`, `ld a,l`, `ld (v),a` |
+| `read a(i)` | the address tree, `push hl`, `call SB_READ_INT`, `ex de,hl`, `pop hl`, `ld (hl),e`, and for an integer `inc hl` `ld (hl),d` |
+| `read v$` | `call SB_READ_STR`, then as a string assignment |
+| `restore [name]` | `ld hl,item` `ld (&0049),hl`: the first item after the label, or the first of all |
+| `bytes`, `inline` | the bytes |
+| `words` | the 16-bit values, low byte first |
+| `incbin` | the file |
 
 ### `print`
 
 | Item | Code |
 |---|---|
-| A string literal | `call SB_PRINT_LIT`, then the length byte and the characters |
-| An integer expression | *e*, `call SB_PRINT_INT` |
-| A string expression | *e*, `call SB_PRINT_STR` |
-| The end of the statement, unless it ends in `;` | `call SB_NEWLINE` |
+| a string literal | `call SB_PRINT_LIT`, then its length byte and characters |
+| another string | the string, `call SB_PRINT_STR` |
+| a number | *e*, `call SB_PRINT_INT` |
+| the end of the statement, unless it ends in `;` | `call SB_NEWLINE` |
 
 ### Commands with arguments
 
-The arguments are worked out from left to right and end in `HL`, `DE`, `BC`
-in that order:
+The arguments go to `HL`, `DE` and `BC`, in that order:
 
-```
-one argument:      e1                              -> HL
-two:               e1, push hl, e2, ex de,hl, pop hl
-three:             e1, push hl, e2, push hl, e3, ld b,h, ld c,l, pop de, pop hl
-```
+1. every argument that is not simple, except the last such, is worked out and
+   `push hl` follows it;
+2. the last one that is not simple is worked out and moved to its register:
+   `ex de,hl` for the second argument, `ld b,h` `ld c,l` for the third;
+3. the pushed ones are popped into their registers, the latest first;
+4. the simple arguments are loaded into their registers, in order.
 
-An argument that is a constant or a variable is loaded straight into its
-register after the others, with no `push`. An argument left out takes its
-default: the second colour of `ink` and `border` is the first one.
-
-| Statement | Entry |
+| Statement | Code after the arguments |
 |---|---|
-| `mode n` | `SB_MODE` |
-| `cls` | `SB_CLS` |
-| `locate c, r` | `SB_LOCATE` |
-| `pen n`, `paper n` | `SB_PEN`, `SB_PAPER` |
-| `ink p, c [, c2]` | `SB_INK` |
-| `border c [, c2]` | `SB_BORDER` |
-| `frame` | `SB_FRAME` |
-| `pause n` | `SB_PAUSE` |
-| `randomize e` | `SB_RANDOMIZE` |
-| `randomize` | `call SB_TIME`, `call SB_RANDOMIZE` |
+| `mode n` | `call SB_MODE` |
+| `cls` | `call SB_CLS` |
+| `locate c, r` | `call SB_LOCATE` |
+| `pen n`, `paper n` | `call SB_PEN`, `call SB_PAPER` |
+| `ink p, c, c2` | `call SB_INK` |
+| `ink p, c` | `ld b,d` `ld c,e` `call SB_INK` |
+| `border c, c2` | `call SB_BORDER` |
+| `border c` | `ld d,h` `ld e,l` `call SB_BORDER` |
+| `frame` | `call SB_FRAME` |
+| `pause n` | `call SB_PAUSE` |
+| `randomize e` | `call SB_RANDOMIZE` |
+| `randomize` | `call SB_TIME` `call SB_RANDOMIZE` |
 
-## 6. What is worth knowing about the costs
+### Memory and machine code
 
-- Reading or writing a variable is 16 T-states (`ld hl,(v)`), or 20 into
-  `DE`. Adding two variables and storing the result is about 63.
-- A signed comparison through `SB_CMP16` is 82 T-states; equality in line is 19.
-- `SB_MUL16` is about 850 T-states whatever the operands. Multiplying by a
-  constant should not go through it: M2 writes shifts and additions instead.
-- A frame at 50 Hz is about 79,800 T-states. Ninety multiplications fill it.
-- `/` by a power of two is not a plain shift right: `/` cuts towards zero and
-  a shift rounds down, so negative values need one added first.
+| Statement | Code |
+|---|---|
+| `poke k, e` | *e₈*, `ld (k),a` |
+| `poke a, e` | as a byte assigned through an address |
+| `dpoke k, e` | *e*, `ld (k),hl` |
+| `dpoke a, e` | as an integer assigned through an address |
+| `call k`, `call @name` | `call` the address |
+| `call e` | *e*, `call SB_JPHL` |
 
-## 7. Still to be written (M2)
+## 10. What things cost
 
-Each of these gets its pattern here, and where needed its entry in the jump
-table, when M2 implements it:
+Whole statements, measured by `make costs` in T-states of a plain Z80; a CPC
+takes about a quarter more. `x`, `y`, `z`, `i`, `j` are integers, `b` a byte,
+`a` and `g` integer arrays, `m` a byte array.
 
-- byte variables and 8-bit arithmetic in `A`
-- arrays: the address of an element, for one and two dimensions
-- strings: assignment, joining, comparison, `len`, `asc`, `chr$`, `str$`, `hex$`
-- `data`, `read`, `restore`; stepping over `bytes`, `words`, `incbin`
-- `on … goto`, `on … gosub`
-- `<<`, `>>`
-- fixed point: conversions, constants, `SB_FIXMUL`, division, printing
-- multiplication and division by constants
-- the debug checks: `ESC`, subscripts, division by zero, the stack
+| Statement | T-states |
+|---|---|
+| `x = y` | 32 |
+| `x = x + 1` | 38 |
+| `b = b + 1` | 21 |
+| `x = y + z` | 63 |
+| `x = y and 15` | 47 |
+| `poke &C000, b` | 26 |
+| `if x = y then`, not taken | 65 |
+| `if x < 10 then`, not taken | 66 |
+| `if x < y then`, not taken | 91 |
+| `if b < 10 then`, not taken | 30 |
+| `if x < y and y < z then`, the first false | 91 |
+| `gosub` and `return` | 27 |
+| `for i = 1 to n` … `next`, a turn | 88 |
+| `for b = 1 to n` … `next`, a turn | 60 |
+| `while x < n` … `wend`, a turn, with its `x = x + 1` | 114 |
+| `x = a(i)`, `a(i) = x` | 88 |
+| `b = m(i)` | 57 |
+| `x = g(i, j)` | 171 |
+| `x = y * 10` | 84 |
+| `x = y * z`, `z` being 37 | 476 |
+| `x = y / 8` | 100 |
+| `x = y / z`, `y` being 1234 and `z` 7 | 1071 |
+
+A frame at 50 Hz is about 79,800 T-states. [BENCHMARKS.md](BENCHMARKS.md) has
+whole programs timed on the emulated machine.
+
+## 11. Not yet compiled
+
+Fixed point, the game library and the additions of M7 get their rules here
+when they are implemented. So do the debug checks (`ESC`, subscripts,
+division by zero, the stack), which M6 adds.

@@ -8,6 +8,8 @@
 #   make tokens   write the keyword table of docs/TOKENS.md from src/tokens.def
 #   make probe    the memory experiments of docs/MEMORY.md: build/probe.dsk
 #                 run headless three ways, one screenshot each
+#   make bench    bench/bench.sb and bench/bench.bas run in Caprice32, a
+#                 screenshot of each with its times (docs/BENCHMARKS.md)
 #   make clean
 #
 # Tools: RASM, iDSK, Python 3 with the z80 package, Caprice32 (snap).
@@ -21,8 +23,9 @@ CAP32   ?= caprice32.launcher
 BUILD   := build
 DSK     := $(BUILD)/sb.dsk
 SHOTS   := $(abspath $(BUILD))/shots
+SHOT_TIMEOUT ?= 600
 
-.PHONY: all run shot test costs tokens probe clean
+.PHONY: all run shot test costs tokens probe bench clean
 all: $(DSK)
 
 # $(call asm,source,binary,symbols[,more options])
@@ -34,7 +37,7 @@ endef
 # $(call shot,disc,line typed,folder under build/shots[,delay])
 define shot
 	@rm -rf $(SHOTS)/$(3)
-	snap run --shell caprice32.launcher -c "SB_DSK=$(abspath $(1)) SB_TYPE='$(2)' SB_SHOTS=$(SHOTS)/$(3) bash $(abspath tools/cap32_shot.sh) $(4)" > /dev/null 2>&1 || true
+	snap run --shell caprice32.launcher -c "SB_TIMEOUT=$(SHOT_TIMEOUT) SB_DSK=$(abspath $(1)) SB_TYPE='$(2)' SB_SHOTS=$(SHOTS)/$(3) bash $(abspath tools/cap32_shot.sh) $(4)" > /dev/null 2>&1 || true
 	@ls $(SHOTS)/$(3)/*.png
 endef
 
@@ -46,10 +49,14 @@ RUNTIME     := $(BUILD)/runtime/runtime.bin
 $(RUNTIME): $(RUNTIME_SRC)
 	$(call asm,src/runtime/runtime.asm,$@,$(BUILD)/runtime/runtime.sym)
 
-# SB.BIN is the runtime at #0100 with a program at #2000, as a compiler
-# will write it. For now the program is the hand-compiled src/demo/demo.asm.
-$(BUILD)/SB.BIN: src/demo/demo.asm $(RUNTIME_SRC)
-	$(call asm,$<,$@,$(BUILD)/sb.sym)
+# The compiler: SOURCE.sb -> the runtime at #0100 and the program at #2000.
+SBC     := $(PYTHON) tools/sbc.py
+SBC_SRC := tools/sbc.py tools/sbcompiler.py tools/sbtokens.py src/tokens.def
+
+# SB.BIN, the program on the disc. Another one: make PROGRAM=examples/x.sb
+PROGRAM ?= examples/m1demo.sb
+$(BUILD)/SB.BIN: $(PROGRAM) $(RUNTIME) $(SBC_SRC)
+	$(SBC) $(PROGRAM) -o $@ --listing $(BUILD)/sb.lst
 
 $(DSK): $(BUILD)/SB.BIN tools/dsk_ext.py
 	@rm -f $@
@@ -101,6 +108,26 @@ probe: $(BUILD)/probe.dsk $(BUILD)/probe_b0ff.dsk
 	$(call shot,$(BUILD)/probe.dsk,print himem,himem,60)
 	$(call shot,$(BUILD)/probe.dsk,run\"probe,probe-abff)
 	$(call shot,$(BUILD)/probe_b0ff.dsk,run\"probe,probe-b0ff)
+
+# --- benchmarks against Locomotive BASIC -------------------------------------
+
+# How long Caprice32 is left running, in typed keys (about a frame each).
+BENCH_SB_KEYS  ?= 1500
+BENCH_BAS_KEYS ?= 30000
+
+$(BUILD)/bench.dsk: bench/bench.sb bench/bench.bas $(RUNTIME) $(SBC_SRC) tools/dsk_ext.py
+	@mkdir -p $(BUILD)/bench
+	$(SBC) bench/bench.sb -o $(BUILD)/bench/SBENCH.BIN --listing $(BUILD)/bench/sbench.lst
+	@sed 's/$$/\r/' bench/bench.bas > $(BUILD)/bench/BENCH.BAS
+	@rm -f $@
+	$(IDSK) $@ -n > /dev/null 2>&1
+	$(IDSK) $@ -i $(BUILD)/bench/SBENCH.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(BUILD)/bench/BENCH.BAS -t 0 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+bench: $(BUILD)/bench.dsk
+	$(call shot,$(BUILD)/bench.dsk,run\"sbench,bench-sb,$(BENCH_SB_KEYS))
+	$(call shot,$(BUILD)/bench.dsk,run\"bench,bench-bas,$(BENCH_BAS_KEYS))
 
 clean:
 	rm -rf $(BUILD)

@@ -44,8 +44,9 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: system variables (9 bytes so far), later the bank switching routines |
-| `&0100–&1FFF` | 7.75K | Runtime library (budget; 664 bytes after M1, its real size is known in M3) |
+| `&0040–&00FF` | 192 | System page: system variables (21 bytes so far), later the bank switching routines |
+| `&0100–&1EFF` | 7.5K | Runtime library (budget; 1,054 bytes after M2, its real size is known in M3) |
+| `&1F00–&1FFF` | 256 | Where the runtime puts joined strings together |
 | `&2000–&ABE5` | 35K | The compiled program, its variables and arrays; the stack at the top, growing down |
 | `&ABE6–&ABFB` | 22 | The runtime's central area: frame flyback block, its routine, the frame counter |
 | `&ABFC–&B0FF` | 1.25K | AMSDOS |

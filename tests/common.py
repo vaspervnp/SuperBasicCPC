@@ -4,7 +4,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from z80test import DONE, Machine  # noqa: E402,F401
+from z80test import DONE, Machine, read_symbols  # noqa: E402,F401
 
 RUNTIME = os.path.join(ROOT, 'build', 'runtime', 'runtime')
 RUNTIME_START = 0x0100
@@ -58,3 +58,33 @@ class Runtime(Machine):
         text = bytes(self.text).decode('latin-1')
         self.text.clear()
         return text
+
+
+def runtime_entries():
+    """The jump table of the assembled runtime: SB_NAME -> address."""
+    symbols = read_symbols(RUNTIME + '.sym')
+    return {name: address for name, address in symbols.items() if name.startswith('SB_')}
+
+
+class Computer(Runtime):
+    """Runs a compiled program as SB_RUN does on the CPC, as far as a bare
+    Z80 can: text goes to self.text, FRAME passes at once and counts a
+    frame, END comes back here."""
+
+    TOP = 0xABFB
+
+    def __init__(self):
+        super().__init__()
+        self.trap(self.address('RT_FRAME'), self._frame)
+
+    def _frame(self, cpu):
+        counter = self.word(0x0042)                     # rt_time_ptr
+        value = (self.word(counter) + 1) & 0xFFFF
+        self.poke(counter, [value & 255, value >> 8])
+
+    def run(self, code, max_ticks=50_000_000):
+        """Run program code (as loaded at PROGRAM_START); -> what it printed,
+        as lines. The T-states it took are in self.ticks."""
+        self.poke(PROGRAM_START, code)
+        self.ticks = self.call('SB_RUN', max_ticks=max_ticks, hl=self.TOP, de=DONE).ticks
+        return self.printed().split('\r\n')

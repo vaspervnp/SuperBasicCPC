@@ -4,22 +4,47 @@
 
 ; rt_mul16: HL = HL * DE, low 16 bits.
 ; The low word of a product is the same for signed and unsigned operands,
-; so this one routine serves both.
-; Destroys: AF, BC
+; so this one routine serves both. If either operand is below 256, as one
+; nearly always is in a game, eight steps do instead of sixteen.
+; Destroys: AF, BC, DE
 rt_mul16:
         ld a,h
-        ld c,l                  ; multiplier in A:C, shifted out from the top
+        or a
+        jr nz,rt_mul16_wide
+        ld a,l                  ; HL below 256: it is the multiplier
+rt_mul16_byte:
         ld hl,0
-        ld b,16
-rt_mul16_loop:
+        ld b,8
+rt_mul16_byte_loop:
         add hl,hl
-        sla c
-        rla
-        jr nc,rt_mul16_next
+        rla                     ; the multiplier leaves A from the top
+        jr nc,rt_mul16_byte_next
         add hl,de
-rt_mul16_next:
-        djnz rt_mul16_loop
+rt_mul16_byte_next:
+        djnz rt_mul16_byte_loop
         ret
+rt_mul16_wide:
+        ld a,d
+        or a
+        jr nz,rt_mul16_full
+        ld a,e                  ; DE below 256: multiply HL by it
+        ex de,hl
+        jr rt_mul16_byte
+rt_mul16_full:
+        ld a,h
+        ld c,l
+        ld hl,0
+        ld b,8
+rt_mul16_high_loop:
+        add hl,hl
+        rla
+        jr nc,rt_mul16_high_next
+        add hl,de
+rt_mul16_high_next:
+        djnz rt_mul16_high_loop
+        ld a,c
+        ld b,8
+        jr rt_mul16_byte_loop
 
 ; rt_umul32: DE:HL = BC * DE, unsigned.
 ; Destroys: AF
@@ -43,6 +68,8 @@ rt_umul32_next:
 ; towards zero and the remainder takes the sign of the dividend, so that
 ; (a / b) * b + (a mod b) = a.
 ; Dividing by zero gives no error here and an unspecified result.
+; A divisor below 256 takes a shorter way, and a dividend below 256 as
+; well half the steps.
 ; Destroys: AF, BC
 rt_div16:
         ld a,h
@@ -54,6 +81,35 @@ rt_div16:
         call m,rt_neg
         bit 7,d
         call nz,rt_neg_de
+        ld a,d
+        or a
+        jr nz,rt_div16_wide
+
+        ; Divisor in E: the remainder fits A.
+        ld b,16
+        or h                    ; (A is 0)
+        jr nz,rt_div16_byte
+        ld h,l                  ; dividend below 256: its top half is not there
+        ld l,a
+        ld b,8
+rt_div16_byte:
+        xor a
+rt_div16_byte_loop:
+        add hl,hl               ; the dividend leaves HL from the top
+        rla                     ; and the quotient enters at the bottom
+        jr c,rt_div16_byte_one  ; over 255: the divisor goes into it for sure
+        cp e
+        jr c,rt_div16_byte_next
+rt_div16_byte_one:
+        sub e
+        inc l
+rt_div16_byte_next:
+        djnz rt_div16_byte_loop
+        ld e,a
+        ld d,0                  ; DE = remainder, HL = quotient
+        jr rt_div16_signs
+
+rt_div16_wide:
         ld a,h
         ld c,l                  ; dividend in A:C, quotient built in its place
         ld hl,0                 ; remainder
@@ -66,14 +122,15 @@ rt_div16_loop:
         jr nc,rt_div16_one
         add hl,de
         djnz rt_div16_loop
-        jr rt_div16_signs
+        jr rt_div16_done
 rt_div16_one:
         inc c
         djnz rt_div16_loop
-rt_div16_signs:
+rt_div16_done:
         ex de,hl                ; DE = remainder
         ld h,a
         ld l,c                  ; HL = quotient
+rt_div16_signs:
         pop af
         call m,rt_neg_de
         pop af

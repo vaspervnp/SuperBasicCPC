@@ -36,11 +36,19 @@ class Math(unittest.TestCase):
         for a, b in pairs():
             r = self.m.call('SB_MUL16', hl=a, de=b)
             self.assertEqual(r.hl, word(a * b), '%d * %d' % (a, b))
-            self.assertEqual(r.de, b)
 
-    def test_mul16_time(self):
-        worst = max(self.m.call('SB_MUL16', hl=a, de=0xFFFF).ticks for a in (0, 0xFFFF, 0xAAAA))
-        self.assertLess(worst, 1000)
+    def test_mul16_is_quicker_with_a_byte(self):
+        wide = self.m.call('SB_MUL16', hl=0xFFFF, de=0xFFFF).ticks
+        self.assertLess(wide, 900)
+        for a, b in ((255, 0xFFFF), (0xFFFF, 255), (0, 0x1234), (0x1234, 0)):
+            self.assertLess(self.m.call("SB_MUL16", hl=a, de=b).ticks, 500)
+
+    def test_div16_is_quicker_with_a_byte(self):
+        wide = self.m.call('SB_DIV16', hl=30000, de=300).ticks
+        byte = self.m.call('SB_DIV16', hl=30000, de=7).ticks
+        both = self.m.call('SB_DIV16', hl=200, de=7).ticks
+        self.assertLess(byte, wide)
+        self.assertLess(both, byte)
 
     def test_umul32(self):
         for a, b in pairs():

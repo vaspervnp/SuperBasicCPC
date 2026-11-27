@@ -8,9 +8,12 @@ the CALL and the jump table entry included, as compiled code pays them.
 On a CPC every instruction is stretched to a multiple of four T-states, so
 real times are somewhat longer; the comparison between routines holds.
 
-The last part compares two fixed-point formats, 12.4 (the one chosen) and
+The second part compares two fixed-point formats, 12.4 (the one chosen) and
 8.8, on the two operations where they differ: taking the whole part, and
 multiplying. docs/LANGUAGE.md quotes these figures.
+
+The third part is the cost of compiled statements, measured by running a
+program with the statement many times over. docs/CODEGEN.md quotes these.
 """
 import os
 import random
@@ -72,5 +75,59 @@ def main():
     show('8.8 multiply (12.4 less the shifts)', (low - shifts + 8, average - shifts + 8, high - shifts + 8))
 
 
+STATEMENTS = [
+    # what is shown, set-up, the statement, what follows the program
+    ('x = y', '', 'x = y', ''),
+    ('x = x + 1', '', 'x = x + 1', ''),
+    ('b = b + 1  (b a byte)', '', 'b = b + 1', ''),
+    ('x = y + z', '', 'x = y + z', ''),
+    ('if x = y then  (false)', 'y = 5', 'if x = y then z = 1', ''),
+    ('if x < 10 then  (false)', 'x = 50', 'if x < 10 then z = 1', ''),
+    ('if x < y then  (false)', 'x = 50 : y = 7', 'if x < y then z = 1', ''),
+    ('if b < 10 then  (false, b a byte)', 'b = 50', 'if b < 10 then z = 1', ''),
+    ('if x < y and y < z then  (false)', 'x = 50 : y = 7', 'if x < y and y < z then z = 1', ''),
+    ('gosub and return', '', 'gosub s', 'end\n:s return'),
+    ('x = a(i)', 'i = 7', 'x = a(i)', ''),
+    ('a(i) = x', 'i = 7', 'a(i) = x', ''),
+    ('b = m(i)  (bytes)', 'i = 7', 'b = m(i)', ''),
+    ('x = g(i, j)  (two dimensions)', 'i = 7 : j = 3', 'x = g(i, j)', ''),
+    ('x = y * 10', 'y = 123', 'x = y * 10', ''),
+    ('x = y * z  (z = 37)', 'y = 123 : z = 37', 'x = y * z', ''),
+    ('x = y / 8', 'y = 1234', 'x = y / 8', ''),
+    ('x = y / z  (z = 7)', 'y = 1234 : z = 7', 'x = y / z', ''),
+    ('x = y and 15', 'y = 1234', 'x = y and 15', ''),
+    ('poke &C000, b', '', 'poke &C000, b', ''),
+]
+HEAD = 'byte b\ndim a(9), g(9,9)\ndim byte m(9)\n'
+
+
+def statements():
+    """T-states of one compiled statement: a program with it 201 times
+    against the same with it once."""
+    from common import Computer, runtime_entries
+    from sbcompiler import compile_source
+    entries = runtime_entries()
+
+    def ticks(source):
+        computer = Computer()
+        computer.run(compile_source(source, entries).code)
+        return computer.ticks
+
+    def repeated(setup, statement, tail, times):
+        return ticks(HEAD + setup + '\n' + (statement + '\n') * times + tail)
+
+    print()
+    print('%-38s %s' % ('compiled statement', 'T-states'))
+    for name, setup, statement, tail in STATEMENTS:
+        cost = (repeated(setup, statement, tail, 201) - repeated(setup, statement, tail, 1)) / 200
+        print('%-38s %6.0f' % (name, cost))
+    for name, loop in (('for i = 1 to n : next, a turn', 'for i = 1 to %d : next'),
+                       ('the same, i a byte', 'for b = 1 to %d : next'),
+                       ('while x < n : x = x + 1 : wend, a turn', 'while x < %d : x = x + 1 : wend')):
+        cost = (ticks(HEAD + loop % 250) - ticks(HEAD + loop % 50)) / 200
+        print('%-38s %6.0f' % (name, cost))
+
+
 if __name__ == '__main__':
     main()
+    statements()

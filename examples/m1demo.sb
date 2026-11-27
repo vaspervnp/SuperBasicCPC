@@ -1,6 +1,5 @@
 ' M1 demo: the runtime core.
-' There is no compiler yet: src/demo/demo.asm is this program compiled by
-' hand, following docs/CODEGEN.md.
+' make puts it on the disc as SB.BIN, compiled by tools/sbc.py.
 
 mode 1
 border 1 : ink 0,1 : ink 1,24 : ink 2,20 : ink 3,6

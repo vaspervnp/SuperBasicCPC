@@ -4,11 +4,14 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 and M1 are done. The language is specified, the core of the
-> run-time library is written and tested, and a program compiled by hand runs
-> on the emulated machine. There is no compiler and no editor yet, so nothing
-> can be written in SuperBasic and run. This document describes what will be
-> built; the order is in [MILESTONES.md](MILESTONES.md).
+> **Status:** M0 to M2 are done. A SuperBasic program can be written on a PC,
+> compiled with `tools/sbc.py` and run on an emulated CPC: the core language,
+> without the game library (sprites, tiles, sound, input) and without fixed
+> point. Over nine small benchmarks it runs 29 times faster than Locomotive
+> BASIC with integer variables, from 5 to 57 times
+> ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor and the compiler on
+> the CPC itself do not exist yet. The order of work is in
+> [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
 
@@ -40,6 +43,18 @@ x = 76 : y = 170
 
 A label is defined with `:name` at the start of a line and used with
 `goto name`, `gosub name`, `restore name`, or as the address of data with `@name`.
+(`joy`, `sprite` and `sound` belong to the game library, which is M3.)
+
+## Trying it
+
+```
+make                                    # the runtime, and build/sb.dsk with a demo
+python3 tools/sbc.py examples/m1demo.sb -o build/demo.dsk --listing build/demo.lst
+make run PROGRAM=examples/m1demo.sb     # compile, and boot it in Caprice32
+```
+
+`sbc` writes a `.dsk` to run with `RUN"NAME"`, or a `.bin`; `--listing` shows
+the Z80 code made for every line. A mistake is reported with its line and column.
 
 ## Goals
 
@@ -225,7 +240,7 @@ table of the compiler's, so it costs nothing at run time.
 
 The findings behind this map, and what is still unmeasured, are in
 [docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` for good. The
-program's start at `&2000` is a budget: the runtime is under 1K so far and
+program's start at `&2000` is a budget: the runtime is about 1K so far and
 will be measured again when the game library is in (M3).
 
 The base 64K (the same layout from the editor and in a stand-alone binary):
@@ -271,21 +286,25 @@ SuperBasic is written on a PC and tested in an emulator.
 | [RASM](https://github.com/EdouardBERGE/rasm) | Assembling the Z80 sources |
 | [iDSK](https://github.com/cpcsdk/idsk) | Creating the disc image and putting files on it |
 | `tools/dsk_ext.py` | Completing the image as an Extended DSK |
-| Python 3 with the `z80` package | Unit tests of Z80 routines; later the reference compiler |
+| Python 3 with the `z80` package | The reference compiler `tools/sbc.py`; tests of Z80 routines and of compiled programs |
 | Caprice32 (snap) | Running the disc; headless runs with screenshots |
 
 ```
 make          build/sb.dsk
 make run      boot it in Caprice32 with RUN"SB"
 make shot     boot it headless, screenshot in build/shots
-make test     runtime routines in a Z80 emulator; documents checked against code
-make costs    T-states of the runtime routines
+make test     the runtime and compiled programs in a Z80 emulator; documents
+              checked against code
+make costs    T-states of runtime routines and compiled statements
+make bench    the benchmarks against Locomotive BASIC, in Caprice32
 make tokens   write the keyword table of docs/TOKENS.md
 make probe    the memory experiments of docs/MEMORY.md
 ```
 
-Tests come at two levels: routines of the runtime and compiled code in a bare
-Z80 emulator from Python (fast, no firmware), and whole programs in Caprice32.
+Tests come at two levels. In a bare Z80 emulator from Python, fast and with
+the firmware trapped: the runtime's routines, a suite of SuperBasic programs
+with the output each must give, and random expressions checked against a
+model of the language. In Caprice32: whole programs on the emulated machine.
 A real 6128 is tried before each release (M8).
 
 ```
@@ -293,29 +312,28 @@ SuperBasicCPC/
 ├── README.md
 ├── MILESTONES.md
 ├── Makefile
-├── docs/          language, tokens, code generation, memory map
+├── docs/          language, tokens, code generation, memory map, benchmarks
 ├── src/
 │   ├── firmware.inc   firmware entries and hardware ports
 │   ├── tokens.def     the keyword tokens
 │   ├── runtime/       run-time library (Z80)
-│   ├── demo/          a program compiled by hand, on the disc as SB.BIN
 │   └── probe/         the memory experiments
 ├── examples/      SuperBasic programs
-├── tools/         disc and emulator scripts, Z80 test harness, tokenizer
-└── tests/         unit tests
+├── bench/         the benchmark, in SuperBasic and in Locomotive BASIC
+├── tools/         the compiler (sbc.py, sbcompiler.py, sbtokens.py), disc and
+│                  emulator scripts, the Z80 test harness
+└── tests/         unit tests; programs/ holds the suite of SuperBasic programs
 ```
 
-To come: `src/ide/`, `src/compiler/`, `src/loader/`, and the reference compiler
-in `tools/`.
+To come: `src/ide/`, `src/compiler/`, `src/loader/`.
 
 ## Open questions
 
 Decisions to be closed by measuring, not on paper:
 
-1. **Is the plain code fast enough?** The patterns of `docs/CODEGEN.md` are
-   the simple ones. A general multiplication takes about 850 T-states and a
-   signed comparison 82; M2 measures whole programs against Locomotive BASIC
-   and decides what must be written in line.
+1. **Division of two variables** is the one slow operation: 5 times
+   Locomotive BASIC where the rest is 15 to 57. A faster routine, or dividing
+   by more constants in line, is worth trying when a game needs it.
 2. **Does the IDE fit in two banks?** The budget is 16K for the editor and 16K
    for the compiler together with its symbol table. If not, the room for source
    shrinks or a memory expansion is required.

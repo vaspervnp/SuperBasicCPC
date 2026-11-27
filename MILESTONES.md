@@ -20,7 +20,7 @@ Every milestone ends with something that runs and can be shown.
 |---|---|---|---|---|
 | M0 | Infrastructure and toolchain | Small | — | Done, except the licence |
 | M1 | Language specification and runtime core | Medium | M0 | Done |
-| M2 | Reference compiler on the PC | Large | M1 | |
+| M2 | Reference compiler on the PC | Large | M1 | Done |
 | M3 | Game library and first game | Large | M2 | |
 | M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | |
 | M5 | Native compiler | Very large | M3, M4 | |
@@ -109,27 +109,40 @@ serve.
 **Goal:** `sbc game.sb -o game.dsk` produces a program for the CPC.
 
 - [x] Tokenizer according to `TOKENS.md` (done in M1)
-- [ ] Lexer over stored lines
-- [ ] Parser with error messages that give line and column
-- [ ] First pass: labels, variables, constants, code sizes
-- [ ] Second pass: code generation
-- [ ] Labels: `:name`, `goto`, `gosub`/`return`, `on … goto/gosub`, `@name`
-- [ ] Integer expressions, with constants computed at compile time
-- [ ] `if/else/endif`, `while/wend`, `repeat/until`, `for/next`
-- [ ] `const`, `byte`, `dim` (1 and 2 dimensions), 8-bit operations for bytes
-- [ ] `print`, `peek`/`poke`/`dpeek`/`dpoke`, `call`, `inline`
-- [ ] `data`/`read`/`restore label`, `incbin`
-- [ ] Basic strings of fixed capacity
-- [ ] A listing with addresses and the code generated for each line (`--listing`)
-- [ ] Test suite: every program has an expected output and is checked in the
-      Z80 emulator
-- [ ] Benchmarks against Locomotive BASIC (loops, arithmetic, arrays, calls)
+- [x] Lexer over stored lines
+- [x] Parser with error messages that give line and column
+- [x] First pass: labels, variables, constants, code sizes
+- [x] Second pass: code generation
+- [x] Labels: `:name`, `goto`, `gosub`/`return`, `on … goto/gosub`, `@name`
+- [x] Integer expressions, with constants computed at compile time
+- [x] `if/else/endif`, `while/wend`, `repeat/until`, `for/next`, `exit`
+- [x] `const`, `byte`, `dim` (1 and 2 dimensions), 8-bit operations for bytes
+- [x] `print`, `peek`/`poke`/`dpeek`/`dpoke`, `call`, `inline`
+- [x] `data`/`read`/`restore label`, `bytes`, `words`, `incbin`
+- [x] Basic strings of fixed capacity: assignment, joining, comparison, `len`,
+      `asc`, `chr$`, `str$`, `hex$`
+- [x] A listing with addresses and the code generated for each line (`--listing`)
+- [x] Test suite: every program has an expected output and is checked in the
+      Z80 emulator (`tests/programs`); random expressions against a model of
+      the language; every compile error with its line and column
+- [x] Benchmarks against Locomotive BASIC (loops, arithmetic, arrays, calls)
 
 **Done when:** the whole suite passes and the benchmark figures are recorded in
 `docs/BENCHMARKS.md`. From then on, claims about speed rest on those figures.
 
 **Risk:** if the figures disappoint, the code generation model is revised here,
 while the compiler is still in Python.
+
+**Outcome:** `tools/sbc.py` compiles the core language. Nine benchmarks run 29
+times faster than Locomotive BASIC with integer variables: between 40 and 57
+times for arithmetic, arrays, calls and decisions, 16 for an empty loop, 15
+for multiplying two variables and 5 for dividing them. The plain patterns of
+M1 were revised on the way: comparisons, constant multiplications and
+divisions by powers of two are written in line, bytes are worked in 8 bits,
+`and`/`or` between comparisons stop early, and the multiply and divide
+routines take a shorter way when an operand fits a byte. `docs/CODEGEN.md`
+now says exactly what the compiler writes, for the native compiler to match.
+Fixed point was left for M3, with the game library that needs it.
 
 ---
 

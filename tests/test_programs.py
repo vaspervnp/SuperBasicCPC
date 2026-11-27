@@ -1,0 +1,155 @@
+"""Whole programs: compiled by tools/sbcompiler.py, run in a Z80 emulator.
+
+Every tests/programs/*.sb says what it must print in the lines that begin
+with '= at its top.
+"""
+import glob
+import os
+import unittest
+
+from common import ROOT, Computer, runtime_entries
+from sbcompiler import CompileError, compile_source
+
+PROGRAMS = os.path.join(ROOT, 'tests', 'programs')
+
+
+def expected_of(source):
+    return [line[3:] for line in source.splitlines() if line.startswith("'= ")]
+
+
+def run(source, directory=PROGRAMS):
+    program = compile_source(source, runtime_entries(), directory)
+    computer = Computer()
+    lines = computer.run(program.code)
+    assert lines[-1] == '', 'the program left a line unfinished: %r' % lines[-1]
+    return lines[:-1]
+
+
+class Programs(unittest.TestCase):
+    pass
+
+
+def add(path):
+    name = os.path.splitext(os.path.basename(path))[0]
+
+    def test(self):
+        with open(path, encoding='latin-1') as f:
+            source = f.read()
+        self.assertEqual(run(source), expected_of(source))
+    setattr(Programs, 'test_' + name, test)
+
+
+for program_path in sorted(glob.glob(os.path.join(PROGRAMS, '*.sb'))):
+    add(program_path)
+
+
+class Errors(unittest.TestCase):
+    """The compiler names the error, the line and the column."""
+
+    CASES = [
+        # source, error number, line, column
+        ('x = ', 1, 1, 4),
+        ('print 1 2', 1, 1, 9),
+        ('x = 1 +* 2', 1, 1, 8),
+        ('then', 1, 1, 1),
+        ('x = \x80', 2, 1, 1),
+        ('x' * 300, 3, 1, 1),
+        ('abcdefghijklmnopqrstuvwxyz0123456 = 1', 4, 1, 1),
+        ('print 1\ngoto nowhere', 5, 2, 6),
+        ('x = @nowhere', 5, 1, 6),
+        (':a\n:b\n:a', 6, 3, 2),
+        ('x = "a"', 7, 1, 1),
+        ('a$ = 1', 7, 1, 1),
+        ('x = 1 + "a"', 7, 1, 7),
+        ('x = len(5)', 7, 1, 5),
+        ('x = 70000', 8, 1, 5),
+        ('bytes 1, 256', 8, 1, 10),
+        ('x = 1 : const c = x', 9, 1, 19),
+        ('dim a(n)', 9, 1, 7),
+        ('const c = 1\nconst c = 2', 10, 2, 7),
+        ('x = 1\nbyte x', 10, 2, 6),
+        ('dim a(3)\ndim a(4)', 10, 2, 5),
+        ('x = 1 : y = x(2)', 11, 1, 13),
+        ('dim a(3) : x = a(1, 2)', 12, 1, 16),
+        ('dim a(3) : x = a', 12, 1, 16),
+        ('mode', 13, 1, 1),
+        ('ink 1', 13, 1, 1),
+        ('x = abs(1, 2)', 13, 1, 5),
+        ('next', 14, 1, 1),
+        ('wend', 14, 1, 1),
+        ('endif', 14, 1, 1),
+        ('for i = 1 to 2\nwend', 14, 2, 1),
+        ('for i = 1 to 2\nnext j', 14, 2, 6),
+        ('for i = 1 to 2\nprint i', 15, 1, 1),
+        ('if x then\nprint 1', 15, 1, 1),
+        ('exit for', 16, 1, 1),
+        ('while 1 : exit for : wend', 16, 1, 11),
+        ('const c = 1 : c = 2', 18, 1, 15),
+        ('x = 1 / 0', 19, 1, 7),
+        ('for i = 1 to 9 step 0', 20, 1, 21),
+        ('incbin "NOSUCH.BIN"', 21, 1, 8),
+        ('dim a(30000)', 22, 1, 1),
+        ('if a$ + b$ = c$ + d$ then print 1', 24, 1, 1),
+        ('x! = 1', 25, 1, 1),
+        ('x = 1.5', 25, 1, 5),
+        ('sprite 0, 1, 2, 3', 25, 1, 1),
+        ('x = sin(1)', 25, 1, 5),
+    ]
+
+    def test_errors(self):
+        entries = runtime_entries()
+        for source, number, line, column in self.CASES:
+            with self.assertRaises(CompileError, msg=source) as caught:
+                compile_source(source, entries, PROGRAMS)
+            error = caught.exception
+            self.assertEqual((error.number, error.line, error.column), (number, line, column),
+                             '%r: %s' % (source, error))
+
+    def test_too_many_blocks(self):
+        source = '\n'.join(['if x then'] * 17)
+        with self.assertRaises(CompileError) as caught:
+            compile_source(source, runtime_entries())
+        self.assertEqual((caught.exception.number, caught.exception.line), (17, 17))
+
+
+class CommandLine(unittest.TestCase):
+    """tools/sbc.py: the file it writes, its listing, its error report."""
+
+    def sbc(self, *arguments):
+        import subprocess
+        import sys
+        return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'sbc.py'), *arguments],
+                              capture_output=True, text=True)
+
+    def test_binary_and_listing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            binary, listing = os.path.join(folder, 'x.bin'), os.path.join(folder, 'x.lst')
+            done = self.sbc(os.path.join(PROGRAMS, 'sieve.sb'), '-o', binary, '--listing', listing)
+            self.assertEqual((done.returncode, done.stderr), (0, ''))
+            with open(binary, 'rb') as f:
+                image = f.read()
+            with open(listing) as f:
+                text = f.read()
+        # The runtime's jump table at #0100, the program at #2000.
+        self.assertEqual(image[0], 0xC3)
+        self.assertEqual(image[0x1F00], 0x21)           # ld hl,variables
+        computer = Computer()
+        self.assertEqual(computer.run(image[0x1F00:])[:-1], ['1899 primes'])
+        self.assertIn('print count; " primes"', text)
+        self.assertIn('call SB_PRINT_INT', text)
+
+    def test_error_report(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, 'bad.sb')
+            with open(source, 'w') as f:
+                f.write('x = 1\nprint x +\n')
+            done = self.sbc(source, '-o', os.path.join(folder, 'bad.bin'))
+            self.assertEqual(done.returncode, 1)
+            self.assertIn('bad.sb:2:10: error 1: Syntax error', done.stderr)
+            self.assertFalse(os.path.exists(os.path.join(folder, 'bad.bin')))
+
+
+if __name__ == '__main__':
+    unittest.main()

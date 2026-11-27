@@ -47,40 +47,7 @@ rt_print_lit_done:
         jp (hl)
 
 ; rt_print_int: print HL as a signed decimal number, with no spaces.
-; Destroys: AF, BC, DE, HL
+; Destroys: AF, BC, DE, HL, IX
 rt_print_int:
-        bit 7,h
-        jr z,rt_print_int_digits
-        ld a,'-'
-        call rt_print_chr
-        call rt_neg
-rt_print_int_digits:
-        ld b,0                  ; no digit printed yet
-        ld de,-10000
-        call rt_print_int_digit
-        ld de,-1000
-        call rt_print_int_digit
-        ld de,-100
-        call rt_print_int_digit
-        ld de,-10
-        call rt_print_int_digit
-        ld a,l
-        add a,'0'
-        jr rt_print_chr
-
-; One digit: DE = minus the power of ten.
-rt_print_int_digit:
-        ld a,'0'-1
-rt_print_int_count:
-        inc a
-        add hl,de               ; carries while HL holds the power once more
-        jr c,rt_print_int_count
-        sbc hl,de               ; one too many; the carry is clear
-        cp '0'
-        jr nz,rt_print_int_show
-        inc b
-        dec b
-        ret z                   ; a leading zero
-rt_print_int_show:
-        ld b,1
-        jr rt_print_chr
+        call rt_str_int
+        jr rt_print_str
