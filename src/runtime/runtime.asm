@@ -1,0 +1,53 @@
+; SuperBasic CPC - the run-time library
+;
+; Lives at #0100 in every program, whether run from the editor or alone.
+; Compiled code reaches it only through the jump table below, whose order
+; is fixed: docs/CODEGEN.md lists it and tests/test_abi.py compares the two.
+; New entries go at the end.
+
+        include 'firmware.inc'
+        include 'runtime/sysvars.inc'
+
+        org RUNTIME_START
+
+SB_START:       jp rt_start
+SB_RUN:         jp rt_run
+SB_END:         jp rt_end
+SB_CLEAR:       jp rt_clear
+SB_MUL16:       jp rt_mul16
+SB_DIV16:       jp rt_div16
+SB_MOD16:       jp rt_mod16
+SB_CMP16:       jp rt_cmp16
+SB_NEG:         jp rt_neg
+SB_ABS:         jp rt_abs
+SB_SGN:         jp rt_sgn
+SB_MIN:         jp rt_min
+SB_MAX:         jp rt_max
+SB_FIXMUL:      jp rt_fix_mul
+SB_FIXINT:      jp rt_fix_int
+SB_RND:         jp rt_rnd
+SB_RANDOMIZE:   jp rt_randomize
+SB_PRINT_CHR:   jp rt_print_chr
+SB_PRINT_INT:   jp rt_print_int
+SB_PRINT_STR:   jp rt_print_str
+SB_PRINT_LIT:   jp rt_print_lit
+SB_NEWLINE:     jp rt_newline
+SB_MODE:        jp rt_mode
+SB_CLS:         jp rt_cls
+SB_LOCATE:      jp rt_locate
+SB_PEN:         jp rt_pen
+SB_PAPER:       jp rt_paper
+SB_INK:         jp rt_ink
+SB_BORDER:      jp rt_border
+SB_FRAME:       jp rt_frame
+SB_PAUSE:       jp rt_pause
+SB_TIME:        jp rt_time
+
+        include 'runtime/start.asm'
+        include 'runtime/math.asm'
+        include 'runtime/random.asm'
+        include 'runtime/print.asm'
+        include 'runtime/screen.asm'
+
+RUNTIME_END:
+        assert RUNTIME_END<=PROGRAM_START

@@ -1,0 +1,496 @@
+# The SuperBasic language
+
+The specification of the language for version 1.0. It is what the two
+compilers are written from. Until the first demo game exists (M3) it may still
+change; after that it is frozen, except for the parts marked M7.
+
+Every statement and function carries the milestone that implements it: **M2**
+is the core language, **M3** the game library, **M7** the later additions.
+The game library is described here only as far as its names and arguments; M3
+writes it out in full.
+
+## 1. Programs and lines
+
+A program is lines of text. It runs from the first line; running off the end
+is the same as `end`.
+
+- A line has at most 255 characters.
+- A line holds no statements, one, or several separated by `:`.
+- A line may begin with a **label**: `:` and a name. Statements may follow it
+  on the same line.
+- `'` starts a comment that runs to the end of the line. So does the
+  statement `rem`.
+- Upper and lower case are the same everywhere except inside strings.
+- Spaces separate names and keywords and are otherwise free.
+
+```basic
+:mainloop
+  frame : x = x + 1        ' two statements and a comment
+:skip print x              ' a label with a statement after it
+```
+
+### Names
+
+A name is a letter followed by letters, digits and `_`, at most 31 characters,
+and may end in a type mark: `%`, `!` or `$`. A name may not be a keyword
+([TOKENS.md](TOKENS.md) lists them), nor a keyword with `%` added. A keyword is
+recognised only as a whole name: `fork` and `total` are ordinary names.
+
+Labels, variables and constants are three separate sets: `ship` may be a label
+and a variable at once.
+
+### Numbers
+
+| Written | Meaning |
+|---|---|
+| `123` | Decimal |
+| `&FF`, `&HFF` | Hexadecimal |
+| `&X1010` | Binary |
+| `1.5`, `.25` | Fixed point (section 2) |
+
+A whole number is from −32768 to 65535; those above 32767 stand for the same
+16 bits read as a negative number, so `&FFFF` is −1 and `&C000` can be used as
+an address.
+
+### Strings
+
+`"text"`, on one line. There is no way to write `"` inside one; use `chr$(34)`.
+A string with no closing `"` ends with the line.
+
+## 2. Types
+
+| Type | Written | Values | Size |
+|---|---|---|---|
+| Integer | `x`, `x%` | −32768…32767 | 2 bytes |
+| Byte | declared with `byte` | 0…255 | 1 byte |
+| Fixed point | `x!` | −2048…2047.9375 in steps of 1/16 | 2 bytes |
+| String | `x$` | 0 to *capacity* characters | capacity + 1 bytes |
+
+`x` and `x%` are the same variable. `x`, `x!` and `x$` are three different ones.
+
+All variables are static: each has one fixed place in memory for the whole run.
+They need not be declared, except bytes and arrays, and all are zero (strings
+empty) when the program starts.
+
+### Integers and bytes
+
+Arithmetic is done in 16 bits and wraps on overflow, with no error. A byte
+gives its value, 0 to 255, when read; storing an integer in a byte keeps the
+low 8 bits. Where the outcome is the same, the compiler does the work in 8
+bits, which is considerably faster on a Z80: bytes are worth using for
+counters and for map cells.
+
+There are no unsigned 16-bit comparisons: an address above `&7FFF` compares as
+negative.
+
+### Fixed point
+
+A fixed-point number is a 16-bit integer counting sixteenths (the 12.4
+format). It exists for movement by fractions of a pixel: add a small speed to
+a position every frame and take the whole part to draw.
+
+- Adding, subtracting and comparing cost what they cost for integers.
+- An integer used with a fixed-point number is converted (times 16).
+- Storing a fixed-point value in an integer or a byte, or `int(x!)`, takes the
+  whole part, **rounded down**: 1.9 gives 1 and −0.1 gives −1. Rounding down
+  rather than towards zero keeps movement even across zero.
+- `*` and `/` between two fixed-point numbers are cut towards zero to the
+  nearest sixteenth. Multiplying or dividing a fixed-point number by an
+  integer is an integer operation and is exact.
+- A fixed-point constant is rounded to the nearest sixteenth: `0.3` is 5/16.
+- `and`, `or`, `xor`, `not`, `mod`, `<<` and `>>` do not take fixed-point
+  operands.
+
+Why 12.4 and not 8.8: the whole part must hold any screen coordinate, and
+some way off the screen on either side. Mode 2 is 640 pixels wide, so 8 bits
+(−128…127) are far too few and 12 (−2048…2047) are enough. The price was
+measured (`make costs`): taking the whole part is 64 T-states written in line
+against 20 for 8.8, and a multiplication about 1380 against an estimated 1230. Forty
+sprites drawn from fixed-point positions cost about 3500 T-states a frame
+more, some 4% of a 50 Hz frame. Sixteenths are coarse for sines, which is why
+`sin` and `cos` take an amplitude (section 6).
+
+### Strings
+
+A string variable has a **capacity**, fixed when the program is compiled, and
+holds a length byte and up to that many characters. There is no heap and no
+garbage collection: nothing a program does with strings can pause it.
+
+- `dim name$ * 20` declares capacity 20 (1 to 255).
+- A string variable used without a declaration has capacity 40.
+- Storing a longer string cuts it to the capacity, with no error.
+- A string expression is worked out in one buffer of 255 characters belonging
+  to the runtime; a longer result is cut.
+
+### Arrays
+
+`dim a(99)` declares 100 integers, `a(0)` to `a(99)`. Two dimensions:
+`dim m(39,24)`. The bounds are constants. An array of bytes: `dim byte m(39,24)`.
+An array of fixed-point numbers: `dim v!(15)`. Arrays of strings are M7.
+
+Subscripts are checked only in debug mode (section 9).
+
+### Constants
+
+`const NAME = expression` names a value known when compiling. The expression
+may use numbers and earlier constants. A constant costs nothing at run time
+and cannot be assigned to.
+
+Constants the language provides, such as `JOY_LEFT`, `true` (−1) and `false`
+(0), are listed with the features that use them.
+
+## 3. Expressions
+
+From the tightest binding to the loosest:
+
+| Level | Operators | |
+|---|---|---|
+| 1 | `( )`, functions, `@label`, array elements | |
+| 2 | `-` (one operand) | minus |
+| 3 | `*` `/` | multiply, divide |
+| 4 | `mod` | remainder |
+| 5 | `+` `-` | add, subtract; `+` also joins strings |
+| 6 | `<<` `>>` | shift left, shift right |
+| 7 | `=` `<>` `<` `>` `<=` `>=` | comparisons |
+| 8 | `not` | |
+| 9 | `and` | |
+| 10 | `or` | |
+| 11 | `xor` | |
+
+Operators of one level are worked from left to right.
+
+- `/` between integers cuts towards zero: `7 / 2` is 3, `-7 / 2` is −3.
+- `mod` takes the sign of its left operand: `-7 mod 2` is −1. So
+  `(a / b) * b + (a mod b)` is always `a`.
+- Dividing by zero is an error in debug mode; otherwise the result is not defined.
+- `>>` keeps the sign. A shift count is taken from 0 to 15.
+- A comparison gives −1 for true and 0 for false. Comparisons of integers are
+  signed. Strings compare character by character.
+- `and`, `or`, `xor`, `not` work on all 16 bits. Used on the results of
+  comparisons they act as the logical operations. Both sides are always
+  worked out.
+- `@label` is the address of the code or data that follows the label, as a number.
+
+Where a condition is asked for (`if`, `while`, `until`), any value other than
+zero counts as true.
+
+## 4. Statements of the core language (M2)
+
+`[ ]` marks what may be left out, `...` what may repeat.
+
+### Assignment
+
+| Statement | |
+|---|---|
+| `[let] variable = expression` | |
+| `[let] array(i[,j]) = expression` | |
+
+### Labels and jumps
+
+| Statement | |
+|---|---|
+| `:name` | Defines a label. First on its line. |
+| `goto name` | Go on from the label. |
+| `gosub name` | Go on from the label; `return` comes back to the statement after the `gosub`. |
+| `return` | |
+| `on e goto n1, n2, ...` | To the first label if `e` is 1, the second if 2, and so on; otherwise on to the next statement. |
+| `on e gosub n1, n2, ...` | The same, as a `gosub`. |
+| `end` | Stop the program. |
+
+A label may be used before the line that defines it. Jumping into or out of a
+loop or an `if` block is allowed: no loop keeps anything on the stack. A
+`gosub` does, so a subroutine must end with `return`. How deep `gosub`s may
+nest depends only on the memory left for the stack.
+
+### Decisions
+
+On one line:
+
+```basic
+if condition then statements [else statements]
+```
+
+Everything up to the end of the line belongs to the `if`. An `else` belongs
+to the nearest `if` before it on the line.
+
+Over several lines, when nothing follows `then`:
+
+```basic
+if condition then
+  ...
+elseif condition then
+  ...
+else
+  ...
+endif
+```
+
+`then` is always followed by statements, never by a bare label: write
+`if x then goto away`.
+
+### Loops
+
+```basic
+while condition                 repeat
+  ...                             ...
+wend                            until condition
+
+for variable = first to last [step constant]
+  ...
+next [variable]
+```
+
+- `while` tests before each turn, `repeat` after it.
+- `for`: the variable is an integer, a byte or a fixed-point variable (not an
+  array element). `last` is worked out once, before the first turn. The step
+  is a constant, 1 if left out, and never zero. With a positive step the loop
+  goes on while the variable is not above `last`; with a negative one, while
+  it is not below. If `first` is already beyond `last`, the body is not run at all.
+- A `for` whose `last` is the largest value of its type never ends, because
+  the variable wraps.
+- `exit for`, `exit while`, `exit repeat` leave the innermost loop of that kind.
+- Blocks may be nested 16 deep.
+
+### Declarations
+
+| Statement | |
+|---|---|
+| `const NAME = expression` | A named constant. |
+| `byte a, b, ...` | Byte variables. |
+| `dim a(n[,m]), ...` | Arrays of integers or, with `!`, of fixed-point numbers. |
+| `dim byte a(n[,m]), ...` | Arrays of bytes. |
+| `dim a$ * n` | A string of capacity `n`. |
+
+A declaration applies to the whole program and may stand anywhere before the
+first use of what it declares.
+
+### Data
+
+| Statement | |
+|---|---|
+| `data item, ...` | Values for `read`: integer or fixed-point constants and strings. |
+| `read variable, ...` | Take the next items. |
+| `restore [name]` | The next `read` takes the first item after the label, or the first of the program. |
+| `bytes b, ...` | Those bytes, in place. |
+| `words w, ...` | Those 16-bit values, in place, low byte first. |
+| `incbin "FILE.EXT"` | The contents of a file, in place. |
+
+`bytes`, `words` and `incbin` put raw data in the program where they stand,
+to be reached through a label: `@shape` after `:shape`. If the program runs
+into data of any kind it steps over it.
+
+`read` gives an error in debug mode when no items are left.
+
+### Text
+
+| Statement | |
+|---|---|
+| `print [item] [; item] ... [;]` | Print numbers and strings, one after the other with nothing between. A `;` at the end keeps the cursor on the line. |
+| `locate column, row` | Move the text cursor; both count from 1. |
+| `cls` | Clear the screen to the paper colour. |
+| `pen n` | Colour of the text that follows. |
+| `paper n` | Colour behind the text that follows. |
+
+A number is printed with a `-` if negative and no spaces. A fixed-point
+number is printed with up to four decimals, without trailing zeros.
+
+### Screen and time
+
+| Statement | |
+|---|---|
+| `mode n` | Screen mode 0, 1 or 2; clears the screen. |
+| `ink pen, colour [, colour2]` | The colour (0 to 26) of a pen; two colours flash. |
+| `border colour [, colour2]` | The same for the border. |
+| `frame` | Wait for the next frame flyback. A loop with one `frame` in it runs 50 times a second, if its work fits in a frame. |
+| `pause n` | Wait `n` frames. |
+| `randomize [seed]` | Start the random numbers from `seed`; from the frame counter if left out. |
+
+### Memory and machine code
+
+| Statement | |
+|---|---|
+| `poke address, value` | Store a byte. |
+| `dpoke address, value` | Store 16 bits, low byte first. |
+| `call address` | Call machine code; it comes back with `RET`. |
+| `inline b, ...` | Those bytes, as machine code run where they stand. |
+
+Machine code may use `AF`, `BC`, `DE`, `HL`, `IX` and `IY` freely and must
+leave the alternate registers and the stack as it found them
+([CODEGEN.md](CODEGEN.md)).
+
+## 5. Functions of the core language (M2)
+
+| Function | Gives |
+|---|---|
+| `abs(x)` | `x` without its sign |
+| `sgn(x)` | −1, 0 or 1 |
+| `min(a, b)`, `max(a, b)` | The smaller, the larger |
+| `rnd(n)` | A random integer from 0 to `n`−1, for `n` from 1 to 32767 |
+| `time` | Frames since the program started, as an integer; wraps |
+| `peek(address)` | The byte there, 0 to 255 |
+| `dpeek(address)` | The 16 bits there |
+| `len(s$)` | Number of characters |
+| `asc(s$)` | Code of the first character; 0 if empty |
+| `chr$(n)` | The one character with code `n` |
+| `str$(x)` | The number as `print` writes it |
+| `hex$(n [, digits])` | `n` in hexadecimal, with at least `digits` digits |
+
+The random numbers start the same way on every run until `randomize` is used.
+
+## 6. The game library (M3)
+
+Named here so that the words are reserved; M3 settles the details.
+
+| Statement or function | |
+|---|---|
+| `plot x, y [, pen]`, `line x1, y1, x2, y2 [, pen]`, `fill x, y, w, h, pen` | Points, lines, filled rectangles |
+| `blit image, x, y` / `blitm` / `blitx` | Draw an image: as it is, through its mask, with XOR |
+| `sprite n, image, x, y` | Place sprite `n` |
+| `spriteoff n` | Take sprite `n` away |
+| `sprites` | Draw every sprite, putting back what was behind it last time |
+| `collide(a, b)` | Whether the boxes of two sprites overlap |
+| `tileset image, w, h` | The tile pictures and their size |
+| `tile x, y, n` | Draw one tile |
+| `drawmap` | Draw the whole map |
+| `mapget(x, y)` | The tile at a map cell |
+| `key(n)` | Whether key `n` is down |
+| `joy(n)` | Joystick `n` as bits: `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `JOY_FIRE2` |
+| `inkey$` | A key that was pressed, or the empty string |
+| `sound channel, period, volume`, `env ...`, `sfx n` | Sound |
+| `load "FILE", address`, `save "FILE", address, length` | Files |
+| `int(x!)` | The whole part of a fixed-point number, rounded down |
+| `sin(a)`, `cos(a)` | Sine and cosine of an angle from 0 to 255 (a full turn is 256), as fixed point |
+| `sin(a, r)`, `cos(a, r)` | `r` times the sine or cosine, worked out with a finer table than sixteenths |
+
+Coordinates are in pixels of the current mode, `x` from the left and `y` from
+the top.
+
+## 7. Later additions (M7)
+
+`proc name(parameters)` … `endproc` with `local` variables; local labels
+`:.name`; arrays of strings; `left$`, `right$`, `mid$`, `val`;
+`every n gosub name` and `after n gosub name`; `bank`; `include "FILE"`; `music`.
+
+## 8. Grammar
+
+In EBNF. `{ }` repeats, `[ ]` is optional, words in quotes are keywords.
+A keyword and a name next to each other are separated by a space.
+
+```ebnf
+program     = { line } ;
+line        = [ ":" name ] [ statements ] [ "'" text ] ;
+statements  = statement { ":" statement } ;
+
+statement   = [ "let" ] target "=" expr
+            | "goto" name | "gosub" name | "return" | "end"
+            | "on" expr ( "goto" | "gosub" ) name { "," name }
+            | "if" expr "then" [ statements [ "else" statements ] ]
+            | "elseif" expr "then" | "else" | "endif"
+            | "while" expr | "wend"
+            | "repeat" | "until" expr
+            | "for" variable "=" expr "to" expr [ "step" constant ]
+            | "next" [ variable ]
+            | "exit" ( "for" | "while" | "repeat" )
+            | "const" name "=" constant
+            | "byte" name { "," name }
+            | "dim" [ "byte" ] dimension { "," dimension }
+            | "data" item { "," item }
+            | "read" target { "," target }
+            | "restore" [ name ]
+            | "bytes" constant { "," constant }
+            | "words" constant { "," constant }
+            | "incbin" string | "inline" constant { "," constant }
+            | "print" [ expr ] { ";" [ expr ] }
+            | "rem" text
+            | command [ expr { "," expr } ] ;
+
+dimension   = name "(" constant [ "," constant ] ")" | name "*" constant ;
+item        = [ "-" ] number | string ;
+target      = variable | name "(" expr [ "," expr ] ")" ;
+variable    = name ;
+constant    = expr ;                    (* worked out when compiling *)
+
+expr        = xor-expr ;
+xor-expr    = or-expr  { "xor" or-expr } ;
+or-expr     = and-expr { "or" and-expr } ;
+and-expr    = not-expr { "and" not-expr } ;
+not-expr    = [ "not" ] relation ;
+relation    = shift { ( "=" | "<>" | "<" | ">" | "<=" | ">=" ) shift } ;
+shift       = sum { ( "<<" | ">>" ) sum } ;
+sum         = modulo { ( "+" | "-" ) modulo } ;
+modulo      = product { "mod" product } ;
+product     = unary { ( "*" | "/" ) unary } ;
+unary       = [ "-" ] primary ;
+primary     = number | string | target | "@" name
+            | function [ "(" expr { "," expr } ")" ]
+            | "(" expr ")" ;
+
+name        = letter { letter | digit | "_" } [ "%" | "!" | "$" ] ;
+number      = digit { digit } [ "." digit { digit } ] | "." digit { digit }
+            | "&" [ "H" ] hexdigit { hexdigit } | "&X" bit { bit } ;
+string      = '"' { character } '"' ;
+```
+
+`command` is any statement of sections 4 and 6 that is a keyword followed by
+arguments (`mode`, `ink`, `locate`, `poke`, `sprite`, …); `function` is any
+function of sections 5 and 6. An `if` with nothing after `then` opens a block
+closed by `endif`.
+
+## 9. Errors
+
+### When compiling
+
+The compiler stops at the first error and names the line. The editor puts the
+cursor there.
+
+| # | Message | |
+|---|---|---|
+| 1 | Syntax error | The line cannot be read as statements |
+| 2 | Bad character | A character that belongs only in strings and comments |
+| 3 | Line too long | |
+| 4 | Name too long | More than 31 characters |
+| 5 | Unknown label | Used and never defined |
+| 6 | Label defined twice | |
+| 7 | Type mismatch | A string where a number is wanted, a fixed-point operand of `and`, … |
+| 8 | Number too large | Outside −32768…65535, or a byte outside 0…255 in `bytes` |
+| 9 | Not a constant | A value needed at compile time depends on a variable |
+| 10 | Defined twice | A constant, array or byte declared again |
+| 11 | Not an array | A subscript on something not declared with `dim` |
+| 12 | Wrong number of subscripts | |
+| 13 | Wrong number of arguments | |
+| 14 | `next` without `for` | And likewise `wend`, `until`, `else`, `elseif`, `endif` |
+| 15 | `for` without `next` | And likewise any block not closed at the end of the program |
+| 16 | `exit` outside a loop | |
+| 17 | Too many nested blocks | More than 16 |
+| 18 | Cannot assign | To a constant, or to `time` |
+| 19 | Division by zero | In a constant expression |
+| 20 | Step is zero | |
+| 21 | File not found | `incbin` |
+| 22 | Program too large | No room left for code, variables and a stack |
+| 23 | Too many names | The compiler's own table is full |
+
+### While running, in debug mode
+
+A program run from the editor is checked for these; the editor then shows the
+line. A program built to disc is not checked.
+
+| # | Message |
+|---|---|
+| 50 | Subscript out of range |
+| 51 | Division by zero |
+| 52 | Out of data |
+| 53 | Stack full |
+| 54 | Stopped (`ESC`) |
+
+## 10. Limits
+
+| | |
+|---|---|
+| Characters in a line | 255 |
+| Characters in a name | 31 |
+| Characters in a string | 255 |
+| Dimensions of an array | 2 |
+| Nested blocks | 16 |
+| Integer | −32768…32767 |
+| Fixed point | −2048…2047.9375 |
+| Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |

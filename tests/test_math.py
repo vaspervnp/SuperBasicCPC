@@ -1,48 +1,125 @@
 """src/runtime/math.asm in a Z80 emulator."""
-import os
 import random
-import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from z80test import Machine  # noqa: E402
+from common import Runtime, signed, word
 
-BUILD = os.path.join(ROOT, 'build', 'test')
-EDGES = [0, 1, 2, 3, 255, 256, 257, 0x7FFF, 0x8000, 0x8001, 0xFFFE, 0xFFFF]
+EDGES = [0, 1, 2, 3, 7, 10, 255, 256, 257, 0x7FFF, 0x8000, 0x8001, 0xFFF9, 0xFFFE, 0xFFFF]
 
 
-class Mul16(unittest.TestCase):
+def pairs(count=1500):
+    for a in EDGES:
+        for b in EDGES:
+            yield a, b
+    rng = random.Random(1984)
+    for _ in range(count):
+        yield rng.randrange(65536), rng.randrange(65536)
+    for _ in range(count):                      # small numbers, as in real programs
+        yield word(rng.randrange(-300, 300)), word(rng.randrange(-20, 20))
+
+
+def divide(a, b):
+    """Quotient cut towards zero, remainder with the sign of the dividend."""
+    a, b = signed(a), signed(b)
+    q = abs(a) // abs(b)
+    if (a < 0) != (b < 0):
+        q = -q
+    return word(q), word(a - q * b)
+
+
+class Math(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = Machine()
-        cls.m.load(os.path.join(BUILD, 'math.bin'), 0x4000, os.path.join(BUILD, 'math.sym'))
+        cls.m = Runtime()
 
-    def check(self, a, b):
-        r = self.m.call('RT_MUL16', hl=a, de=b)
-        self.assertEqual(r.hl, (a * b) & 0xFFFF, '%d * %d' % (a, b))
-        return r
+    def test_mul16(self):
+        for a, b in pairs():
+            r = self.m.call('SB_MUL16', hl=a, de=b)
+            self.assertEqual(r.hl, word(a * b), '%d * %d' % (a, b))
+            self.assertEqual(r.de, b)
 
-    def test_edges(self):
-        for a in EDGES:
-            for b in EDGES:
-                self.check(a, b)
-
-    def test_random(self):
-        rng = random.Random(1984)
-        for _ in range(2000):
-            self.check(rng.randrange(65536), rng.randrange(65536))
-
-    def test_signed(self):
-        # -3 * 7 = -21: the low word is right for two's complement operands.
-        self.assertEqual(self.check(0xFFFD, 7).hl, 0x10000 - 21)
-
-    def test_keeps_multiplicand(self):
-        self.assertEqual(self.m.call('RT_MUL16', hl=5, de=1234).de, 1234)
-
-    def test_time_is_bounded(self):
-        worst = max(self.check(a, 0xFFFF).ticks for a in (0, 0xFFFF, 0xAAAA))
+    def test_mul16_time(self):
+        worst = max(self.m.call('SB_MUL16', hl=a, de=0xFFFF).ticks for a in (0, 0xFFFF, 0xAAAA))
         self.assertLess(worst, 1000)
+
+    def test_umul32(self):
+        for a, b in pairs():
+            r = self.m.call('RT_UMUL32', bc=a, de=b)
+            self.assertEqual(r.de << 16 | r.hl, a * b, '%d * %d' % (a, b))
+
+    def test_div16_and_mod16(self):
+        for a, b in pairs():
+            if b == 0:
+                continue
+            q, rem = divide(a, b)
+            r = self.m.call('SB_DIV16', hl=a, de=b)
+            self.assertEqual((r.hl, r.de), (q, rem), '%d / %d' % (signed(a), signed(b)))
+            self.assertEqual(self.m.call('SB_MOD16', hl=a, de=b).hl, rem)
+
+    def test_div16_identity(self):
+        # (a / b) * b + (a mod b) = a
+        for a, b in pairs(300):
+            if b == 0:
+                continue
+            r = self.m.call('SB_DIV16', hl=a, de=b)
+            self.assertEqual(word(signed(r.hl) * signed(b) + signed(r.de)), a)
+
+    def test_div16_examples(self):
+        for a, b, q, rem in ((7, 2, 3, 1), (-7, 2, -3, -1), (7, -2, -3, 1), (-7, -2, 3, -1),
+                             (-1000, 7, -142, -6), (32767, 1, 32767, 0), (0, 5, 0, 0)):
+            r = self.m.call('SB_DIV16', hl=word(a), de=word(b))
+            self.assertEqual((signed(r.hl), signed(r.de)), (q, rem), '%d / %d' % (a, b))
+
+    def test_div16_by_zero_returns(self):
+        self.m.call('SB_DIV16', hl=1234, de=0)          # no error, any result
+
+    def test_cmp16(self):
+        for a, b in pairs():
+            r = self.m.call('SB_CMP16', hl=a, de=b)
+            self.assertEqual(r.zero, a == b, '%d ? %d' % (signed(a), signed(b)))
+            self.assertEqual(r.carry, signed(a) < signed(b), '%d ? %d' % (signed(a), signed(b)))
+
+    def test_neg_abs_sgn(self):
+        for a in EDGES:
+            v = signed(a)
+            self.assertEqual(self.m.call('SB_NEG', hl=a).hl, word(-v))
+            self.assertEqual(self.m.call('SB_ABS', hl=a).hl, word(abs(v)))
+            self.assertEqual(signed(self.m.call('SB_SGN', hl=a).hl), (v > 0) - (v < 0))
+
+    def test_min_max(self):
+        for a, b in pairs(200):
+            low, high = sorted((signed(a), signed(b)))
+            self.assertEqual(signed(self.m.call('SB_MIN', hl=a, de=b).hl), low)
+            self.assertEqual(signed(self.m.call('SB_MAX', hl=a, de=b).hl), high)
+
+
+class Fixed(unittest.TestCase):
+    """12.4: sixteenths in a 16-bit integer."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = Runtime()
+
+    def test_fix_int_rounds_down(self):
+        for value in list(range(-40, 41)) + [signed(e) for e in EDGES]:
+            r = self.m.call('SB_FIXINT', hl=word(value))
+            self.assertEqual(signed(r.hl), value >> 4, value)
+
+    def test_fix_mul(self):
+        rng = random.Random(4)
+        cases = [(16, 16), (24, 40), (-24, 40), (24, -40), (-24, -40), (1, 1), (8, 8), (0, 999)]
+        cases += [(rng.randrange(-700, 700), rng.randrange(-700, 700)) for _ in range(1500)]
+        for a, b in cases:
+            product = abs(a) * abs(b) >> 4              # cut towards zero
+            if (a < 0) != (b < 0):
+                product = -product
+            r = self.m.call('SB_FIXMUL', hl=word(a), de=word(b))
+            self.assertEqual(signed(r.hl), product, '%d * %d' % (a, b))
+
+    def test_fix_mul_examples(self):
+        # 1.5 * 2.5 = 3.75; -0.5 * 0.5 = -0.25
+        self.assertEqual(self.m.call('SB_FIXMUL', hl=24, de=40).hl, 60)
+        self.assertEqual(signed(self.m.call('SB_FIXMUL', hl=word(-8), de=8).hl), -4)
 
 
 if __name__ == '__main__':

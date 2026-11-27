@@ -9,7 +9,13 @@ call a routine by its symbol name, look at the registers and memory after.
     assert r.hl == 42
 
 This is a Z80 with 64K of RAM and nothing else: no firmware, no gate array,
-no banks. Code that calls the firmware belongs in the Caprice32 tests.
+no banks, no interrupts. A firmware entry can be trapped: the Python
+function given for its address runs in its place, and the routine carries
+on as after a RET.
+
+    m.trap(0xBB5A, lambda cpu: text.append(chr(cpu.a)))     # TXT OUTPUT
+
+Whatever depends on the real firmware belongs in the Caprice32 tests.
 The T-state count is that of a plain Z80; a CPC stretches every instruction
 to a multiple of four T-states, so the real figure is somewhat higher.
 
@@ -46,6 +52,7 @@ class Machine:
         self.cpu = z80.Z80Machine()
         self.cpu.set_memory_block(0, bytes(65536))
         self.symbols = {}
+        self.traps = {}
         self.cpu.set_memory_block(DONE, bytes([0x18, 0xFE]))
         self.cpu.set_breakpoint(DONE)
 
@@ -57,6 +64,15 @@ class Machine:
 
     def address(self, target):
         return self.symbols[target.upper()] if isinstance(target, str) else target
+
+    def trap(self, address, handler=None):
+        """Run handler(cpu) in place of the code at address, then return."""
+        self.traps[address] = handler
+        self.cpu.set_breakpoint(address)
+
+    def word(self, address):
+        low, high = self.peek(address, 2)
+        return low | high << 8
 
     def poke(self, address, data):
         self.cpu.set_memory_block(self.address(address), bytes(data))
@@ -86,6 +102,13 @@ class Machine:
             cpu.run()
             if cpu.pc == DONE:
                 break
+            if cpu.pc in self.traps:
+                handler = self.traps[cpu.pc]
+                if handler:
+                    handler(cpu)
+                cpu.pc = self.word(cpu.sp)              # as a RET
+                cpu.sp = (cpu.sp + 2) & 0xFFFF
+                continue
             left = cpu.ticks_to_stop & TICKS_MASK
             if left == 0 or left > max_ticks:       # used up, or gone below zero
                 raise Timeout('%s did not return within %d T-states' % (target, max_ticks))

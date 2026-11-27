@@ -22,7 +22,6 @@ PROBE_TOP equ #ABFF
 WINDOW      equ #4000           ; #4000-#7FFF, where the extra pages appear
 IO_BUFFER   equ #9000           ; 2K for CAS IN OPEN, outside the window
 FILL        equ #A5
-AMSDOS_AREA equ #BE7D           ; -> AMSDOS workspace; its first byte is the drive
 
         macro SHOW label,variable
         ld hl,{label}

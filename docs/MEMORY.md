@@ -26,6 +26,7 @@ been run on a real machine yet; that is part of M8. The programs are
 | 10 | Do interrupts go on while a bank is selected? | Yes. 25 frames waited with `MC WAIT FLYBACK` and `HALT`. |
 | 11 | Can AMSDOS read a file whose name and 2K buffer are in the bank? | Yes. `TEST.TXT` read with `CAS IN CHAR` and compared. |
 | 12 | Does any of this write to the base page under the window? | No. `&4000`–`&7FFF` of the base memory kept its fill byte throughout. |
+| 13 | Does the firmware call a frame flyback routine of a program that itself lies under the lower ROM? | Yes, if the routine and its event block are in the central 32K. The runtime copies them to the top of free memory; the M1 demo counts 50 frames as 50 (`make shot`). |
 
 Rows 5 and 6 come from two runs of the probe:
 
@@ -43,15 +44,17 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: bank switching routines, system variables |
-| `&0100–&1FFF` | 7.75K | Runtime library (budget; its real size is known in M3) |
-| `&2000–&ABFB` | 35K | The compiled program, its variables and arrays; the stack at the top, growing down |
+| `&0040–&00FF` | 192 | System page: system variables (9 bytes so far), later the bank switching routines |
+| `&0100–&1FFF` | 7.75K | Runtime library (budget; 664 bytes after M1, its real size is known in M3) |
+| `&2000–&ABE5` | 35K | The compiled program, its variables and arrays; the stack at the top, growing down |
+| `&ABE6–&ABFB` | 22 | The runtime's central area: frame flyback block, its routine, the frame counter |
 | `&ABFC–&B0FF` | 1.25K | AMSDOS |
 | `&B100–&BFFF` | 3.75K | Firmware variables, jumpblocks, the firmware's own stack |
 | `&C000–&FFFF` | 16K | Screen memory |
 
-`&0100` and `&2000` are budgets, to be fixed in M1. The split between
-`&ABFC` and `&B100` is measured (experiment 6).
+`&0100` is fixed. `&2000` is a budget until the runtime is complete. The
+split between `&ABFC` and `&B100` is measured (experiment 6), and the central
+area lies wherever the top of free memory is.
 
 ## The extra 64K
 
@@ -74,11 +77,15 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
    lowers it. The stack starts just above that address.
 3. **The stack is never inside `&4000–&7FFF`.** The firmware's own stack at
    `&BFFA` is not, but its depth is unmeasured; the runtime sets its own.
-4. **Code that switches banks lives outside the window**, in the system page.
+4. **What the firmware calls back must be in the central 32K**
+   (`&4000–&BFFF`). The runtime lies under the lower ROM, where the firmware
+   cannot be counted on to see it, so event routines and their blocks are
+   copied to the top of free memory at start-up.
+5. **Code that switches banks lives outside the window**, in the system page.
    Code inside a bank cannot see another bank or the base page under the window.
-5. **`&C0` is selected whenever the user's program runs.** The IDE restores its
+6. **`&C0` is selected whenever the user's program runs.** The IDE restores its
    own bank only after the program has stopped.
-6. **Firmware and AMSDOS calls are allowed from inside a bank**, with texts,
+7. **Firmware and AMSDOS calls are allowed from inside a bank**, with texts,
    file names and buffers in that same bank (experiments 9 and 11).
 
 ## Not yet measured

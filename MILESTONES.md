@@ -19,7 +19,7 @@ Every milestone ends with something that runs and can be shown.
 | # | Milestone | Size | Depends on | State |
 |---|---|---|---|---|
 | M0 | Infrastructure and toolchain | Small | — | Done, except the licence |
-| M1 | Language specification and runtime core | Medium | M0 | |
+| M1 | Language specification and runtime core | Medium | M0 | Done |
 | M2 | Reference compiler on the PC | Large | M1 | |
 | M3 | Game library and first game | Large | M2 | |
 | M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | |
@@ -46,7 +46,8 @@ of the memory map checked.
       screenshots (`make shot`)
 - [x] Test harness in Python on a Z80 emulator: load a binary, call a routine,
       check registers, memory and T-states (`tools/z80test.py`, `make test`)
-- [x] A "hello" in assembly that loads with `RUN"SB"` and prints through the firmware
+- [x] A "hello" in assembly that loads with `RUN"SB"` and prints through the
+      firmware (its place on the disc is taken in M1 by `src/demo`)
 - [x] Experiments: `HIMEM`, loading at low addresses, banks `&C4–&C7`, code
       running inside a bank with the firmware and AMSDOS active (`make probe`)
 - [x] `docs/MEMORY.md` with the memory map and the findings
@@ -68,26 +69,38 @@ program needs.
 
 Specification:
 
-- [ ] `docs/LANGUAGE.md`: grammar (EBNF), types, label rules, operator
+- [x] `docs/LANGUAGE.md`: grammar (EBNF), types, label rules, operator
       precedence, list of errors
-- [ ] `docs/TOKENS.md`: the token table, shared by the editor and both compilers
-- [ ] `docs/CODEGEN.md`: register conventions, calling the runtime, the code
-      pattern for each statement
-- [ ] The fixed-point format decided, with its cost measured
+- [x] `docs/TOKENS.md`: the token table, shared by the editor and both
+      compilers, written from `src/tokens.def`; a reference tokenizer in
+      Python (`tools/sbtokens.py`)
+- [x] `docs/CODEGEN.md`: register conventions, calling the runtime, the code
+      pattern for each statement the runtime supports so far
+- [x] The fixed-point format decided, with its cost measured: 12.4 (`make costs`)
 
 Runtime:
 
-- [ ] Start-up (`KL ROM WALK`, top of memory, stack), exit, jump table at fixed
+- [x] Start-up (`KL ROM WALK`, top of memory, stack), exit, jump table at fixed
       positions
-- [ ] 16-bit arithmetic: multiplication (done in M0), division, remainder,
-      signed comparisons
-- [ ] Printing a number and a string, `locate`, `cls`
-- [ ] `mode`, `ink`, `border`, `pen`, `paper`, `frame`
-- [ ] `rnd`, `abs`, `sgn`, `min`, `max`
-- [ ] Unit tests for every routine, with boundary values
+- [x] 16-bit arithmetic: multiplication, division, remainder, signed comparisons
+- [x] Printing a number and a string, `locate`, `cls`
+- [x] `mode`, `ink`, `border`, `pen`, `paper`, `frame`, `pause`, `time`
+- [x] `rnd`, `randomize`, `abs`, `sgn`, `min`, `max`
+- [x] Fixed point: multiplication, whole part
+- [x] Unit tests for every routine, with boundary values. `frame` and `pause`
+      need interrupts and are tried only in Caprice32
 
 **Done when:** a program written by hand in assembly, following `CODEGEN.md`
 and calling only the runtime, runs correctly in the emulator.
+
+**Outcome:** `examples/m1demo.sb`, compiled by hand as `src/demo/demo.asm`,
+prints what it should in Caprice32 (`make shot`), fifty frames counted as
+fifty. The runtime is 664 bytes. Three names of the first design changed so
+that `draw`, `off` and `map` stay free for programs: `sprites`, `spriteoff`,
+`drawmap`. One thing seen: in Mode 1, placing the cursor and printing 27
+characters through the firmware took four frames. A game cannot print much
+that way while it moves, which the editor's own text renderer (M4) will also
+serve.
 
 ---
 
@@ -95,7 +108,8 @@ and calling only the runtime, runs correctly in the emulator.
 
 **Goal:** `sbc game.sb -o game.dsk` produces a program for the CPC.
 
-- [ ] Lexer/tokenizer according to `TOKENS.md`
+- [x] Tokenizer according to `TOKENS.md` (done in M1)
+- [ ] Lexer over stored lines
 - [ ] Parser with error messages that give line and column
 - [ ] First pass: labels, variables, constants, code sizes
 - [ ] Second pass: code generation
@@ -125,10 +139,10 @@ while the compiler is still in Python.
 
 - [ ] Table of screen line addresses for the three modes
 - [ ] `blit`, `blitm`, `blitx`, clipped at the edges of the screen
-- [ ] Sprite manager: `sprite`, `sprite off`, `sprites draw`, saving and
+- [ ] Sprite manager: `sprite`, `spriteoff`, `sprites`, saving and
       restoring the background
 - [ ] `collide(a,b)`
-- [ ] Tiles: `tileset`, `tile`, `map draw`, `mapget`
+- [ ] Tiles: `tileset`, `tile`, `drawmap`, `mapget`
 - [ ] `key(n)` with a direct keyboard scan, `joy(n)`, `inkey$`
 - [ ] `sound`, `env`, simple sound effects (`sfx`)
 - [ ] Fixed point, and `sin`/`cos` from a table

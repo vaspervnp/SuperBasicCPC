@@ -2,7 +2,10 @@
 #   make          assemble build/sb.dsk
 #   make run      boot it in Caprice32 (RUN"SB")
 #   make shot     boot it headless and save a screenshot in build/shots
-#   make test     the runtime routines in a Z80 emulator
+#   make test     the runtime routines in a Z80 emulator; the documents
+#                 that are checked against the code
+#   make costs    T-states of the runtime routines
+#   make tokens   write the keyword table of docs/TOKENS.md from src/tokens.def
 #   make probe    the memory experiments of docs/MEMORY.md: build/probe.dsk
 #                 run headless three ways, one screenshot each
 #   make clean
@@ -19,7 +22,7 @@ BUILD   := build
 DSK     := $(BUILD)/sb.dsk
 SHOTS   := $(abspath $(BUILD))/shots
 
-.PHONY: all run shot test probe clean
+.PHONY: all run shot test costs tokens probe clean
 all: $(DSK)
 
 # $(call asm,source,binary,symbols[,more options])
@@ -35,9 +38,17 @@ define shot
 	@ls $(SHOTS)/$(3)/*.png
 endef
 
-# --- the disc ---------------------------------------------------------------
+# --- the runtime library and the disc ----------------------------------------
 
-$(BUILD)/SB.BIN: src/hello/hello.asm src/firmware.inc
+RUNTIME_SRC := $(wildcard src/runtime/*.asm src/runtime/*.inc) src/firmware.inc
+RUNTIME     := $(BUILD)/runtime/runtime.bin
+
+$(RUNTIME): $(RUNTIME_SRC)
+	$(call asm,src/runtime/runtime.asm,$@,$(BUILD)/runtime/runtime.sym)
+
+# SB.BIN is the runtime at #0100 with a program at #2000, as a compiler
+# will write it. For now the program is the hand-compiled src/demo/demo.asm.
+$(BUILD)/SB.BIN: src/demo/demo.asm $(RUNTIME_SRC)
 	$(call asm,$<,$@,$(BUILD)/sb.sym)
 
 $(DSK): $(BUILD)/SB.BIN tools/dsk_ext.py
@@ -54,13 +65,14 @@ shot: $(DSK)
 
 # --- tests in a Z80 emulator ------------------------------------------------
 
-TEST_BINS := $(patsubst tests/asm/%.asm,$(BUILD)/test/%.bin,$(wildcard tests/asm/*.asm))
-
-$(BUILD)/test/%.bin: tests/asm/%.asm $(wildcard src/runtime/*.asm)
-	$(call asm,$<,$@,$(BUILD)/test/$*.sym)
-
-test: $(TEST_BINS)
+test: $(RUNTIME)
 	$(PYTHON) -m unittest discover -s tests
+
+costs: $(RUNTIME)
+	$(PYTHON) tools/costs.py
+
+tokens:
+	$(PYTHON) tools/sbtokens.py --doc
 
 # --- memory experiments -----------------------------------------------------
 

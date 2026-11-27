@@ -1,26 +1,35 @@
 ; SuperBasic CPC - firmware jumpblock entries and hardware ports (CPC 6128)
 
-KM_WAIT_CHAR    equ #BB06
-TXT_OUTPUT      equ #BB5A
-SCR_SET_MODE    equ #BC0E
-SCR_SET_INK     equ #BC32
-SCR_SET_BORDER  equ #BC38
-CAS_IN_OPEN     equ #BC77
-CAS_IN_CLOSE    equ #BC7A
-CAS_IN_ABANDON  equ #BC7D
-CAS_IN_CHAR     equ #BC80
-CAS_IN_DIRECT   equ #BC83
-KL_ROM_WALK     equ #BCCB
-KL_INIT_BACK    equ #BCCE
-MC_WAIT_FLYBACK equ #BD19
+KM_WAIT_CHAR      equ #BB06
+TXT_OUTPUT        equ #BB5A
+TXT_CLEAR_WINDOW  equ #BB6C
+TXT_SET_CURSOR    equ #BB75
+TXT_SET_PEN       equ #BB90
+TXT_SET_PAPER     equ #BB96
+SCR_SET_MODE      equ #BC0E
+SCR_SET_INK       equ #BC32
+SCR_SET_BORDER    equ #BC38
+CAS_IN_OPEN       equ #BC77
+CAS_IN_CLOSE      equ #BC7A
+CAS_IN_ABANDON    equ #BC7D
+CAS_IN_CHAR       equ #BC80
+CAS_IN_DIRECT     equ #BC83
+KL_ROM_WALK       equ #BCCB
+KL_INIT_BACK      equ #BCCE
+KL_NEW_FRAME_FLY  equ #BCD7
+KL_DEL_FRAME_FLY  equ #BCDD
+MC_WAIT_FLYBACK   equ #BD19
 
-AMSDOS_ROM      equ 7
+AMSDOS_ROM        equ 7
+AMSDOS_AREA       equ #BE7D     ; -> AMSDOS workspace; its first byte is the drive
+
+FIRMWARE_TOP      equ #B0FF     ; last byte a program may offer to KL ROM WALK
 
 ; Gate array / PAL RAM configuration, written to port #7Fxx.
 ; #C0 is the base 64K; #C4-#C7 map extra pages 0-3 at #4000-#7FFF.
-GA_PORT         equ #7F00
-RAM_BASE        equ #C0
-RAM_BANK4       equ #C4
-RAM_BANK5       equ #C5
-RAM_BANK6       equ #C6
-RAM_BANK7       equ #C7
+GA_PORT           equ #7F00
+RAM_BASE          equ #C0
+RAM_BANK4         equ #C4
+RAM_BANK5         equ #C5
+RAM_BANK6         equ #C6
+RAM_BANK7         equ #C7

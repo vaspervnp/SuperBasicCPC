@@ -1,0 +1,30 @@
+' M1 demo: the runtime core.
+' There is no compiler yet: src/demo/demo.asm is this program compiled by
+' hand, following docs/CODEGEN.md.
+
+mode 1
+border 1 : ink 0,1 : ink 1,24 : ink 2,20 : ink 3,6
+pen 1 : locate 1,1 : print "SuperBasic CPC - M1 runtime core"
+
+pen 2
+for i = 1 to 5
+  locate 1, i + 2
+  n = -i * 1000
+  print i; " * 7 = "; i * 7; "   "; n; " / 7 = "; n / 7; " rem "; n mod 7
+next
+
+locate 1,9 : print "rnd(100): ";
+for i = 1 to 8 : print rnd(100); " "; : next
+
+t = time
+for i = 1 to 50 : frame : next
+d = time - t
+locate 1,11 : print "50 frames, time went on by "; d
+
+gosub finish
+:forever
+goto forever
+
+:finish
+locate 1,13 : pen 3 : print "DONE"
+return

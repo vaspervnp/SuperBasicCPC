@@ -1,0 +1,150 @@
+; SuperBasic CPC runtime - start-up, exit, the frame counter
+
+; A few bytes the firmware must reach whatever the ROM state, so they
+; cannot stay down here under the lower ROM. They are copied to the top
+; of free memory, in the central 32K, and the stack starts below them.
+RT_C_BLOCK      equ 0           ; frame flyback block for KL NEW FRAME FLY
+RT_C_TICK       equ 12          ; the event routine
+RT_C_COUNT      equ 20          ; word: frames since start-up
+RT_CENTRAL_SIZE equ 22
+
+; rt_start: entry for RUN". The firmware has shut the background ROMs
+; down; bring them back (AMSDOS among them), keeping the current drive.
+rt_start:
+        ld hl,(AMSDOS_AREA)
+        ld a,(hl)
+        cp 2
+        jr c,rt_start_drive
+        xor a
+rt_start_drive:
+        push af
+        ld de,SYS_PAGE
+        ld hl,FIRMWARE_TOP
+        call KL_ROM_WALK
+        ex de,hl                ; DE = last free byte
+        pop af
+        ld hl,(AMSDOS_AREA)
+        ld (hl),a
+        ex de,hl
+        ld de,rt_reset
+        ; fall through
+
+; rt_run: entry when the ROMs are already set up (from the IDE).
+; In:  HL = last free byte, DE = where END goes
+rt_run:
+        ld (rt_mem_top),hl
+        ld (rt_exit),de
+        ld de,1-RT_CENTRAL_SIZE
+        add hl,de               ; HL = the central area
+        ld sp,hl
+
+        push hl
+        ex de,hl
+        ld hl,rt_central_image
+        ld bc,RT_CENTRAL_SIZE
+        ldir
+        pop ix                  ; IX = the central area
+
+        push ix
+        pop hl
+        ld de,RT_C_COUNT
+        add hl,de               ; HL = the counter
+        ld (rt_time_ptr),hl
+        ld (ix+RT_C_TICK+1),l
+        ld (ix+RT_C_TICK+2),h
+        ld (ix+RT_C_TICK+5),l
+        ld (ix+RT_C_TICK+6),h
+
+        push ix
+        pop hl
+        ld de,RT_C_TICK
+        add hl,de
+        ex de,hl                ; DE = the event routine
+        push ix
+        pop hl                  ; HL = the frame flyback block
+        ld bc,#8100             ; asynchronous event, near address
+        call KL_NEW_FRAME_FLY
+
+        ld hl,RT_SEED_DEFAULT
+        ld (rt_seed),hl
+        ld a,1                  ; the mode the firmware starts in
+        ld (rt_mode_now),a
+        jp PROGRAM_START
+
+; What goes to the central area. The two addresses in the routine are
+; filled in by rt_run.
+rt_central_image:
+        defs RT_C_TICK-RT_C_BLOCK
+        ld hl,(0)
+        inc hl
+        ld (0),hl
+        ret
+        defw 0
+rt_central_image_end:
+        assert rt_central_image_end-rt_central_image==RT_CENTRAL_SIZE
+
+; rt_end: the END statement, and the end of the program text.
+rt_end:
+        ld hl,(rt_mem_top)
+        ld de,1-RT_CENTRAL_SIZE
+        add hl,de
+        call KL_DEL_FRAME_FLY
+        ld hl,(rt_exit)
+        jp (hl)
+
+; A program on its own has nothing to return to.
+rt_reset:
+        rst 0
+
+; rt_clear: fill memory with zero (a program's variables at start-up).
+; In:  HL = first byte, BC = length
+; Destroys: AF, BC, DE, HL
+rt_clear:
+        ld a,b
+        or c
+        ret z
+        ld (hl),0
+        dec bc
+        ld a,b
+        or c
+        ret z
+        ld d,h
+        ld e,l
+        inc de
+        ldir
+        ret
+
+; rt_frame: wait for the next frame flyback.
+; Destroys: AF, HL
+rt_frame:
+        ld hl,(rt_time_ptr)
+        ld a,(hl)
+rt_frame_wait:
+        halt
+        cp (hl)
+        jr z,rt_frame_wait
+        ret
+
+; rt_pause: wait HL frames.
+; Destroys: AF, HL
+rt_pause:
+        ld a,h
+        or l
+        ret z
+        push hl
+        call rt_frame
+        pop hl
+        dec hl
+        jr rt_pause
+
+; rt_time: HL = frames since start-up (wraps at 65536).
+; Destroys: AF
+rt_time:
+        ld hl,(rt_time_ptr)
+        di
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ei
+        ld l,a
+        ret

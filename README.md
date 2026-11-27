@@ -4,10 +4,11 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 is done: the toolchain builds a disc that runs in an emulator,
-> and the memory map has been checked there (see [docs/MEMORY.md](docs/MEMORY.md)).
-> The language, the editor and the compiler do not exist yet. This document
-> describes what will be built; the order is in [MILESTONES.md](MILESTONES.md).
+> **Status:** M0 and M1 are done. The language is specified, the core of the
+> run-time library is written and tested, and a program compiled by hand runs
+> on the emulated machine. There is no compiler and no editor yet, so nothing
+> can be written in SuperBasic and run. This document describes what will be
+> built; the order is in [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
 
@@ -26,7 +27,7 @@ x = 76 : y = 170
   if j and JOY_RIGHT then x = x + SPEED
   if j and JOY_FIRE  then gosub shoot
   sprite 0, @ship, x, y
-  sprites draw
+  sprites
   goto mainloop
 
 :shoot
@@ -68,8 +69,8 @@ A label is defined with `:name` at the start of a line and used with
 
 ## The language
 
-A summary of what version 1.0 aims for. The full specification (grammar, token
-table, error messages) will be written as `docs/LANGUAGE.md` in milestone M1.
+A summary of what version 1.0 aims for. The specification, with the grammar
+and the error messages, is [docs/LANGUAGE.md](docs/LANGUAGE.md).
 
 ### Labels
 
@@ -88,7 +89,7 @@ table, error messages) will be written as `docs/LANGUAGE.md` in milestone M1.
 |---|---|---|---|
 | 16-bit integer | `x` or `x%` | −32768…32767 | The default |
 | Byte | `byte lives` | 0…255 | Counters, map cells; 8-bit operations are clearly faster on a Z80 |
-| Fixed point | `vx!` | 16 bits, 12.4 format (to be settled) | Smooth movement in fractions of a pixel |
+| Fixed point | `vx!` | −2048…2047.9375 in sixteenths | Smooth movement in fractions of a pixel |
 | String | `name$` | up to 255 characters, fixed capacity | Texts, scores |
 | Arrays | `dim a(99)`, `dim byte map(39,24)` | 1 or 2 dimensions | Maps, lists of enemies |
 | Constants | `const MAXEN = 8` | — | Replaced at compile time, at no cost |
@@ -116,8 +117,8 @@ not radians.
 | Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle) |
 | Timing | `frame` (wait for flyback), `time` (frame counter), `pause n` |
 | Sprites, low level | `blit img,x,y` (opaque), `blitm` (masked), `blitx` (XOR) |
-| Sprites, manager | `sprite n,img,x,y`, `sprite n off`, `sprites draw` (saves and restores the background), `collide(a,b)` |
-| Tiles | `tileset`, `tile x,y,n`, `map draw`, `mapget(x,y)` |
+| Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)` |
+| Tiles | `tileset`, `tile x,y,n`, `drawmap`, `mapget(x,y)` |
 | Input | `key(n)` (direct keyboard scan), `joy(n)`, `inkey$` |
 | Sound | `sound channel,period,volume`, `env`, `sfx`; music playback later |
 | Data | `data`/`read`/`restore label`, `incbin "file"`, `load`/`save` |
@@ -147,7 +148,8 @@ in M7.
   one chosen. It replaces the `LIST 1000` of classic BASIC.
 - Block marking, cut, copy and paste (with the `COPY` key), search and replace.
 - Every line is **turned into tokens** as the cursor leaves it: less memory,
-  faster compilation, keywords shown uniformly.
+  faster compilation, keywords shown uniformly
+  ([docs/TOKENS.md](docs/TOKENS.md)).
 - On a compile or run-time error the cursor goes to the line at fault, with the
   message on the status line.
 
@@ -199,7 +201,9 @@ Proposed keys (numeric keypad `f0`–`f9`):
 
 A simple accumulator model: the result of every expression in `HL` (or `A` for
 bytes), the second operand in `DE`, temporaries on the stack. Simple operations
-are written inline; complex ones call the runtime.
+are written inline; complex ones call the runtime through a jump table at fixed
+addresses. [docs/CODEGEN.md](docs/CODEGEN.md) has the conventions and the code
+for each statement.
 
 ```
 x = x + 1          →   ld hl,(x) : inc hl : ld (x),hl
@@ -220,8 +224,9 @@ table of the compiler's, so it costs nothing at run time.
 ### Memory map
 
 The findings behind this map, and what is still unmeasured, are in
-[docs/MEMORY.md](docs/MEMORY.md). The addresses of the runtime and of the
-program's start are budgets until M1 fixes them.
+[docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` for good. The
+program's start at `&2000` is a budget: the runtime is under 1K so far and
+will be measured again when the game library is in (M3).
 
 The base 64K (the same layout from the editor and in a stand-alone binary):
 
@@ -231,7 +236,8 @@ The base 64K (the same layout from the editor and in a stand-alone binary):
 | `&0040–&00FF` | System page: bank switching, system variables |
 | `&0100–&1FFF` | Runtime library (a budget of 8K) |
 | `&2000– →` | The compiled program, then its variables and arrays |
-| `← –&ABFB` | Stack, growing down from the top of free memory |
+| `← –&ABE5` | Stack, growing down |
+| `&ABE6–&ABFB` | The frame counter and what the firmware needs to keep it |
 | `&ABFC–&BFFF` | AMSDOS and the firmware's areas |
 | `&C000–&FFFF` | Screen memory |
 
@@ -272,7 +278,9 @@ SuperBasic is written on a PC and tested in an emulator.
 make          build/sb.dsk
 make run      boot it in Caprice32 with RUN"SB"
 make shot     boot it headless, screenshot in build/shots
-make test     runtime routines in a Z80 emulator
+make test     runtime routines in a Z80 emulator; documents checked against code
+make costs    T-states of the runtime routines
+make tokens   write the keyword table of docs/TOKENS.md
 make probe    the memory experiments of docs/MEMORY.md
 ```
 
@@ -285,25 +293,29 @@ SuperBasicCPC/
 ├── README.md
 ├── MILESTONES.md
 ├── Makefile
-├── docs/          memory map; later the language, tokens, code generation
+├── docs/          language, tokens, code generation, memory map
 ├── src/
 │   ├── firmware.inc   firmware entries and hardware ports
+│   ├── tokens.def     the keyword tokens
 │   ├── runtime/       run-time library (Z80)
-│   ├── hello/         the M0 test program
+│   ├── demo/          a program compiled by hand, on the disc as SB.BIN
 │   └── probe/         the memory experiments
-├── tools/         disc and emulator scripts, the Z80 test harness
-└── tests/         unit tests and their assembly images
+├── examples/      SuperBasic programs
+├── tools/         disc and emulator scripts, Z80 test harness, tokenizer
+└── tests/         unit tests
 ```
 
-To come: `src/ide/`, `src/compiler/`, `src/loader/`, `examples/`, and the
-reference compiler in `tools/`.
+To come: `src/ide/`, `src/compiler/`, `src/loader/`, and the reference compiler
+in `tools/`.
 
 ## Open questions
 
 Decisions to be closed by measuring, not on paper:
 
-1. **Fixed-point format** (12.4 or another): depends on the cost of converting
-   to an integer and on the range coordinates need.
+1. **Is the plain code fast enough?** The patterns of `docs/CODEGEN.md` are
+   the simple ones. A general multiplication takes about 850 T-states and a
+   signed comparison 82; M2 measures whole programs against Locomotive BASIC
+   and decides what must be written in line.
 2. **Does the IDE fit in two banks?** The budget is 16K for the editor and 16K
    for the compiler together with its symbol table. If not, the room for source
    shrinks or a memory expansion is required.
