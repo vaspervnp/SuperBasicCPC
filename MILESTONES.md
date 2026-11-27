@@ -359,20 +359,28 @@ What is not as the plan had it, or was learned on the way:
 **Goal:** what a larger game needs. Each item stands alone; the order will
 follow what the demo games ask for.
 
-- [ ] `proc`/`endproc` with parameters and local variables
-- [ ] Local labels `:.name`
-- [ ] The full set of string functions
-- [ ] `env` and `sfx`: envelopes and sound effects
-- [ ] `load` and `save` of memory to disc
+- [x] `proc`/`endproc` with parameters and local variables
+- [x] Local labels `:.name`
+- [x] The full set of string functions: `left$`, `right$`, `mid$`, `val`,
+      arrays of strings
+- [x] `env` and `sfx`: envelopes and sound effects, played by the frame
+      interrupt ([docs/SOUND.md](docs/SOUND.md)). Not listened to yet
+- [x] `load` and `save` of memory to disc, and `@name(i)` for the address
+      of an element of an array, so that a file has somewhere to go
 - [ ] A text printer of the runtime's own, several times faster than the
       firmware's
 - [ ] `line` that steps along the screen instead of setting pixels
-- [ ] `every n gosub label` and `after n gosub label` on the interrupts
+- [x] `every n gosub label` and `after n gosub label`. The interrupt counts
+      the frames; the subroutine is called from `frame`, between two
+      statements, because the runtime and the firmware cannot be entered
+      again from an interrupt
 - [ ] Data in the extra banks (`bank`), with memory expansions supported
 - [ ] Sprites with pixel accuracy (pre-shifted)
 - [ ] Double buffering with screen swapping
 - [ ] Scrolling the screen through the CRTC
-- [ ] Music playback from a tracker
+- [ ] Music playback from a tracker. `music` plays tunes of three channels
+      in the project's own format, written as text and converted by
+      `tools/sbmusic.py`; nothing reads the files of a tracker
 - [ ] `include "file"` for programs in several files
 - [ ] Demo game 2 (with scrolling and music)
 

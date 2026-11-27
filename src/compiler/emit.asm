@@ -141,7 +141,9 @@ cpb_done:
 ; --- the compiler's own labels ------------------------------------------------
 ;
 ; Numbered in the order they are made, which is the same in both passes.
-; The address of label n is the word at CMP_END - 2(n + 1).
+; Their addresses are kept in base memory, among the names: 128 of them
+; to a block of 256 bytes, taken when the first of them is made.
+; c_inner_dir has the blocks.
 
 ; c_new_label: Out: HL = a new label. Destroys: AF, DE
 c_new_label:
@@ -152,27 +154,53 @@ c_new_label:
         ld a,(c_pass)
         dec a
         jr nz,cnw_done
-        ld hl,(c_inner_low)
         dec hl
-        dec hl
-        ld de,(c_heap)
-        or a
-        sbc hl,de
+        ld a,l
+        and 127
+        jr nz,cnw_done          ; its block is there
+        add hl,hl               ; H = the number of the block
+        ld a,h
+        cp INNER_BLOCKS
+        jp nc,c_names_full
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,(c_heap)
+        dec h                   ; 256 bytes below the names
+        ld a,h
+        cp CMP_END/256
         jp c,c_names_full
+        ld (c_heap),hl
+        push hl
+        ld hl,c_inner_dir
         add hl,de
-        ld (c_inner_low),hl
+        pop de
+        ld (hl),e
+        inc hl
+        ld (hl),d
 cnw_done:
         pop hl
         ret
 
-; HL = where the address of label HL is kept. Destroys: F, DE
+; HL = where the address of label HL is kept. Destroys: AF, DE
 c_inner_slot:
-        inc hl
+        ld a,l
+        and 127
+        add a,a
+        ld e,a                  ; where in its block
         add hl,hl
-        ex de,hl
-        ld hl,CMP_END
-        or a
-        sbc hl,de
+        ld l,h                  ; the number of the block
+        ld h,0
+        add hl,hl
+        ld a,e
+        ld de,c_inner_dir
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld l,a
+        ld h,0
+        add hl,de
         ret
 
 ; c_place: label HL is here.

@@ -135,7 +135,8 @@ garbage collection: nothing a program does with strings can pause it.
 
 `dim a(99)` declares 100 integers, `a(0)` to `a(99)`. Two dimensions:
 `dim m(39,24)`. The bounds are constants. An array of bytes: `dim byte m(39,24)`.
-An array of fixed-point numbers: `dim v!(15)`. Arrays of strings are M7.
+An array of fixed-point numbers: `dim v!(15)`. An array of strings: `dim n$(9)`
+(section 7).
 
 Subscripts are checked only in debug mode (section 9).
 
@@ -474,8 +475,10 @@ from 0 to 15. With `frames` (1 to 255) the tone stops by itself after so
 many frames; without, it sounds until the channel is given another. A
 period or a volume of 0 is silence.
 
-The frames are counted by `frame` and `pause`: a tone with a length ends
-only in a program that waits for frames.
+The frames are real ones: the interrupt counts them, so a tone with a
+length ends on time whatever the program is doing. (Before M7 they were
+counted by `frame` and `pause`.) Envelopes, effects and music are in
+section 7.
 
 ### Fixed point and angles
 
@@ -500,11 +503,171 @@ everything moves at half speed for that turn. Three things to know:
 
 ## 7. Later additions (M7)
 
-`proc name(parameters)` … `endproc` with `local` variables; local labels
-`:.name`; arrays of strings; `left$`, `right$`, `mid$`, `val`;
-`every n gosub name` and `after n gosub name`; `bank`; `include "FILE"`; `music`;
-`env` and `sfx` for sound with envelopes and effects; `load "FILE", address`
-and `save "FILE", address, length`.
+### Procedures
+
+[examples/procs.sb](../examples/procs.sb) uses what this section describes;
+it is on the editor's disc as `PROCS.SB`.
+
+![examples/procs.sb, compiled and run from the editor](img/procs.png)
+
+```basic
+explode x, y - 4              ' a call: the name, then the arguments
+
+proc explode(px, py)
+  local i
+  for i = 0 to 3 : plot px + i, py, 3 : next
+endproc
+```
+
+| Statement | |
+|---|---|
+| `proc name[(parameters)]` | Begins a procedure. First on its line, and not inside a block or another procedure. |
+| `endproc` | Ends it: the program goes on after the call. |
+| `return` | Leaves it at once. |
+| `local name, ...` | Variables of the procedure's own, of the type their names say. |
+| `local byte name, ...` | Bytes of its own. |
+| `local dim ...` | Arrays and strings with a capacity of its own, written as after `dim`. |
+| `name [argument, ...]` | Calls the procedure: a statement that begins with its name. |
+
+- A **parameter** is a name with its type mark, or `byte` and a name:
+  `proc tell(n, speed!, text$, byte pen)`. A call gives as many arguments as
+  there are parameters, each of a kind its parameter can be assigned.
+- A procedure may be called before the line it is on. A program that comes
+  down to a `proc` line goes on after its `endproc`: procedures can stand
+  anywhere, with no `end` before them.
+- Inside a procedure, a parameter or a `local` name is the procedure's own:
+  the program may have a variable of the same name, and so may every other
+  procedure. Any other name is the program's, as everywhere else. A `local`
+  counts from its line on.
+- Parameters and locals are **static**, like every variable: each has one
+  place in memory. A procedure that calls itself, straight or through
+  another, writes over its own parameters; and a local keeps what it held
+  from one call to the next (zero at the start of the program).
+- The arguments are stored one by one in the order written, each as soon as
+  it is worked out.
+- The name of a procedure is a label too: `gosub name` calls it without
+  storing arguments. It cannot be the name of a variable, an array or a
+  constant.
+- A procedure gives no value back: it leaves what it found in a variable of
+  the program.
+
+### Labels of a procedure's own
+
+A label written with a dot, `:.again`, belongs to the procedure its line is
+in, and `goto .again`, `gosub .again`, `restore .again` and `@.again` mean
+that one. Each procedure may have its own `.again`; the lines outside all
+procedures share one more set of them.
+
+### Parts of strings, and numbers in them
+
+| Function | Gives |
+|---|---|
+| `left$(s$, n)` | The first `n` characters |
+| `right$(s$, n)` | The last `n` |
+| `mid$(s$, p)` | From character `p` on; the first is 1 |
+| `mid$(s$, p, n)` | `n` characters from character `p` on |
+| `val(s$)` | The whole number `s$` begins with: spaces, a `-`, decimal digits. 0 if there are no digits |
+
+Asking for more than there is gives what there is; a count below 1 gives the
+empty string, and a place below 1 is the first. These three put their string
+in a buffer of the runtime's own, another than the one strings are joined
+in, so they can be parts of a joined string and can take one apart:
+`"<" + mid$(a$ + b$, 2, 3) + ">"`. What says *how much* (`n`, `p`) may not
+itself join strings or take a part of one: `left$(a$, len(b$ + c$))` is the
+error *String expression too complex*. Like any string that is not a
+variable or a literal, they can be compared only with one that is.
+
+### Arrays of strings
+
+`dim n$(9)` declares ten strings of capacity 40, `n$(0)` to `n$(9)`;
+`dim n$(9) * 12` ten of capacity 12. An array of strings has one dimension.
+Each string takes its capacity and one byte, so the first is 410 bytes and
+the second 130. An element is used like any string variable: assigned,
+read with `read`, compared, joined, given to a procedure.
+
+### Timers
+
+| Statement | |
+|---|---|
+| `every n gosub name` | From `n` frames from now on, every `n` frames, the subroutine `name` is called. |
+| `after n gosub name` | It is called once, `n` frames from now. |
+| `every 0 gosub name`, `after 0 gosub name` | It is no longer called. |
+
+```basic
+every 100 gosub new_enemy     ' one more every two seconds
+:mainloop
+  frame : sprites
+  ...
+  goto mainloop
+:new_enemy
+  ...
+  return
+```
+
+- The subroutine is called **from `frame`** (and from `pause`, which waits
+  with it) when its time has come: between two statements of the program,
+  never in the middle of one. A program that does not come to a `frame`
+  does not have its timers served. The interrupt only counts the frames:
+  neither the runtime nor the firmware can be entered a second time from
+  an interrupt, so it cannot call a subroutine of the program itself.
+- There are eight timers. A subroutine has one: `every` or `after` with a
+  subroutine that has a timer already sets that timer anew. With all eight
+  in use, one more is not started.
+- `name` is any label: one of a procedure's own (`.name`), or the name of a
+  procedure that takes no parameters.
+- A periodic timer keeps its beat: called late, it is next due a period
+  after it *was* due. If the program was away for longer than a period,
+  what was missed is not made up: the next call is a period from now.
+- While the subroutines of the timers run, the timers are not looked at
+  again: a subroutine may itself use `frame`.
+- `n` is a number of frames, 1 to 32767; 50 are a second.
+
+### Sound
+
+| Statement | |
+|---|---|
+| `env n, attack, decay, sustain, release` | Sets envelope `n` (1 to 7): frames up to the full volume, frames down to the level `sustain` (0 to 15), and frames from that to silence when the note ends. |
+| `sfx channel, address` | Channel 1, 2 or 3 plays the sound effect at `address`, over the music. `sfx channel, 0` stops it. |
+| `music address` | Plays the tune at `address`, round and round, while the program runs. `music 0` stops it. |
+
+A tune and an effect are bytes in the program, written with
+`tools/sbmusic.py` from a text of notes. [SOUND.md](SOUND.md) has the
+whole of it: the voices, the envelopes, the bytes, the tool, the cost.
+
+### Files, and where an array is
+
+| Statement | |
+|---|---|
+| `load name$, address` | The file of that name goes into memory from `address` on: all of it. |
+| `save name$, address, length` | `length` bytes of memory from `address` on become a file of that name. |
+
+`@name(i)` is the address of the element `i` of the array `name` (of any
+kind; `@m(i, j)` for two dimensions), as `@name` is the address of a label:
+
+```basic
+dim byte level(799)
+load "LEVEL" + str$(n) + ".BIN", @level(0)
+save "SCORES.DAT", @best(0), 20       ' ten integers
+load "TITLE.SCR", &C000               ' a whole screen: 16K
+```
+
+- The name is any string, as AMSDOS takes it: `"A:NAME.EXT"`.
+- `save` writes a binary file (with an AMSDOS header). `load` reads such a
+  file as it is, and any other byte by byte to its end; where the file was
+  saved from does not matter, only where `load` says.
+- Nothing checks that what is loaded fits where it goes.
+- AMSDOS needs 2K of memory while a file is open. They are taken just
+  below the stack: a program must leave 2.5K free there, above its
+  variables and what its sprites cover.
+- A file that is not there, a disc that is full, no room for the 2K: a
+  program run from the editor stops with error 55; a program on its own
+  goes on, with nothing loaded or saved. AMSDOS writes its own message on
+  the screen.
+
+### Still to come
+
+`bank`; `include "FILE"`. Until
+then they are the error *Not in this version yet*.
 
 ## 8. Grammar
 
@@ -513,12 +676,19 @@ A keyword and a name next to each other are separated by a space.
 
 ```ebnf
 program     = { line } ;
-line        = [ ":" name ] [ statements ] [ "'" text ] ;
+line        = [ ":" label ] [ statements ] [ "'" text ] ;
 statements  = statement { ":" statement } ;
+label       = [ "." ] name ;
 
 statement   = [ "let" ] target "=" expr
-            | "goto" name | "gosub" name | "return" | "end"
-            | "on" expr ( "goto" | "gosub" ) name { "," name }
+            | "goto" label | "gosub" label | "return" | "end"
+            | "on" expr ( "goto" | "gosub" ) label { "," label }
+            | ( "every" | "after" ) expr "gosub" label
+            | "load" expr "," expr | "save" expr "," expr "," expr
+            | "proc" name [ "(" [ parameter { "," parameter } ] ")" ] | "endproc"
+            | "local" ( name { "," name } | "byte" name { "," name }
+                      | "dim" [ "byte" ] dimension { "," dimension } )
+            | name [ expr { "," expr } ]            (* the name of a procedure *)
             | "if" expr "then" [ statements [ "else" statements ] ]
             | "elseif" expr "then" | "else" | "endif"
             | "while" expr | "wend"
@@ -531,7 +701,7 @@ statement   = [ "let" ] target "=" expr
             | "dim" [ "byte" ] dimension { "," dimension }
             | "data" item { "," item }
             | "read" target { "," target }
-            | "restore" [ name ]
+            | "restore" [ label ]
             | "bytes" constant { "," constant }
             | "words" constant { "," constant }
             | "incbin" string | "inline" constant { "," constant }
@@ -539,7 +709,9 @@ statement   = [ "let" ] target "=" expr
             | "rem" text
             | command [ expr { "," expr } ] ;
 
-dimension   = name "(" constant [ "," constant ] ")" | name "*" constant ;
+dimension   = name "(" constant [ "," constant ] ")"       (* numbers *)
+            | name [ "(" constant ")" ] [ "*" constant ] ;  (* strings: one of the two at least *)
+parameter   = [ "byte" ] name ;
 item        = constant | string ;
 target      = variable | name "(" expr [ "," expr ] ")" ;
 variable    = name ;
@@ -556,7 +728,8 @@ sum         = modulo { ( "+" | "-" ) modulo } ;
 modulo      = product { "mod" product } ;
 product     = unary { ( "*" | "/" ) unary } ;
 unary       = [ "-" ] primary ;
-primary     = number | string | target | "@" name
+primary     = number | string | target | "@" label
+            | "@" name "(" expr [ "," expr ] ")"
             | function [ "(" expr { "," expr } ")" ]
             | "(" expr ")" ;
 
@@ -568,8 +741,8 @@ string      = '"' { character } '"' ;
 
 `command` is any statement of sections 4 and 6 that is a keyword followed by
 arguments (`mode`, `ink`, `locate`, `poke`, `sprite`, …); `function` is any
-function of sections 5 and 6. An `if` with nothing after `then` opens a block
-closed by `endif`.
+function of sections 5, 6 and 7. An `if` with nothing after `then` opens a
+block closed by `endif`.
 
 ## 9. Errors
 
@@ -607,6 +780,14 @@ cursor there.
 | 25 | Not in this version yet | A part of the language this compiler does not have |
 | 26 | Bad picture row | In `pixels`: not a whole number of screen bytes, or a pen the mode does not have |
 | 27 | Expression too complex | Brackets inside brackets more than 16 deep |
+| 28 | Procedure in the wrong place | `proc` not first on its line, or inside a block or another procedure; `local` outside a procedure |
+
+With procedures, some of the others mean more: 10 is also a procedure, a
+parameter or a `local` named twice; 13 a call with too few or too many
+arguments; 14 an `endproc` with no procedure open, or with a block of the
+procedure still open; 7 the name of a procedure where a value is wanted.
+A compiler looks at all the `proc` lines before anything else, so an error
+in one of them is reported before an error in a line above it.
 
 ### While running, in debug mode
 
@@ -620,6 +801,7 @@ shows the line. A program built to disc (`f9`) is not checked.
 | 52 | Out of data |
 | 53 | Stack full |
 | 54 | Stopped (`ESC`) |
+| 55 | Cannot read or write the file |
 
 `ESC` is looked at where a program can go round again: at a `goto`, a
 `gosub`, the end of a loop, and at `frame` and `pause`. A subscript that is a
@@ -636,10 +818,12 @@ constant is not checked.
 | Nested blocks | 16 |
 | Brackets inside brackets | 16 |
 | Labels in one `on … goto` | 127 |
+| Procedures | 127 |
+| Timers (`every`, `after`) | 8 |
 | Integer | −32768…32767 |
 | Fixed point | −2048…2047.9375 |
 | Sprites | 16 |
 | A picture | 80 screen bytes by 200 lines: the screen |
 | Tiles in a set | 256 |
 | Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |
-| A program compiled on the CPC | 30K, and 3.3K of names and labels ([COMPILER.md](COMPILER.md)) |
+| A program compiled on the CPC | 30K with its names and labels, which have 6.6K at most ([COMPILER.md](COMPILER.md)) |

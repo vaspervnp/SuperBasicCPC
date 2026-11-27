@@ -12,12 +12,13 @@
 ; everything lies, the second writes the same code with the addresses in.
 ;
 ; What it keeps, and where:
-;   names and labels, in chains by their sum   from c_tables up, in this page
-;   the addresses of its own labels            from the end of the page down
-;   the tokens of the line being compiled      1K at the top of base memory,
-;   the trees of one statement                 2K above them,
-;   its stack                                  and 1.5K above those
-; So a program can be compiled if it ends 4.5K below the top of memory.
+;   its stack                                  1.5K at the top of base memory
+;   the trees of one statement                 2K below it,
+;   the tokens of the line being compiled      1K below those,
+;   names and labels, in chains by their sum,  and from there down, but not
+;   and the addresses of its own labels        into the window: 6.6K at most
+; So a program can be compiled if it ends 4.5K below the top of memory, and
+; what its names need below that.
 ; A name is never taken out: the second pass finds the names of the first
 ; and takes them as its own one by one, as it meets them.
 ;
@@ -40,6 +41,8 @@ TOKENS_SIZE     equ 256*K_SIZE  ; the tokens of one line
 MAX_NAME        equ 31
 MAX_BLOCKS      equ 16
 MAX_DEPTH       equ 16          ; brackets inside brackets
+MAX_PROCEDURES  equ 127
+INNER_BLOCKS    equ 16          ; of 128 labels of the compiler's own
 STRING_CAPACITY equ 40
 STACK_ROOM      equ 256         ; what a program needs above its variables
 OWN_STACK       equ 1536        ; what the compiler needs above the program
@@ -74,7 +77,7 @@ N_BIN           equ 5   ; the operation left                    right
 N_CMP           equ 6   ; the relation  left                    right
 N_CALL          equ 7   ; the function  the first argument      the second (N_EXTRA: how many)
 N_STRLIT        equ 8   ;               where it starts in XBUF, its length
-N_STRVAR        equ 9   ;               the symbol
+N_STRVAR        equ 9   ;               the symbol              the node of its address
 N_CONCAT        equ 10  ;               the first N_PART        the last
 N_PART          equ 11  ;               a string                the next N_PART, or 0
 
@@ -92,9 +95,12 @@ A_DATA          equ 3           ; N_A: an offset among the DATA items
 S_PASS          equ 0           ; the pass it was last declared in; 255: always there
 S_KIND          equ 1
 S_DIMS          equ 2           ; 0 not an array, or 1 or 2. Of a constant: 1 if fixed point
-S_VALUE         equ 3           ; word: its offset among the variables; a constant's value
-S_FIRST         equ 5           ; word: the first dimension; byte: a string's capacity
-S_SECOND        equ 7           ; word: the second dimension
+S_VALUE         equ 3           ; word: its offset among the variables; a constant's value;
+                                ; a procedure's number
+S_FIRST         equ 5           ; word: the first dimension; byte: a string's capacity;
+                                ; the first parameter of a procedure (S_DIMS: how many)
+S_SECOND        equ 7           ; word: the second dimension; of a parameter, the next one;
+                                ; byte: the capacity of the strings of an array
 S_SIZE          equ 9
 S_FIXED_SIZE    equ 7           ; of the names every program has
 KIND_CONST      equ 0
@@ -102,6 +108,7 @@ KIND_INT        equ 1
 KIND_FIX        equ 2
 KIND_BYTE       equ 3
 KIND_STR        equ 4
+KIND_PROC       equ 5
 
 ; A label: what follows its name.
 L_KNOWN         equ 0           ; 1 once its line was met in the first pass
@@ -154,6 +161,7 @@ cmp_compile:    jp c_compile
         include 'compiler/statements.asm'
         include 'compiler/flow.asm'
         include 'compiler/data.asm'
+        include 'compiler/procs.asm'
 
 ; c_compile: compile the text. CP_BLOCK (ide/shared.inc) says what and
 ; where, and takes the answer.
@@ -171,10 +179,6 @@ cc_clear:
         ld a,b
         or c
         jr nz,cc_clear
-        ld hl,c_tables
-        ld (c_heap),hl
-        ld hl,CMP_END
-        ld (c_inner_low),hl
         ld hl,(c_sp)
         ld bc,-OWN_STACK
         add hl,bc
@@ -185,11 +189,13 @@ cc_clear:
         ld bc,-TOKENS_SIZE
         add hl,bc
         ld (c_token_base),hl
+        ld (c_heap),hl          ; the names go down from there
         xor a
         ld (CP_ERROR),a
         ld a,(CP_MODE)
         and 2
         ld (c_debug),a
+        call c_find_procs
         ld a,1
         call c_run_pass
         call c_labels_known
@@ -219,13 +225,13 @@ cc_clear:
         jr c,cc_large
         ex de,hl                ; DE = where the program's stack must not come
         ld hl,(CP_TOP)
-        ld bc,-21               ; the runtime keeps 22 bytes at the top
+        ld bc,-31               ; the runtime keeps 32 bytes at the top
         add hl,bc
         or a
         sbc hl,de
         jr c,cc_large
         ; What the compiler keeps up there must stay whole while it writes.
-        ld hl,(c_token_base)
+        ld hl,(c_heap)
         ld de,(c_var_base)
         or a
         sbc hl,de
@@ -257,6 +263,15 @@ c_lookup:
         ld b,a
         inc hl
         call c_set_name
+        xor a
+        ld (c_scope),a          ; a name of the program's
+        ; The names lie above the program. If what it took as it ran has
+        ; reached them, they are no longer to be believed.
+        ld hl,(c_heap)
+        ld de,(rt_heap)
+        or a
+        sbc hl,de
+        jr c,clu_none
         call c_symbol_find
         jr c,clu_none
         push hl
@@ -264,6 +279,8 @@ c_lookup:
         ld l,(ix+S_VALUE)
         ld h,(ix+S_VALUE+1)
         ld a,(ix+S_KIND)
+        cp KIND_PROC
+        jr z,clu_none
         or a
         jr nz,clu_variable
         ld a,(ix+S_DIMS)        ; a constant: an integer, or fixed point
@@ -282,6 +299,9 @@ clu_variable:
         ld (CP_VARS),de
         cp KIND_STR
         jr nz,clu_found
+        inc b
+        dec b
+        jr nz,clu_none          ; an array of strings is not shown
         ld de,0                 ; a string's capacity is not a dimension
         ld (CP_LINE),de
 clu_found:
@@ -303,8 +323,9 @@ c_run_pass:
         ld (c_pass),a
         ld hl,PROGRAM_START
         ld (c_here),hl
-        ld hl,0
+        ld hl,(c_var_start)
         ld (c_var_size),hl
+        ld hl,0
         ld (c_data_size),hl
         ld (c_lit_size),hl
         ld (c_inner_count),hl
@@ -312,6 +333,8 @@ c_run_pass:
         ld (c_text_at),hl
         xor a
         ld (c_block_count),a
+        ld (c_scope),a
+        ld (c_local),a
         ; Every program begins by clearing its variables and pointing READ
         ; at the first DATA item.
         ld hl,(c_var_base)
@@ -509,63 +532,8 @@ c_error_at:
         ld (CP_POS),a
         ld hl,(c_line)
         ld (CP_LINE),hl
-        ; Its words, with their length in front, to XBUF.
-        ld hl,c_messages
-cea_find:
-        dec b
-        jr z,cea_found
-cea_skip:
-        ld a,(hl)
-        inc hl
-        or a
-        jr nz,cea_skip
-        jr cea_find
-cea_found:
-        ld de,XBUF+1
-        ld b,0
-cea_copy:
-        ld a,(hl)
-        or a
-        jr z,cea_copied
-        ld (de),a
-        inc hl
-        inc de
-        inc b
-        jr cea_copy
-cea_copied:
-        ld a,b
-        ld (XBUF),a
         ld sp,(c_sp)
         ret
-
-c_messages:
-        defb 'Syntax error',0
-        defb 'Bad character',0
-        defb 'Line too long',0
-        defb 'Name too long',0
-        defb 'Unknown label',0
-        defb 'Label defined twice',0
-        defb 'Type mismatch',0
-        defb 'Number too large',0
-        defb 'Not a constant',0
-        defb 'Defined twice',0
-        defb 'Not an array',0
-        defb 'Wrong number of subscripts',0
-        defb 'Wrong number of arguments',0
-        defb 'No block to end here',0
-        defb 'Block not closed',0
-        defb 'Exit outside a loop',0
-        defb 'Too many nested blocks',0
-        defb 'Cannot assign',0
-        defb 'Division by zero',0
-        defb 'Step is zero',0
-        defb 'File not found',0
-        defb 'Program too large',0
-        defb 'Too many names',0
-        defb 'String expression too complex',0
-        defb 'Not in this version yet',0
-        defb 'Bad picture row',0
-        defb 'Expression too complex',0
 
 c_code_end:
 
@@ -591,8 +559,8 @@ c_var_size:     defs 2          ; the variables so far
 c_var_base:     defs 2
 c_var_final:    defs 2          ; all the variables, as the first pass found
 c_inner_count:  defs 2          ; the compiler's own labels so far
-c_inner_low:    defs 2          ; the lowest byte their addresses take
-c_heap:         defs 2          ; the first free byte above the names
+c_inner_dir:    defs 2*INNER_BLOCKS     ; where their addresses are kept, in base memory
+c_heap:         defs 2          ; the lowest byte of the names and of those, in base memory
 c_symbol_heads: defs 32         ; the chains of the names,
 c_label_heads:  defs 32         ; and of the labels
 c_best:         defs 2
@@ -606,6 +574,16 @@ c_st_pos:       defs 1          ; where the statement being compiled starts
 c_else_stops:   defs 1          ; ELSE ends the statements being compiled
 c_name:         defs MAX_NAME+2 ; a length, then a name in small letters
 c_hash:         defs 1          ; twice the number of its chain
+c_extra:        defs 1          ; 0, or what the table has after a name of a procedure's own
+c_scope:        defs 1          ; the number of the procedure the line is in, or 0
+c_local:        defs 1          ; not 0: the names being declared are the procedure's own
+c_proc_count:   defs 1          ; the procedures of the program
+c_var_start:    defs 2          ; the bytes of their parameters: the variables start with them
+c_hc_slices:    defs 1          ; nodes.asm: LEFT$, RIGHT$ and MID$ count as joined strings
+cp_left:        defs 1          ; procs.asm: parameters still without a value
+cp_param:       defs 2          ; the next of them
+cp_proc:        defs 2
+cp_last:        defs 2          ; the parameter before the one being declared
 c_block_count:  defs 1
 c_blocks:       defs MAX_BLOCKS*B_SIZE
 c_args:         defs 10         ; the arguments of a command: nodes,
@@ -621,6 +599,7 @@ mb_op:          defs 1
 mb_pos:         defs 1
 mb_fixed:       defs 1
 pf_count:       defs 1
+pf_third:       defs 2
 pf_fixed:       defs 1
 pe_first:       defs 2
 pe_second:      defs 2
@@ -643,6 +622,5 @@ fo_step:        defs 2
 fo_limit:       defs 2
 fo_hidden:      defs S_SIZE     ; what stands for the symbol of the kept last value
 c_vars_end:
-c_tables:                       ; names and labels, up to c_inner_low
         code
-        assert c_tables<CMP_END-1024
+        assert c_vars_end<=CMP_END

@@ -45,7 +45,7 @@ machine.
 | `f5` | Compile the program and run it, with its checks. When it ends its screen stays until a key is pressed. `ESC` stops it, and so does a fault (a subscript out of range, a division by zero, no `DATA` left, a full stack): the cursor is then on the line it was at, and the status line says why |
 | `f6` | Look for errors only: the status line says how long the program is |
 | `f9` | Build: the name is asked for (`.BIN` is added to one with no ending), and the program is written to the disc with the runtime, as one file that `RUN"NAME` starts. It has none of the checks |
-| `CTRL-W` | After a run: what a variable holds. The name is asked for; an element of an array is `t(3)` or `m(1,2)`, with numbers |
+| `CTRL-W` | After a run: what a variable of the program holds (not a parameter or a `local` of a procedure, nor an array of strings). The name is asked for; an element of an array is `t(3)` or `m(1,2)`, with numbers. Not after *Stack full*, nor if the program took so much memory as it ran that the compiler's list of names was written over |
 
 A block is whole lines. What is copied or cut stays in the clipboard until
 the next copy or cut.

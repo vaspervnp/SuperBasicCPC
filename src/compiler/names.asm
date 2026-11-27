@@ -1,5 +1,8 @@
 ; SuperBasic CPC compiler - names and labels
 ;
+; They are in base memory, above the window the compiler runs in: from
+; the compiler's tokens down, as they are met.
+;
 ; An entry: the address of the next of its chain (0 at the end), the
 ; length of the name, the name in small letters, and then what is known
 ; of it: S_ for a variable or a constant, L_ for a label. A name with $ or
@@ -8,6 +11,11 @@
 ;
 ; There are sixteen chains of each kind: a name is in the one that the sum
 ; of its characters says.
+;
+; A name that is a procedure's own (a parameter, a LOCAL, a label written
+; with a dot) has one more character at its end in the table: #80 and the
+; number of the procedure. c_extra is that character, or 0, for c_find and
+; c_add; c_name itself is always the name as it was written.
 
 ; c_take_name: the name of the token at IY -> c_name, in small letters.
 ; Destroys: AF, BC, DE, HL
@@ -76,9 +84,15 @@ cf_next:
         inc hl
         inc hl
         ld de,c_name
+        ld a,(c_extra)
+        or a
         ld a,(de)
+        jr z,cf_length
+        inc a
+cf_length:
         cp (hl)
         jr nz,cf_other
+        ld a,(de)
         ld b,a
 cf_char:
         inc hl
@@ -87,6 +101,13 @@ cf_char:
         cp (hl)
         jr nz,cf_other
         djnz cf_char
+        ld a,(c_extra)
+        or a
+        jr z,cf_found
+        inc hl
+        cp (hl)
+        jr nz,cf_other
+cf_found:
         inc hl
         pop de
         or a
@@ -108,21 +129,24 @@ c_add:
         inc h
 cad_chain:
         push hl                 ; the chain
-        ; Is there room below the compiler's own labels?
+        ; Is there room above the window?
+        ld a,(c_extra)
+        or a
         ld a,(c_name)
+        jr z,cad_size
+        inc a
+cad_size:
         add a,c
         add a,3
         ld e,a
         ld d,0
         ld hl,(c_heap)
-        add hl,de
-        ex de,hl                ; DE = the heap after it
-        ld hl,(c_inner_low)
         or a
         sbc hl,de
+        ld a,h
+        cp CMP_END/256
         jr c,c_names_full
-        ld hl,(c_heap)
-        ld (c_heap),de
+        ld (c_heap),hl
         pop de                  ; DE = the chain, HL = the entry
         ld a,(de)
         ld (hl),a
@@ -142,12 +166,21 @@ cad_chain:
         ld a,(hl)
         inc a
         ld b,a
+        push de                 ; where its length goes
 cad_name:
         ld a,(hl)
         ld (de),a
         inc hl
         inc de
         djnz cad_name
+        pop hl
+        ld a,(c_extra)
+        or a
+        jr z,cad_plain
+        ld (de),a
+        inc de
+        inc (hl)
+cad_plain:
         ld h,d
         ld l,e
         ld b,c
@@ -161,20 +194,49 @@ c_names_full:
         ld a,23
         jp c_error_line
 
-; c_symbol_find: the variable or constant that c_name is.
+; c_find_declared: c_name as a declaration would have it: the procedure's
+; own if LOCAL is declaring it, else the program's.
+; Out: as c_symbol_find
+c_find_declared:
+        ld a,(c_local)
+        or a
+        jr z,csy_global
+        ld a,(c_scope)
+        or #80
+        jr csy_lookup
+
+; c_symbol_find: the variable, constant or procedure that c_name is. In a
+; procedure, a name of its own comes before one of the program's.
 ; Out: HL = its entry. Carry if it is not a name of this pass: then HL is
 ;      the entry it had in the first pass, or 0
 ; Destroys: AF, B, DE
 c_symbol_find:
+        ld a,(c_scope)
+        or a
+        jr z,csy_global
+        or #80
+        call csy_lookup
+        ret nc
+csy_global:
+        xor a
+; In: A = 0, or what makes the name a procedure's own
+csy_lookup:
+        ld (c_extra),a
         ld hl,c_symbol_heads
         call c_find
         jr c,csy_fixed
+        ld a,(hl)
+        inc a
+        ret z                   ; always there
         ld a,(c_pass)
         cp (hl)
         ret z
         scf
         ret
 csy_fixed:
+        ld a,(c_extra)
+        or a
+        jr nz,csy_none
         ld hl,c_fixed_names
 csy_next:
         ld a,(hl)
@@ -218,6 +280,8 @@ csy_none:
 c_variable:
         call c_symbol_find
         ret nc
+; In: HL = the entry of the first pass, or 0, as a lookup left it
+cv_new:
         push hl
         call c_name_end
         pop hl
@@ -248,7 +312,7 @@ cv_declare:
 c_declare:
         push af
         push bc
-        call c_symbol_find
+        call c_find_declared
         pop bc
         pop de
         ld a,d
@@ -300,7 +364,24 @@ c_take_room:
         ld (c_over),a
         ret
 
+; c_label_name: the name of a label goes to c_name, and is passed. With a
+; dot before it, it is the label of that name of the procedure the line
+; is in.
+; Out: B = where the name is; c_extra is ready for c_label
+; Destroys: AF, C, DE, HL
+c_label_name:
+        ld a,'.'
+        call c_accept_sym
+        ld a,0
+        jr nz,cln_name
+        ld a,(c_scope)
+        or #80
+cln_name:
+        ld (c_extra),a
+        jp c_expect_name
+
 ; c_label: the label that c_name is, made if it is new.
+; In: c_extra, as c_label_name leaves it
 ; Out: HL = its entry; carry if it was made now
 ; Destroys: AF, BC, DE
 c_label:

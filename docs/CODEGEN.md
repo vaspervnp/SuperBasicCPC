@@ -23,6 +23,9 @@ plain Z80, CALL and jump table entry included.
 | Addresses | Contents |
 |---|---|
 | `&0100` | The jump table of the runtime, then the runtime |
+| `&1A20` | 160 bytes for the sound: six voices, eight envelopes, what the chip was last given |
+| `&1AC0` | 64 bytes for the eight timers of `every` and `after` |
+| `&1B00` | 256 bytes where the runtime puts what `left$`, `right$` and `mid$` give |
 | `&1C00` | The screen address of each of the 200 lines, two bytes each |
 | `&1D90` | 112 bytes the drawing routines work in |
 | `&1E00` | The sprites: sixteen of sixteen bytes |
@@ -50,11 +53,12 @@ Every program starts with the same fifteen bytes and ends with the same three:
 ```
 
 A compiler refuses a program whose variables would end less than 256 bytes
-below `&ABE6`, the top of memory on a 6128 with AMSDOS alone.
+below `&ABDC`, the top of memory on a 6128 with AMSDOS alone.
 
 ### Variables
 
-Each variable gets the next free place, in the order the names first appear
+The parameters of the procedures come first, in the order of the `proc`
+lines. Then each variable gets the next free place, in the order the names first appear
 in the source: 2 bytes for an integer, 1 for a byte, capacity + 1 for a
 string, and for an array the size of an element times the number of
 elements. A `for` whose limit is not a constant takes a hidden variable of
@@ -171,6 +175,17 @@ registers the table names as results.
 | `&01D2` | `SB_SCALE` | `HL`, `DE` | `HL` = `HL` × `DE` / 256, cut towards zero | |
 | `&01D5` | `SB_DEBUG` | | Looks at the stack and, once a frame, at `ESC` (section 11) | `AF`, `B`, `HL` |
 | `&01D8` | `SB_BOUND` | `HL`, `DE` | `HL` kept if it is below `DE`, unsigned; else error 50 | |
+| `&01DB` | `SB_STR_LEFT` | `HL` string, `DE` count | `HL` a string: its first `DE` characters | |
+| `&01DE` | `SB_STR_RIGHT` | `HL` string, `DE` count | `HL` a string: its last `DE` characters | |
+| `&01E1` | `SB_STR_MID` | `HL` string, `DE` place, from 1 | `HL` a string: from that character on | |
+| `&01E4` | `SB_VAL` | `HL` string | `HL` the number it begins with | |
+| `&01E7` | `SB_EVERY` | `HL` frames, `DE` subroutine | | |
+| `&01EA` | `SB_AFTER` | `HL` frames, `DE` subroutine | | |
+| `&01ED` | `SB_ENV` | `arg0` envelope, `arg1` attack; `HL` decay, `DE` sustain, `BC` release | | |
+| `&01F0` | `SB_SFX` | `HL` channel, `DE` stream | | |
+| `&01F3` | `SB_MUSIC` | `HL` tune | | |
+| `&01F6` | `SB_LOAD` | `HL` name, a string; `DE` address | | |
+| `&01F9` | `SB_SAVE` | `HL` name; `DE` length, `BC` address | | |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -398,15 +413,36 @@ or `ld hl,v` `add a,(hl)`. Adding or subtracting the constant 1 is `inc a` or
 |---|---|
 | literal | `ld hl,literal`; its length byte and characters go to the literals after the code, one copy for each use |
 | variable | `ld hl,v` |
+| element of an array | its address, as for an element of numbers (section 5), with the capacity and one as the size; `ld hl,v+n` if the subscript is a constant |
 | `chr$(e)` | *e*, `call SB_STR_CHR` |
 | `str$(e)` | *e*, `call SB_STR_INT`; if *e* is fixed, `call SB_STR_FIX` |
 | `inkey$` | `call SB_INKEY` |
 | `hex$(e [, d])` | *e* and *d* (1 if left out) as two arguments, `call SB_STR_HEX` |
 | parts joined with `+` | the first part, `call SB_STR_START`; then each other part, `call SB_STR_ADD` |
+| `left$(s, n)`, `right$(s, n)` | *s*; then `ld de,`*n* if *n* is simple, else `push hl`, *n*, `ex de,hl`, `pop hl`; `call SB_STR_LEFT` or `SB_STR_RIGHT` |
+| `mid$(s, p)` | the same with *p* and `SB_STR_MID` |
+| `mid$(s, p, n)` | as `left$(mid$(s, p), n)` |
+
+`val(s)` is *s*, `call SB_VAL`.
 
 Joined strings are built in the one accumulator, so a part after the first may
 not itself contain a join, and a comparison must have a literal or a variable
 on at least one side: otherwise the error *String expression too complex*.
+
+Storing into an element whose subscript is not a constant: the address,
+`push hl`, the string, `pop de`, `ld a,capacity`, `call SB_STR_COPY`. A
+comparison with such an element on the right and anything but a literal or a
+variable on the left: the element's address, `push hl`, the left string,
+`pop de`; with it on the left, the address, `push hl`, the right string,
+`ex de,hl`, `pop hl`. The address is worked out first, so nothing that
+builds the other string can be in its way.
+
+`left$`, `right$` and `mid$` give their string in a second buffer, at
+`&1B00`. The string they take a part of may be in the accumulator, or in
+that same buffer: what is taken never lies before the place it is copied to.
+So they can take a joined string apart and be parts of one. Only the count
+or the place may not use either buffer, because the string is already
+worked out, and perhaps in one of them, when that is worked out.
 
 ## 8. Comparisons and conditions
 
@@ -549,6 +585,54 @@ expression in 16 bits, *e₈* in 8 bits.
 | `end` | `jp SB_END` |
 | `on e goto a, b, …` | *e*, `call SB_ON_GOTO`, a byte with the number of labels (at most 127), their addresses |
 | `on e gosub a, b, …` | the same with `SB_ON_GOSUB` |
+
+### Procedures
+
+| Statement | Code |
+|---|---|
+| `proc name(…)` | `jp L`, to after its `endproc`; the label `name` is the byte after the jump |
+| `endproc` | `ret`, then `L:` |
+| `return` | `ret` |
+| `local …` | no code |
+| `name a, b, …` | for each argument in turn, what assigning it to its parameter would be; then `call name` |
+
+A parameter is a variable with a place of its own, so passing a constant is
+`ld hl,n` / `ld (parameter),hl` (26 T-states, 6 bytes), a variable
+`ld hl,(v)` / `ld (parameter),hl` (32), a byte parameter `ld a,n` /
+`ld (parameter),a` (20), and a string a call of `SB_STR_COPY`. The call and
+the `ret` are 27 more, as for `gosub`. Nothing is put on the stack but the
+return address, which is why a procedure cannot call itself and keep its
+parameters.
+
+A compiler reads the `proc` lines before its first pass, so that a call
+above the procedure knows how many parameters there are and what each is.
+
+### Files
+
+| Statement | Code |
+|---|---|
+| `load n$, a` | *a*, `push hl`, *n$*, `pop de`, `call SB_LOAD` |
+| `save n$, a, l` | *a*, `push hl`, *l*, `push hl`, *n$*, `pop de`, `pop bc`, `call SB_SAVE` |
+
+The name is worked out last, so that nothing that works out a number can
+write over a name that was put together in one of the runtime's buffers.
+
+`@name(i)` is the address of the element as section 5 works it out, with
+no load from it: a constant when the subscripts are constants.
+
+### Timers
+
+| Statement | Code |
+|---|---|
+| `every n gosub name` | *n*, `ld de,name`, `call SB_EVERY` |
+| `after n gosub name` | *n*, `ld de,name`, `call SB_AFTER` |
+
+A timer is six bytes of the runtime's: the subroutine, the frame it is due
+at, the frames between its calls. `SB_FRAME`, when its frame has come,
+calls those that are due. With no timer ever started that costs it 18
+T-states; once one has been, about 950 a frame for looking at the eight,
+and 140 more for each that is in use (counted from the code, not measured):
+a little over one hundredth of a frame.
 
 ### `if`
 
@@ -778,9 +862,10 @@ score with tiles.
 
 ## 11. Not yet compiled
 
-`env`, `sfx`, `load`, `save` and the additions of M7 get their rules here
-when they are implemented: until then they are the error *Not in this
-version yet*.
+`bank` and `include` get their rules here when they are
+implemented: until then they are the error *Not in this version yet*.
+`env`, `sfx` and `music` are commands like any other (section 9): their
+arguments, then a call of `SB_ENV`, `SB_SFX` or `SB_MUSIC`.
 
 The compiler on the CPC ([COMPILER.md](COMPILER.md)) writes what this
 document says, byte for byte: `make test` compares the two.
@@ -794,7 +879,7 @@ and plain `sbc` compile it as the sections above say. With the checks:
 |---|---|
 | The start of the program, after `ld (rt_data_ptr),hl` | `ld hl,` the end of the `DATA` items; `ld (rt_data_end),hl` |
 | The start of every line that has a statement, unless the first is `data`, `bytes`, `inline`, `words`, `incbin`, `pixels` or `pixelsm` | `ld hl,` the line's number; `ld (rt_at_line),hl` |
-| `goto`, `gosub` and `on` (before the jump, or before the selector is worked out); `if` … `then goto` (before the condition); `wend`, `until` and `next` (before their code) | `call SB_DEBUG` |
+| `goto`, `gosub` and `on` (before the jump, or before the selector is worked out); a call of a procedure (after its arguments are stored); `if` … `then goto` (before the condition); `wend`, `until` and `next` (before their code) | `call SB_DEBUG` |
 | A subscript that is not a constant | the subscript, then `ld de,` its dimension and one; `call SB_BOUND` |
 
 Six bytes a line and three a jump. `SB_DEBUG` ends the program with error 53

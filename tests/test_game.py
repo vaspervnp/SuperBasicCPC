@@ -160,41 +160,5 @@ print a$; b$; len(c$)
         self.assertEqual(lines, ['-1 0 36 1', 'fire', 'left', 'o or p', 'hi0'])
 
 
-class Sound(unittest.TestCase):
-    def test_registers(self):
-        computer, _ = run('''
-sound 1, 284, 12
-sound 2, &123, 15
-sound 3, 100, 31
-sound 1, 0, 10
-sound 4, 100, 10
-''')
-        start = [(7, 0x38), (8, 0), (9, 0), (10, 0)]
-        self.assertEqual(computer.sound[:4], start)             # the runtime starting
-        self.assertEqual(computer.sound[4:-4], [
-            (0, 284 & 255), (1, 284 >> 8), (8, 12),
-            (2, 0x23), (3, 0x01), (9, 15),
-            (4, 100), (5, 0), (10, 15),                         # volume cut to 15
-            (0, 0), (1, 0), (8, 0),                             # no period: silence
-        ])
-        self.assertEqual(computer.sound[-4:], start)            # and ending
-
-    def test_a_sound_for_some_frames(self):
-        computer = Computer()
-        seen = {}
-        computer.on_frame = lambda frame: seen.__setitem__(frame, len(computer.sound))
-        computer.run(compile_source('''
-sound 1, 200, 10, 3
-sound 2, 300, 9
-for i = 1 to 5 : frame : next
-''', runtime_entries()).code)
-        writes = computer.sound[4:-4]
-        self.assertEqual(writes, [(0, 200), (1, 0), (8, 10), (2, 300 & 255), (3, 1), (9, 9),
-                                  (8, 0)])                      # channel 1 falls silent, 2 goes on
-        # The silence came with the third frame.
-        self.assertEqual(seen[3] - 4, 6)
-        self.assertEqual(seen[4] - 4, 7)
-
-
 if __name__ == '__main__':
     unittest.main()

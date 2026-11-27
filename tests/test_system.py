@@ -8,8 +8,8 @@ import unittest
 from common import DONE, PROGRAM_START, Runtime
 
 TOP = 0xABFB                    # what KL ROM WALK leaves on a 6128 with AMSDOS
-CENTRAL = TOP - 21              # the 22 bytes of the central area
-TICK, COUNT = CENTRAL + 12, CENTRAL + 20
+CENTRAL = TOP - 31              # the 32 bytes of the central area
+TICK, COUNT = CENTRAL + 12, CENTRAL + 30
 AMSDOS_AREA, WORKSPACE = 0xBE7D, 0xAC00
 SYS = 0x0040
 
@@ -59,6 +59,16 @@ class Start(unittest.TestCase):
         self.assertEqual(m.word(COUNT), 300)
         self.assertEqual(m.call('SB_TIME').hl, 300)
 
+    def test_tick_has_the_sound_played_with_the_lower_rom_out_of_the_way(self):
+        m = self.m
+        m.poke(SYS + 21, [1, 0])                                # rt_arg0: channel 1
+        m.call('SB_SOUND', hl=200, de=9, bc=0)
+        m.calls.clear()
+        del m.sound[:]
+        m.call(TICK)
+        self.assertEqual([c[0] for c in m.calls], ['KL_L_ROM_DISABLE', 'KL_ROM_RESTORE'])
+        self.assertEqual(m.sound, [(0, 200), (7, 0x3E), (8, 9)])
+
     def test_end_removes_the_event_and_leaves(self):
         m = self.m
         m.poke(SYS + 6, [DONE & 255, DONE >> 8])                # rt_exit
@@ -71,7 +81,7 @@ class Start(unittest.TestCase):
         m.poke(PROGRAM_START, [0xC3, DONE & 255, DONE >> 8])
         m.call('SB_RUN', hl=0x9FFF, de=0x1234)
         self.assertEqual((m.word(SYS + 0), m.word(SYS + 6)), (0x9FFF, 0x1234))
-        self.assertEqual(m.cpu.sp, 0x9FFF - 21)
+        self.assertEqual(m.cpu.sp, 0x9FFF - 31)
         self.assertEqual([c[0] for c in m.calls], ['KL_NEW_FRAME_FLY'])   # no ROM walk
 
 

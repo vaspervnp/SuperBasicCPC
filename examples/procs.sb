@@ -1,0 +1,45 @@
+' SuperBasic CPC - procedures, labels of their own, parts of strings (M7).
+' It draws once and ends: press a key to go back to the editor.
+
+mode 1 : ink 0, 1 : ink 1, 24 : ink 2, 20 : ink 3, 6 : border 1
+title "SuperBasic CPC", 2
+title "procedures", 4
+for i = 0 to 5
+  box 30 + i * 46, 140 - i * 14, 36, 20 + i * 14, 1 + i mod 3
+next
+spell "PARAMETERS", 22
+countdown 9
+locate 1, 25 : pen 1 : print "val of 41 and one more: "; val(" 41 apples") + 1;
+end
+
+' A line of text in the middle of the screen.
+proc title(text$, row)
+  locate 21 - len(text$) / 2, row
+  pen 1 : print text$;
+endproc
+
+' A box with a frame. The program has an i of its own: this one is another.
+proc box(x, y, w, h, byte colour)
+  local i
+  fill x, y, w, h, colour
+  for i = 0 to 1
+    line x, y + i * (h - 1), x + w - 1, y + i * (h - 1), 3
+    line x + i * (w - 1), y, x + i * (w - 1), y + h - 1, 3
+  next
+endproc
+
+' The letters of a word, one by one, each in another pen.
+proc spell(word$, row)
+  local i
+  for i = 1 to len(word$)
+    locate 3 + i * 3, row : pen 1 + i mod 3 : print mid$(word$, i, 1);
+  next
+endproc
+
+' A label with a dot is the procedure's own.
+proc countdown(n)
+:.again
+  locate 6 + (9 - n) * 3, 23 : pen 2 : print right$(str$(n), 1);
+  n = n - 1
+  if n > 0 then goto .again
+endproc

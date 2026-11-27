@@ -190,7 +190,35 @@ cpr_label:
         cp '@'
         jr nz,cpr_function
         call c_advance
-        call c_expect_name
+        ld a,(iy+K_KIND)
+        cp K_NAME
+        jr nz,cpr_label_name
+        ld a,(iy+K_SIZE+K_KIND)
+        cp K_SYM
+        jr nz,cpr_label_name
+        ld a,(iy+K_SIZE+K_VALUE)
+        cp '('
+        jr nz,cpr_label_name
+        ; @name(i): where an element of an array is.
+        ld b,(iy+K_POS)
+        push bc
+        call c_parse_name
+        pop bc
+        ld a,(hl)
+        cp N_MEM
+        jr nz,cpr_string_at
+        call nd_a
+        ex de,hl
+        ret
+cpr_string_at:
+        cp N_STRVAR
+        ld a,11
+        jp nz,c_error_b
+        call nd_b
+        ex de,hl
+        ret
+cpr_label_name:
+        call c_label_name
         call c_use_label
         ex de,hl
         ld a,N_ADDR
@@ -213,6 +241,7 @@ c_functions:
         defb TK_CHR_S,1,1, TK_STR_S,1,1, TK_HEX_S,1,2, TK_INKEY_S,0,0
         defb TK_INT,1,1, TK_SIN,1,2, TK_COS,1,2, TK_KEY,1,1, TK_JOY,1,1
         defb TK_COLLIDE,2,2, TK_MAPGET,2,2
+        defb TK_VAL,1,1, TK_LEFT_S,2,2, TK_RIGHT_S,2,2, TK_MID_S,2,3
         defb 0
 
 ; Carry if C is not a function; else D = its fewest arguments, E = its
@@ -241,18 +270,12 @@ cfl_found:
 ; Z if the token A is of a part of the language this compiler does not
 ; have yet. Destroys: F
         assert TK_MUSIC-TK_ENV==11
+        assert TK_INCLUDE-TK_BANK==1
+        assert TK_MID_S-TK_CHR_S==6     ; c_is_string (nodes.asm) counts on it
 c_is_later:
-        cp TK_VAL
-        ret z
-        cp TK_LEFT_S
-        ret z
-        cp TK_RIGHT_S
-        ret z
-        cp TK_MID_S
-        ret z
-        cp TK_ENV
+        cp TK_BANK              ; BANK, INCLUDE
         jr c,cil_no
-        cp TK_MUSIC+1
+        cp TK_INCLUDE+1
         jr nc,cil_no
         cp a
         ret
@@ -294,6 +317,7 @@ cpf_counted:
         cp b
         jp c,CPF_WRONG
         ld hl,0
+        ld (pf_third),hl
         ld d,h
         ld e,l
         ld a,b
@@ -301,6 +325,11 @@ cpf_counted:
         jr z,cpf_have
         dec a
         jr z,cpf_one
+        dec a
+        jr z,cpf_two
+        pop hl
+        ld (pf_third),hl
+cpf_two:
         pop de
 cpf_one:
         pop hl
@@ -323,11 +352,18 @@ cpf_have:
         jr nz,cpf_first
         inc b
 cpf_first:
-        ld a,c
+        ld a,c                  ; these want a string first
+        assert TK_ASC-TK_LEN==1
+        assert TK_VAL-TK_LEN==2
         cp TK_LEN
-        jr z,cpf_wants
-        cp TK_ASC
-        jr z,cpf_wants
+        jr c,cpf_number
+        cp TK_VAL+1
+        jr c,cpf_wants
+        cp TK_LEFT_S
+        jr c,cpf_number
+        cp TK_MID_S+1
+        jr c,cpf_wants
+cpf_number:
         inc b
 cpf_wants:
         dec b
@@ -338,6 +374,12 @@ cpf_wants:
         ex de,hl
         call c_is_string
         jp z,cmb_mismatch
+        ld hl,(pf_third)
+        ld a,h
+        or l
+        jr z,cpf_typed
+        call c_is_string
+        jp z,cmb_mismatch
 cpf_typed:
         ld a,(mb_op)
         cp TK_INT
@@ -346,11 +388,11 @@ cpf_typed:
         jp c_to_int
 cpf_not_int:
         cp TK_ABS
-        jr z,cpf_size
+        jp z,cpf_size
         cp TK_MIN
-        jr z,cpf_size
+        jp z,cpf_size
         cp TK_MAX
-        jr z,cpf_size
+        jp z,cpf_size
         cp TK_SGN
         jp z,cpf_sgn
         cp TK_SIN
@@ -363,6 +405,14 @@ cpf_not_int:
         jp z,CPF_CALL
         cp TK_STR_S
         jp z,CPF_CALL
+        cp TK_VAL
+        jp z,cpf_call
+        assert TK_MID_S-TK_LEFT_S==2
+        cp TK_LEFT_S
+        jr c,cpf_integers
+        cp TK_MID_S+1
+        jp c,cpf_slice
+cpf_integers:
         ; The rest take integers.
         ld hl,(mb_left)
         ld a,h
@@ -395,6 +445,45 @@ cpf_call:
         ld (hl),a
         pop hl
         ret
+; LEFT$, RIGHT$, MID$. They give their string in a buffer of their own,
+; and what says how much of it must not want that buffer, nor the one
+; strings are joined in.
+cpf_slice:
+        ld hl,(mb_right)
+        call c_uses_buffers
+        jr z,cpf_complex
+        ld hl,(pf_third)
+        ld a,h
+        or l
+        jr z,cpf_slice_make
+        call c_uses_buffers
+        jr z,cpf_complex
+cpf_slice_make:
+        ld hl,(mb_right)
+        call c_to_int
+        ld (mb_right),hl
+        ld a,2
+        ld (pf_count),a
+        call cpf_call
+        ex de,hl
+        ld hl,(pf_third)
+        ld a,h
+        or l
+        ex de,hl
+        ret z
+        ; MID$ with a length: what is left from a place on, and of that
+        ; the first so many.
+        ld (mb_left),hl
+        ex de,hl
+        call c_to_int
+        ld (mb_right),hl
+        ld a,TK_LEFT_S
+        ld (mb_op),a
+        jp cpf_call
+cpf_complex:
+        ld a,24
+        jp cmb_error
+
 cpf_wrong:
         ld a,b                  ; the arguments are in the way of the place
         or a
@@ -650,6 +739,10 @@ c_parse_named:
         jp c_new_const
 cpn_variable:
         pop hl
+        ld a,c
+        cp KIND_PROC            ; a procedure has no value
+        ld a,7
+        jp z,c_error_b
         ld a,'('
         call c_at_sym
         jr nz,cpn_plain
@@ -666,14 +759,24 @@ cpn_plain:
         ld a,c
         cp KIND_STR
         jr nz,c_mem_of
+; c_str_of: the node of the string variable whose symbol is HL.
+; Out: HL = the node. Destroys: AF, DE
+c_str_of:
+        call c_addr_node
+; c_str_at: a string in memory.
+; In: DE = the node of its address, HL = its symbol
+c_str_at:
+        push de
         ex de,hl
         ld a,N_STRVAR
         call c_new
-        jp nd_set_a
+        call nd_set_a
+        pop de
+        jp nd_set_b
 
-; c_mem_of: the node of the variable whose symbol is HL.
-; Out: HL = the node. Destroys: AF, C, DE
-c_mem_of:
+; DE = a node for the address of the variable whose symbol is HL.
+; Destroys: AF
+c_addr_node:
         push hl
         ex de,hl
         ld a,N_ADDR
@@ -686,6 +789,12 @@ c_mem_of:
         dec hl
         ex de,hl
         pop hl
+        ret
+
+; c_mem_of: the node of the variable whose symbol is HL.
+; Out: HL = the node. Destroys: AF, C, DE
+c_mem_of:
+        call c_addr_node
 ; c_mem_at: a number in memory.
 ; In: DE = the node of its address, HL = its symbol
 c_mem_at:
@@ -812,6 +921,15 @@ cpe_index:
         cp KIND_BYTE
         jr z,cpe_address
         ld hl,2
+        cp KIND_STR
+        jr nz,cpe_size
+        ld hl,(pe_symbol)       ; a string: its capacity and one
+        ld de,S_SECOND
+        add hl,de
+        ld l,(hl)
+        ld h,0
+        inc hl
+cpe_size:
         xor a
         call c_new_const
         ld de,(pe_first)
@@ -833,6 +951,11 @@ cpe_address:
         call cpe_make
         ex de,hl
         ld hl,(pe_symbol)
+        inc hl
+        ld a,(hl)
+        dec hl
+        cp KIND_STR
+        jp z,c_str_at
         jp c_mem_at
 ; HL = the subscript HL, kept from 0 to DE if it is not a constant.
 cpe_bound:

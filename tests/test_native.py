@@ -247,6 +247,169 @@ incbin 5
         self.same('a = @here + 3 : b = @there - 1\n:here\nwords @here, @there + 2, 7\n:there data 1')
         self.same('restore x\ndata 1, 2\n:x data 3\nrestore x : restore\nread a')
 
+    # Programs with procedures, their lines separated by |. Most are wrong.
+    PROCEDURES = '''
+proc p|proc p
+proc true
+x = 1 : proc p
+:here proc p
+if a then|proc p|endproc|endif
+proc p|proc q|endproc|endproc
+endproc
+local a
+proc p|local a, a|endproc
+proc p(a, a)|endproc
+proc p(a, a!, a$, byte b)|endproc
+proc p(byte a$)|endproc
+proc p(byte a!)|endproc
+proc p(a|endproc
+proc p(a,)|endproc
+proc
+proc 5
+proc p()|endproc|p
+proc p|endproc|p 1
+proc p(a)|endproc|p
+proc p(a)|endproc|p 1, 2
+proc p(a)|endproc|p 1,
+proc p(a)|endproc|p "x"
+proc p(a$)|endproc|p 1
+proc p(a$, b!, byte c)|endproc|p "x" + a$, 1, 300 : p left$(b$, 2), 1.5, c + 1
+proc p|endproc|x = p
+proc p|endproc|p = 1
+proc p|endproc|dim p(3)
+proc p|endproc|const p = 3
+proc p|endproc|for p = 1 to 3
+proc p|endproc|:p
+:p|proc p|endproc
+proc p|while a|endproc
+proc p
+proc p|if a then|endproc
+proc p(a)|local a|endproc
+proc p(a)|local b, c!, d$|b = a : c! = b : d$ = "x" : a = len(d$)|endproc|b = 1 : d$ = "y"
+proc p|a = 1|local a|a = 2|endproc
+proc p|local byte a, b|local dim t(3), byte u(2, 2)|a = t(b) + u(a, b)|endproc
+const K = 3|proc p|local dim a(K), b$ * K|local byte c, d|a(1) = c : b$ = "abcdef"|endproc
+proc p|local dim a(nn)|endproc
+proc p|local byte a$|endproc
+proc p|local dim a$|endproc
+proc p|local i|for i = 1 to 3|next i|endproc
+proc p|local i|for j = 1 to 3|next i|endproc
+proc p(i)|for i = 1 to 3|next i|endproc|for i = 1 to 2|next i
+goto .x
+proc p|goto .x|endproc|:.x
+proc p|:.x|endproc|proc q|:.x|goto .x|endproc|:.x|goto .x
+proc p|:.x|:.x|endproc
+proc p|restore .d|read a|return|:.d data 1, 2|endproc|:.d data 3|restore .d|x = @.d
+proc p|on a goto .x, .y, z|:.x|:.y|endproc|:z
+proc p|if a then goto .x|:.x|endproc
+gosub p : goto p|proc p|endproc
+p 1, 2 : p 3, 4|proc p(a, b)|print a + b|endproc
+proc p(a, b) : print a + b : endproc : p 1, 2
+proc p(a)|if a > 0 then p a - 1|return|endproc|p 3
+proc p(a)|q a|endproc|proc q(a)|p a|endproc
+x = proc
+x = local 3
+proc p|endproc extra
+proc p|endproc|p : p : if a then p else p
+x$ = left$(a$)
+x$ = left$(1, 2)
+x$ = left$(a$, "b")
+x$ = mid$(a$, 1, "c")
+x$ = mid$(a$, 1, 2, 3)
+x$ = mid$(a$)
+x = val(1)
+x = val()
+x = val("1" + a$) + 2 * val(a$)
+x$ = a$ + left$(b$, 2) + mid$(c$, 2, 3) + right$(d$, n) + mid$(a$, n + 1)
+x$ = left$(a$, len(b$ + c$))
+x$ = left$(a$, val(left$(b$, 1)))
+x$ = mid$(a$, 1, val(right$(b$, 1)))
+x$ = left$(a$ + b$, 3) + c$
+x$ = a$ + left$(b$ + c$, 2)
+x$ = left$(right$(mid$(a$, 2, 9), 5), 2)
+if left$(a$, 1) = right$(b$, 1) then x = 1
+if left$(a$, 1) = b$ then x = 1 else if "x" < mid$(a$, 2) then x = 2
+x = len(left$(a$, 2.5)) + asc(mid$(a$, x!, 1)) + val(right$(a$, 1))
+print left$(a$, 3); mid$("abc", 2); val("12")
+x$ = left$ : y$ = mid$(
+dim a$(3)|a$(1) = "x" : a$(i) = a$(i + 1) + "y" : print a$(2); len(a$(i))
+dim a$(3, 3)
+dim a$(-1)
+dim a$(3) * 0
+dim a$(3) * 256
+dim a$(300) * 255
+dim a$(255) * 255, b$(0) * 1, c$(0), d$ * 1
+dim a$
+dim a$ *
+dim a$(
+dim byte a$(3)
+dim a$(3)|a$ = "x"
+dim a$(3)|x$ = a$
+dim a$(3)|a$(1, 2) = "x"
+a$(1) = "x"
+dim a$(3) * 5, b$(2)|if a$(i) = b$(j) then x = 1
+dim a$(3) * 5, b$(2)|if a$(i) + "x" = b$(j) then x = 1
+dim a$(3) * 5, b$(2)|if a$(i) >= b$(j) + "x" then x = 1
+dim a$(3)|if a$(i) + "x" = chr$(1) then x = 1
+dim a$(3)|if chr$(2) > a$(i) then x = 1 else if a$(1) <= str$(x) then x = 2
+dim a$(3)|if a$(1) = a$(2) then x = 1
+dim a$(3)|if a$(i) < "m" then x = 1 else if "m" < a$(i) then x = 2
+dim a$(3)|read a$(0), a$(i), x, x$|data "a", "b", 3, "c"
+dim a$(3)|x$ = "a" + a$(i) + left$(a$(i + 1), 2) + a$(len(a$(1)))
+dim a$(3)|x$ = "a" + a$(len(b$ + c$))
+dim a$(3)|x = val(a$(i)) + asc(a$(2))
+dim a$(3)|for a$(1) = 1 to 2
+dim a$(3)|a$(i) = mid$(a$(i), 2) : a$(a$(1) = "x") = "y"
+proc p|local dim a$(2) * 4|a$(1) = "abcdefg"|endproc
+proc p(t$)|endproc|dim a$(3)|p a$(i) : p a$(2) + a$(i)
+every 50 gosub a : after n * 2 gosub a : every 0 gosub a|:a return
+every 50 goto a|:a
+every gosub a|:a
+every 50 gosub
+every "x" gosub a|:a
+every 1.5 gosub a|:a
+after 10 gosub nowhere
+proc p|after 5 gosub .x : every 5 gosub p|:.x|endproc
+x = every
+x = after 3
+env 1, 2, 3, 4, 5 : sfx 1, @zap : music @tune : music 0|:tune words @zap, 0, 0|:zap bytes 37, 4, 255
+env 1, 2, 3, 4
+env 1, 2, 3, 4, 5, 6
+sfx 1
+music
+music "tune"
+x = music
+x = env + sfx
+load "SCREEN.BIN", &C000 : save "PART", &C000 + i * 80, 80
+dim byte a(9)|load n$ + str$(i) + ".bin", @a(0) : save left$(n$, 4), @a(i), len(n$ + "x")
+load "A"
+load "A",
+load 5, 6
+load "A", "B"
+load "A", 1.5 : save "A", x!, y!
+save "A", 5
+save "A", 5,
+save "A", 5, "B"
+save x$ + y$, a + b, a * b : load x$ + y$, a + b
+x = load
+dim a(3), m(2, 2)|dim byte b(5)|dim s$(2) * 7|x = @a(1) + @b(i) + @m(i, j) + @s$(2) + @s$(i)
+x = @a(1)
+const K = 3|x = @K(1)
+dim a(3)|x = @a
+dim a(3)|x = @a(1, 2) : y = @a()
+proc p|local dim t(3)|x = @t(i) + @.l|:.l|endproc
+'''
+
+    def test_procedures(self):
+        for line in self.PROCEDURES.strip('\n').split('\n'):
+            with self.subTest(line=line):
+                self.same(line.replace('|', '\n'))
+
+    def test_many_procedures(self):
+        many = lambda count: '\n'.join('proc p%d(a%d)\nendproc' % (i, i) for i in range(count))
+        self.same(many(127) + '\np126 5\n')
+        self.same(many(128))
+
     def test_empty_and_comments(self):
         self.same('')
         self.same('\n\n\n')
@@ -283,13 +446,16 @@ class Grammar:
             return self.pick(lambda: '"abc"', lambda: '""', lambda: 's$', lambda: 'n$', lambda: 'w$',
                              lambda: 'chr$(%s)' % e(), lambda: 'str$(%s)' % e(),
                              lambda: 'hex$(%s)' % e(), lambda: 'hex$(%s, %s)' % (e(), self.number()),
-                             lambda: 'inkey$')()
+                             lambda: 'inkey$', lambda: 'z$', lambda: self.slice(),
+                             lambda: 'sa$(1)', lambda: 'sa$(%s)' % e())()
         if kind == 'fix':
             return self.pick(lambda: 'x!', lambda: 'y!', self.fixed, lambda: 'H!',
                              lambda: 'f!(%s)' % e(), lambda: 'sin(%s)' % e(), lambda: 'cos(a)',
                              lambda: 'cos(b, x!)')()
         return self.pick(
             lambda: 'a', lambda: 'b', lambda: 'c', lambda: 'p', lambda: 'q', self.number, self.number,
+            lambda: 'n', lambda: 'e', lambda: 'i', lambda: 'lt(%s)' % e(),
+            lambda: 'val(%s)' % self.atom('str'),
             lambda: 'K', lambda: 'true', lambda: 'key_space',
             lambda: 't(%s)' % e(), lambda: 'u(%s)' % e(), lambda: 'm(%s, %s)' % (e(), e()),
             lambda: 't(2)', lambda: 'u(1)', lambda: 'm(1, 2)',
@@ -297,7 +463,21 @@ class Grammar:
             lambda: 'time', lambda: 'len(%s)' % self.atom('str'), lambda: 'asc(%s)' % self.atom('str'),
             lambda: 'int(%s)' % self.atom('fix'), lambda: 'key(%s)' % self.number(), lambda: 'joy(0)',
             lambda: 'collide(a, 1)', lambda: 'mapget(a, b)', lambda: '@lab',
+            lambda: '@t(%s)' % e(), lambda: '@u(2)', lambda: '@sa$(%s)' % e(), lambda: '@m(1, %s)' % e(),
             lambda: '@lab + %s' % self.number(), lambda: 'sin(a, %s)' % e())()
+
+    def slice(self):
+        """LEFT$, RIGHT$ or MID$ of something plain; now and then of
+        something that is not."""
+        plain = self.rng.random() < 0.9
+        count = lambda: (self.pick('a', 'n', '2', '3', 'p', 't(1)', 'a + 1') if plain
+                         else self.expression(1, 'int'))
+        string = (self.pick('s$', 'w$', 'z$', '"abcdef"') if plain
+                  else self.expression(1, 'str'))
+        return self.pick(lambda: 'left$(%s, %s)' % (string, count()),
+                         lambda: 'right$(%s, %s)' % (string, count()),
+                         lambda: 'mid$(%s, %s)' % (string, count()),
+                         lambda: 'mid$(%s, %s, %s)' % (string, count(), count()))()
 
     def expression(self, depth=3, kind=None):
         r = self.rng
@@ -329,7 +509,10 @@ class Grammar:
             return 'sgn(%s)' % sub(self.pick('int', 'fix'))
         if pick < 0.50:                                 # a relation, of any kind
             inner = self.pick('int', 'int', 'fix', 'str')
-            text = '%s %s %s' % (sub(inner), self.pick('=', '<>', '<', '>', '<=', '>='), sub(inner))
+            other = sub(inner)
+            if inner == 'str' and r.random() < 0.8:     # two that are not plain are an error
+                other = self.pick('s$', 'w$', 'n$', '"abc"')
+            text = '%s %s %s' % (sub(inner), self.pick('=', '<>', '<', '>', '<=', '>='), other)
             return text if inner == 'int' else '(%s)' % text
         op = self.pick('+', '-', '*', '/', '+', '-', 'and', 'or', 'xor', 'mod', '<<', '>>')
         return '%s %s %s' % (sub(), op, self.number() if r.random() < 0.3 else sub())
@@ -340,6 +523,8 @@ class Grammar:
     def target(self):
         return self.pick(('a', 'int'), ('b', 'int'), ('p', 'int'), ('q', 'int'), ('x!', 'fix'),
                          ('y!', 'fix'), ('s$', 'str'), ('w$', 'str'), ('t(%s)' % self.expression(1, 'int'), 'int'),
+                         ('n', 'int'), ('e', 'int'), ('z$', 'str'), ('d!', 'fix'), ('lt(1)', 'int'),
+                         ('sa$(2)', 'str'), ('sa$(%s)' % self.expression(1, 'int'), 'str'),
                          ('u(%s)' % self.expression(1, 'int'), 'int'), ('t(1)', 'int'), ('u(2)', 'int'),
                          ('m(%s, 2)' % self.expression(1, 'int'), 'int'),
                          ('f!(%s)' % self.expression(1, 'int'), 'fix'))
@@ -362,6 +547,7 @@ class Grammar:
                 ('line', 5, 5), ('fill', 5, 5), ('blit', 3, 3), ('blitm', 3, 3), ('blitx', 3, 3),
                 ('sprite', 4, 4), ('spriteoff', 1, 1), ('sprites', 0, 0), ('tileset', 3, 3),
                 ('tile', 3, 3), ('drawmap', 3, 3), ('sound', 3, 4), ('randomize', 0, 1),
+                ('env', 5, 5), ('sfx', 2, 2), ('music', 1, 1),
                 ('poke', 2, 2), ('dpoke', 2, 2), ('call', 1, 1))
             count = r.randint(low, high) if r.random() > 0.01 else r.randrange(7)
             return (name + ' ' + ', '.join(self.expression(2, self.pick('int', 'int', 'int', 'fix'))
@@ -372,7 +558,20 @@ class Grammar:
             if r.random() < 0.03:
                 return self.pick('exit for', 'exit while', 'exit repeat')
             return self.pick('goto lab', 'gosub lab', 'return', 'end', 'restore', 'restore lab',
-                             'on %s goto lab, lab2' % self.expression(2, 'int'), 'on a gosub lab')
+                             'on %s goto lab, lab2' % self.expression(2, 'int'), 'on a gosub lab',
+                             'goto .loc', 'gosub .loc', 'restore .loc', 'on a goto .loc, lab',
+                             'every %s gosub lab' % self.expression(1, 'int'),
+                             'load %s, %s' % (self.expression(1, 'str'), self.expression(2, 'int')),
+                             'save %s, %s, %s' % (self.atom('str'), self.expression(1, 'int'),
+                                                  self.expression(1, 'int')),
+                             'after %s gosub .loc' % self.expression(1, 'int'), 'every 0 gosub pa',
+                             'gosub pa', 'pa', 'pa',
+                             'pb %s, %s' % (self.expression(2, 'int'), self.expression(2, 'fix')),
+                             'pb %s, %s' % (self.expression(1, 'fix'), self.expression(1, 'int')),
+                             'pc %s, %s' % (self.expression(2, 'str'), self.expression(2, 'int')),
+                             'pc %s, %s' % (self.atom('str'), self.number()),
+                             self.pick('pa', 'pa', 'pb', 'pc') + ' ' + ', '.join(
+                                 self.expression(1) for _ in range(r.randrange(4))))
         if pick < 0.86:
             return 'read ' + ', '.join(self.target()[0] for _ in range(r.randint(1, 3)))
         if pick < 0.90:
@@ -441,11 +640,25 @@ class Grammar:
         self.loops.pop()
 
     def program(self):
-        lines = ['byte p, q', 'dim t(3), m(2, 3), f!(3)', 'dim byte u(3)', 'dim w$*10',
+        lines = ['byte p, q', 'dim t(3), m(2, 3), f!(3), lt(4)', 'dim byte u(3)', 'dim w$*10, sa$(3) * 6',
                  'const K = 5', 'const H! = 1.5', ':lab']
         self.block(2, lines)
         lines.append(':lab2 data 1, 2, "three"')
         self.block(1, lines)
+        lines.append(':.loc')
+        # Procedures: the names they make their own are names of the
+        # program too, so the same statements mean other things in them.
+        for header, own in (('proc pa', ['local i, d!, z$', 'local byte e', 'local dim lt(2)']),
+                            ('proc pb(n, d!)', ['local dim byte lt(3)']),
+                            ('proc pc(z$, byte e)', ['local n'])):
+            lines.append(header)
+            lines.extend('  ' + line for line in own if self.rng.random() < 0.8)
+            for _ in range(self.rng.randrange(3)):
+                lines.append('  ' + self.simple())
+            lines.append(':.loc data 4')
+            if self.rng.random() < 0.3:
+                self.block(1, lines, '  ')
+            lines.append('endproc')
         return '\n'.join(lines)
 
 

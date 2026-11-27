@@ -45,19 +45,22 @@ run under BASIC, so both are available to it.
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
 | `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1BFF` | 6.75K | Runtime library (3,912 bytes after M6) |
+| `&0100–&1A1F` | 6.3K | Runtime library (5,294 bytes so far in M7) |
+| `&1A20–&1ABF` | 160 | The sound: voices, envelopes, what the chip was last given |
+| `&1AC0–&1AFF` | 64 | The timers of `every` and `after` |
+| `&1B00–&1BFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give |
 | `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
 | `&1D90–&1DFF` | 112 | Work area of the drawing routines |
 | `&1E00–&1EFF` | 256 | The sixteen sprites |
 | `&1F00–&1FFF` | 256 | Where the runtime puts joined strings together |
 | `&2000–&ABE5` | 35K | The compiled program, its variables and arrays, then what the sprites cover; the stack at the top, growing down |
-| `&ABE6–&ABFB` | 22 | The runtime's central area: frame flyback block, its routine, the frame counter |
+| `&ABDC–&ABFB` | 32 | The runtime's central area: frame flyback block, its routine (which counts the frame and has the sound played), the frame counter |
 | `&ABFC–&B0FF` | 1.25K | AMSDOS |
 | `&B100–&BFFF` | 3.75K | Firmware variables, jumpblocks, the firmware's own stack |
 | `&C000–&FFFF` | 16K | Screen memory |
 
-`&0100` is fixed, and so is `&2000`: the runtime has 3K to grow into before
-the table of lines. The
+`&0100` is fixed, and so is `&2000`: the runtime has 1.1K to grow into before
+its buffers. The
 split between `&ABFC` and `&B100` is measured (experiment 6), and the central
 area lies wherever the top of free memory is.
 
@@ -69,7 +72,7 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
 | Value | Contents while the IDE runs |
 |---|---|
 | `&C4` | Editor, tokenizer, files, menus |
-| `&C5` | Compiler, its names and labels |
+| `&C5` | Compiler. The names and labels of the program are in base memory while it compiles ([COMPILER.md](COMPILER.md)) |
 | `&C6`, `&C7` | Source text in tokens (32K) |
 
 ## Rules that follow

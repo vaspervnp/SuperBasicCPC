@@ -39,12 +39,11 @@ st_read:
         ld a,(hl)
         cp N_STRVAR
         jr nz,srd_number
+        call c_string_target
         push hl
         ld hl,SB_READ_STR
         call c_call
         pop hl
-        call nd_a
-        ex de,hl
         call c_store_string
         jr srd_next
 srd_number:
@@ -94,8 +93,12 @@ st_restore:
         ld hl,0
         ld a,(iy+K_KIND)
         cp K_NAME
+        jr z,srs_label
+        ld a,'.'
+        call c_at_sym
         jr nz,srs_offset
-        call c_expect_name
+srs_label:
+        call c_label_name
         call c_use_label
         ld de,L_DATA
         add hl,de

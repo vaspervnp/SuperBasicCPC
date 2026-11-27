@@ -1,0 +1,58 @@
+' SuperBasic CPC - envelopes, music and sound effects (M7).
+' The tune plays by itself while the program does other things.
+' SPACE: a laser on channel 1, over the tune.  RETURN: an explosion on 3.
+' M: the music stops, or starts again.  ESC ends.
+
+mode 1 : ink 0, 1 : ink 1, 24 : ink 2, 20 : ink 3, 6 : border 1
+env 1, 1, 6, 9, 8           ' the lead: a quick start, then held
+env 2, 0, 10, 6, 4          ' the bass: plucked
+env 3, 0, 5, 0, 0           ' the drum: it dies away
+locate 9, 3 : pen 1 : print "SuperBasic CPC - sound"
+locate 3, 8 : pen 2 : print "SPACE   laser"
+locate 3, 10 : print "RETURN  boom"
+locate 3, 12 : print "M       music on and off"
+locate 3, 14 : print "ESC     end"
+playing = true : music @jingle
+
+:again
+  frame
+  locate 3, 20 : pen 3 : print "frames "; time; "  ";
+  if key(KEY_SPACE) and not was_space then sfx 1, @laser
+  was_space = key(KEY_SPACE)
+  if key(KEY_RETURN) and not was_return then sfx 3, @boom
+  was_return = key(KEY_RETURN)
+  if key(38) and not was_m then toggle
+  was_m = key(38)
+  if not key(KEY_ESC) then goto again
+end
+
+proc toggle
+  playing = not playing
+  if playing then music @jingle else music 0
+endproc
+
+' What tools/sbmusic.py makes of examples/sound.txt.
+:jingle
+  words @jingle_a, @jingle_b, @jingle_c
+:jingle_a
+  bytes &A3, &06, &91, &8D, &25, &02, &29, &02, &2C, &02, &31, &02
+  bytes &2C, &02, &29, &02, &25, &04, &27, &02, &2A, &02, &2E, &02
+  bytes &33, &02, &2E, &02, &2A, &02, &27, &04, &29, &02, &2C, &02
+  bytes &31, &02, &35, &02, &31, &02, &2C, &02, &29, &04, &2C, &04
+  bytes &27, &04, &25, &08, &FE
+:jingle_b
+  bytes &A3, &06, &92, &8B, &0D, &04, &14, &04, &0D, &04, &14, &04
+  bytes &0F, &04, &16, &04, &0F, &04, &16, &04, &0D, &04, &14, &04
+  bytes &11, &04, &14, &04, &14, &04, &20, &04, &0D, &08, &FE
+:jingle_c
+  bytes &A3, &06, &93, &89, &A0, &84, &00, &02, &25, &02, &00, &02
+  bytes &25, &02, &00, &02, &25, &02, &00, &02, &25, &02, &00, &02
+  bytes &25, &02, &00, &02, &25, &02, &00, &02, &25, &02, &00, &02
+  bytes &25, &02, &00, &02, &25, &02, &00, &02, &25, &02, &00, &02
+  bytes &25, &02, &00, &02, &25, &02, &00, &02, &25, &02, &00, &02
+  bytes &25, &02, &25, &02, &25, &02, &25, &02, &25, &02, &FE
+:laser
+  bytes &A3, &01, &8F, &A2, &0A, &00, &3D, &03, &FF
+:boom
+  bytes &A3, &02, &93, &8F, &A0, &94, &0D, &02, &A0, &9C, &0D, &02
+  bytes &A0, &9F, &0D, &04, &FF

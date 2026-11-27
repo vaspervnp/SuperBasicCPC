@@ -1,0 +1,18 @@
+' The tune and the effects of examples/sound.sb.
+'   python3 tools/sbmusic.py examples/sound.txt
+' writes the lines at the end of that program.
+
+tune jingle
+tempo 6
+a: @1 v13 o4 l8  c e g > c < | g e c4 | d f a > d < | a f d4
+a: o4 l8  e g > c e < | > c < g e4 | g4 d4 | c2
+b: @2 v11 o2 l4  c g | c g | d a | d a
+b: o2 l4  c g | e g | g > g < | c2
+c: @3 v9 x4 l8   r c r c | r c r c | r c r c | r c r c
+c: l8  r c r c | r c r c | r c r c | c c c c
+
+effect laser
+a: t1 v15 s10 o6 c8.
+
+effect boom
+a: t2 @3 v15 x20 o2 c8 x28 c8 x31 c4

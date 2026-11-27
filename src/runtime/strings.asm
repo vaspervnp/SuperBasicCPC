@@ -101,6 +101,142 @@ rt_str_cmp_second_ended:
         or a                    ; not equal, no carry
         ret
 
+; LEFT$, RIGHT$ and MID$ give their string in a buffer of their own, so
+; one can be a part of a joined string. The string they take a part of may
+; be that buffer: what is taken never lies before where it is put.
+
+; rt_str_left: the first DE characters of string HL.
+; Out: HL = the string
+; Destroys: AF, BC, DE
+rt_str_left:
+        call rt_str_count
+        inc hl
+        ; fall through
+
+; A characters from HL on, as a string.
+rt_str_take:
+        ld de,RT_STR_TMP
+        ld (de),a
+        or a
+        jr z,rt_str_take_done
+        inc de
+        ld c,a
+        ld b,0
+        ldir
+rt_str_take_done:
+        ld hl,RT_STR_TMP
+        ret
+
+; rt_str_right: the last DE characters of string HL.
+; Out: HL = the string
+; Destroys: AF, BC, DE
+rt_str_right:
+        call rt_str_count
+        ld c,a
+        ld a,(hl)
+        sub c                   ; the characters left out
+        ld e,a
+        ld d,0
+        add hl,de
+        inc hl
+        ld a,c
+        jr rt_str_take
+
+; rt_str_mid: string HL from its character DE on; the first is 1.
+; Out: HL = the string
+; Destroys: AF, BC, DE
+rt_str_mid:
+        bit 7,d
+        jr nz,rt_str_mid_first
+        ld a,d
+        or e
+        jr nz,rt_str_mid_from
+rt_str_mid_first:
+        ld de,1                 ; before the first: from the first
+rt_str_mid_from:
+        ld a,d
+        or a
+        jr nz,rt_str_mid_none
+        ld a,(hl)
+        sub e
+        jr c,rt_str_mid_none    ; past the last: nothing
+        inc a
+        add hl,de
+        jr rt_str_take
+rt_str_mid_none:
+        xor a
+        jr rt_str_take
+
+; A = how many characters string HL gives when DE are asked for: none for
+; a negative number, and no more than it has.
+; Destroys: F
+rt_str_count:
+        bit 7,d
+        jr nz,rt_str_count_none
+        ld a,d
+        or a
+        ld a,(hl)
+        ret nz
+        cp e
+        ret c
+        ld a,e
+        ret
+rt_str_count_none:
+        xor a
+        ret
+
+; rt_val: the number string HL begins with: spaces, a minus sign and
+; decimal digits. 0 if there are no digits.
+; Out: HL = the number
+; Destroys: AF, BC, DE
+rt_val:
+        ld b,(hl)
+        inc b                   ; one more than the characters to come
+        ex de,hl                ; DE = the place before the next one
+        ld hl,0
+        ld c,l                  ; no minus sign yet
+rt_val_lead:
+        call rt_val_next
+        ret c
+        cp ' '
+        jr z,rt_val_lead
+        cp '-'
+        jr nz,rt_val_digit
+        inc c
+rt_val_loop:
+        call rt_val_next
+        jr c,rt_val_done
+rt_val_digit:
+        sub '0'
+        cp 10
+        jr nc,rt_val_done
+        push de
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl               ; ten times what there was
+        ld e,a
+        ld d,0
+        add hl,de
+        pop de
+        jr rt_val_loop
+rt_val_done:
+        dec c
+        ret nz
+        jp rt_neg
+
+; A = the next character, or carry if there are no more.
+rt_val_next:
+        dec b
+        scf
+        ret z
+        inc de
+        ld a,(de)
+        or a
+        ret
+
 ; rt_str_chr: the one-character string of code HL.
 ; Out: HL = the string
 ; Destroys: AF

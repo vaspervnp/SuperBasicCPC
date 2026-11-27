@@ -118,12 +118,13 @@ c_is_string:
         ret nz
         call nd_op
         cp TK_CHR_S
-        ret z
-        cp TK_STR_S
-        ret z
-        cp TK_HEX_S
-        ret z
-        cp TK_INKEY_S
+        ret c
+        cp TK_MID_S+1
+        jr nc,cis_number
+        cp a                    ; Z
+        ret
+cis_number:
+        or a
         ret
 
 ; Z if a register can be loaded with the node HL in one step.
@@ -283,6 +284,19 @@ cbo_un:
         ex de,hl
         jr cbo
 
+; Z if anywhere in the node HL there is a joining of strings, or LEFT$,
+; RIGHT$ or MID$: something that wants one of the runtime's two buffers.
+; Destroys: AF, DE, HL
+c_uses_buffers:
+        ld a,1
+        ld (c_hc_slices),a
+        call c_has_concat
+        push af
+        xor a
+        ld (c_hc_slices),a
+        pop af
+        ret
+
 ; Z if there is a joining of strings anywhere in the node HL.
 ; Destroys: AF, DE, HL
 c_has_concat:
@@ -291,6 +305,17 @@ c_has_concat:
         ret z
         cp N_CALL
         jr nz,chc_bin
+        ld a,(c_hc_slices)
+        or a
+        jr z,chc_call
+        call nd_op
+        cp TK_LEFT_S
+        jr c,chc_call
+        cp TK_MID_S+1
+        jr nc,chc_call
+        cp a                    ; Z
+        ret
+chc_call:
         push hl
         ld de,N_EXTRA
         add hl,de
@@ -319,6 +344,11 @@ chc_bin:
         jr z,chc_one
         cp N_MEM
         jr z,chc_one
+        cp N_STRVAR             ; an element of an array: its subscript
+        jr nz,chc_no
+        call nd_b
+        ex de,hl
+        jr c_has_concat
 chc_no:
         or 1
         ret
@@ -554,7 +584,7 @@ cfo_less:
         or a
         ret
 cfo_equal:
-        cp '='
+        cp 61                   ; '=' (written as a number: RASM 3.2.5 loses its way here)
         jr z,cfo_true
         cp TK_LE
         jr z,cfo_true

@@ -29,7 +29,6 @@ WHOLE_LINE = 0xFF
 
 class Result:
     error = line = column = 0
-    message = ''
     code = b''
     variables = 0
     ticks = 0
@@ -78,8 +77,6 @@ class Native(Ide):
                 body = stored[2:-1]
                 shown = sbtokens.detokenize(bytes([position + 3, 0]) + body[:position] + b'\0')
                 result.column = stored[1] + len(shown) + 1
-            length = self.peek(XBUF)[0]
-            result.message = self.peek(XBUF + 1, length).decode('latin-1')
         else:
             end = self.word(CP_END)
             result.variables = self.word(CP_VARS)

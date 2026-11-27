@@ -17,7 +17,11 @@ Z80 code.
 > ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). `f9` writes the game to the disc
 > as one file that `RUN"NAME` starts, and a program run from the editor is
 > checked: a subscript out of range takes the cursor to its line. The larger
-> language (procedures, more strings, envelopes) is next (M7). Nothing has
+> language is being added (M7): procedures with parameters and variables of
+> their own, labels of their own, `left$`, `right$`, `mid$`, `val`, arrays
+> of strings, the timers `every` and `after`, and sound with envelopes,
+> effects and music are there (nobody has listened to the music yet: the
+> emulator ran silent); scrolling is not. Nothing has
 > been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
@@ -133,8 +137,10 @@ Variables need no declaration, except `byte` variables and arrays.
 
 `if … then … else …` on one line and `if … / else / endif` over several,
 `while … wend`, `repeat … until`, `for … to … step … next`, `goto`,
-`gosub`/`return`, `on … goto/gosub`, `end`. Procedures with parameters
-(`proc`/`endproc`) come after the core is complete (M7).
+`gosub`/`return`, `on … goto/gosub`, `end`. Procedures with parameters and
+variables of their own: `proc name(a, b!, c$)` … `endproc`, called by their
+name, `name 1, 2.5, "three"`; a label written `:.name` belongs to its
+procedure.
 
 ### Expressions
 
@@ -153,8 +159,8 @@ peek dpeek len asc chr$ str$ hex$`. `sin` and `cos` use a table and an angle of
 | Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)` |
 | Tiles | `tileset img,w,h`, `tile x,y,n`, `drawmap map,w,h`, `mapget(x,y)` |
 | Input | `key(n)`, `joy(n)`, `inkey$` |
-| Sound | `sound channel,period,volume,frames`; envelopes, effects and music later |
-| Data | `data`/`read`/`restore label`, `incbin "file"`, `pixels` and `pixelsm` (pictures as rows of pens); `load`/`save` later |
+| Sound | `sound channel,period,volume,frames`; envelopes (`env`), effects over the music (`sfx`) and tunes of three channels (`music`), played by the interrupt ([docs/SOUND.md](docs/SOUND.md)) |
+| Data | `data`/`read`/`restore label`, `incbin "file"`, `pixels` and `pixelsm` (pictures as rows of pens); `load name$, address` and `save name$, address, length` for files of the disc |
 | Machine | `poke`, `dpoke`, `call`, `inline` (machine code bytes in place) |
 
 Sprite coordinates are in pixels. In the first version drawing is aligned to a
@@ -277,8 +283,8 @@ The base 64K (the same layout from the editor and in a stand-alone binary):
 | `&0040–&00FF` | System page: bank switching, system variables |
 | `&0100–&1FFF` | Runtime library (3.7K so far), its tables at the end |
 | `&2000– →` | The compiled program, then its variables and arrays |
-| `← –&ABE5` | Stack, growing down |
-| `&ABE6–&ABFB` | The frame counter and what the firmware needs to keep it |
+| `← –&ABDB` | Stack, growing down |
+| `&ABDC–&ABFB` | The frame counter and what the firmware needs to keep it |
 | `&ABFC–&BFFF` | AMSDOS and the firmware's areas |
 | `&C000–&FFFF` | Screen memory |
 

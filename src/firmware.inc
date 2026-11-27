@@ -21,9 +21,16 @@ CAS_IN_CLOSE      equ #BC7A
 CAS_IN_ABANDON    equ #BC7D
 CAS_IN_CHAR       equ #BC80
 CAS_IN_DIRECT     equ #BC83
+CAS_OUT_OPEN      equ #BC8C
+CAS_OUT_CLOSE     equ #BC8F
+CAS_OUT_ABANDON   equ #BC92
+CAS_OUT_CHAR      equ #BC95
+CAS_OUT_DIRECT    equ #BC98
 KL_ROM_WALK       equ #BCCB
 KL_INIT_BACK      equ #BCCE
 KL_NEW_FRAME_FLY  equ #BCD7
+KL_L_ROM_DISABLE  equ #B909     ; A = the state of the ROMs before
+KL_ROM_RESTORE    equ #B90C     ; A = the state to go back to
 KL_DEL_FRAME_FLY  equ #BCDD
 MC_WAIT_FLYBACK   equ #BD19
 MC_SOUND_REGISTER equ #BD34

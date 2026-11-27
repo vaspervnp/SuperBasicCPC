@@ -24,12 +24,13 @@ RT_AT_LINE = SYS_PAGE + 14      # the line a program for the editor is at
 RT_DATA_END = SYS_PAGE + 16     # where the DATA items end: such a program says
 RT_ARG0 = SYS_PAGE + 21         # where the first arguments of a long command go
 FIXED_ONE = 16                  # fixed point counts sixteenths
-MEMORY_END = 0xABE6             # the runtime's central area, 6128 with AMSDOS alone
+MEMORY_END = 0xABDC             # the runtime's central area, 6128 with AMSDOS alone
 STACK_ROOM = 256
 STRING_CAPACITY = 40
 MAX_NAME = 31
 MAX_BLOCKS = 16
 MAX_DEPTH = 16                  # brackets inside brackets
+MAX_PROCEDURES = 127
 
 ERRORS = {
     1: 'Syntax error', 2: 'Bad character', 3: 'Line too long', 4: 'Name too long',
@@ -42,6 +43,7 @@ ERRORS = {
     20: 'Step is zero', 21: 'File not found', 22: 'Program too large',
     23: 'Too many names', 24: 'String expression too complex',
     25: 'Not in this version yet', 26: 'Bad picture row', 27: 'Expression too complex',
+    28: 'Procedure in the wrong place',
 }
 
 
@@ -50,6 +52,12 @@ class CompileError(Exception):
         self.number, self.line, self.column, self.detail = number, line, column, detail
         text = ERRORS[number] + (': ' + detail if detail else '')
         super().__init__('line %d, column %d: %s' % (line, column, text))
+
+
+def shown_name(name):
+    """A name of the tables, as the source has it: one of a procedure's own
+    has the procedure's number at its end."""
+    return '.' + name[:-1] if ord(name[-1]) >= 0x80 else name
 
 
 def s16(value):
@@ -258,8 +266,16 @@ class StrLit(Node):
 
 
 class StrVar(Node):
-    def __init__(self, symbol):
+    """A string variable, or an element of an array of strings: then addr
+    is what its subscript comes to."""
+
+    def __init__(self, symbol, addr=None):
         self.symbol = symbol
+        self.addr = addr or Addr('var', symbol)
+
+    @property
+    def direct(self):
+        return isinstance(self.addr, Addr)
 
 
 class Concat(Node):
@@ -267,7 +283,8 @@ class Concat(Node):
         self.parts = parts
 
 
-STRING_FUNCTIONS = ('chr$', 'str$', 'hex$', 'inkey$')
+STRING_FUNCTIONS = ('chr$', 'str$', 'hex$', 'inkey$', 'left$', 'right$', 'mid$')
+SLICES = ('left$', 'right$', 'mid$')    # they give their string in a buffer of their own
 MIRROR = {'<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=', '<>': '<>'}
 INVERSE = {'z': 'nz', 'nz': 'z', 'c': 'nc', 'nc': 'c', 'always': 'never', 'never': 'always'}
 
@@ -340,8 +357,22 @@ def contains_concat(node):
         return contains_concat(node.left) or contains_concat(node.right)
     if isinstance(node, Un):
         return contains_concat(node.operand)
-    if isinstance(node, Mem):
+    if isinstance(node, (Mem, StrVar)):
         return contains_concat(node.addr)
+    return False
+
+
+def contains_slice(node):
+    if isinstance(node, Concat):
+        return any(contains_slice(part) for part in node.parts)
+    if isinstance(node, Call):
+        return node.name in SLICES or any(contains_slice(a) for a in node.args)
+    if isinstance(node, (Bin, Cmp)):
+        return contains_slice(node.left) or contains_slice(node.right)
+    if isinstance(node, Un):
+        return contains_slice(node.operand)
+    if isinstance(node, (Mem, StrVar)):
+        return contains_slice(node.addr)
     return False
 
 
@@ -418,6 +449,7 @@ COMMANDS = {    # keyword: (entry, fewest arguments, most)
     'sprite': ('SB_SPRITE', 4, 4), 'spriteoff': ('SB_SPRITEOFF', 1, 1),
     'sprites': ('SB_SPRITES', 0, 0), 'tileset': ('SB_TILESET', 3, 3),
     'tile': ('SB_TILE', 3, 3), 'drawmap': ('SB_DRAWMAP', 3, 3), 'sound': ('SB_SOUND', 3, 4),
+    'env': ('SB_ENV', 5, 5), 'sfx': ('SB_SFX', 2, 2), 'music': ('SB_MUSIC', 1, 1),
 }
 NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'abs': (1, 1), 'sgn': (1, 1), 'min': (2, 2), 'max': (2, 2), 'rnd': (1, 1), 'time': (0, 0),
@@ -425,9 +457,10 @@ NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'chr$': (1, 1), 'str$': (1, 1), 'hex$': (1, 2), 'inkey$': (0, 0),
     'int': (1, 1), 'sin': (1, 2), 'cos': (1, 2), 'key': (1, 1), 'joy': (1, 1),
     'collide': (2, 2), 'mapget': (2, 2),
+    'val': (1, 1), 'left$': (2, 2), 'right$': (2, 2), 'mid$': (2, 3),
 }
-LATER = {'env', 'sfx', 'load', 'save', 'proc', 'endproc', 'local', 'every', 'after', 'bank',
-         'include', 'music', 'val', 'left$', 'right$', 'mid$'}
+STRING_ARGUMENT = ('len', 'asc', 'val', 'left$', 'right$', 'mid$')     # their first is a string
+LATER = {'bank', 'include'}
 PREDEFINED = {
     'true': -1, 'false': 0,
     'joy_up': 1, 'joy_down': 2, 'joy_left': 4, 'joy_right': 8, 'joy_fire2': 16, 'joy_fire': 32,
@@ -453,14 +486,17 @@ class Compiler:
         self.inner_addresses = []
         self.code_end = self.data_base = self.literal_base = self.variable_base = 0
         self.final_variable_size = 0
+        self.procedures = {}                # and their parameters: there before the first pass
+        self.variable_start = 0             # the bytes of the parameters
 
     # --- driving the two passes
 
     def compile(self):
+        self.find_procedures()
         self.run_pass(1)
         for name, (line, column) in self.label_uses.items():
             if name not in self.label_addresses:
-                raise CompileError(5, line, column, name)
+                raise CompileError(5, line, column, shown_name(name))
         self.code_end = self.here
         self.data_base = self.code_end
         self.literal_base = self.data_base + len(self.data_pool)
@@ -473,12 +509,57 @@ class Compiler:
         program = Program()
         program.code = bytes(self.out) + bytes(self.data_pool) + bytes(self.literal_pool)
         program.listing = self.listing
-        program.labels = dict(self.label_addresses)
+        program.labels = {shown_name(name): address
+                          for name, address in self.label_addresses.items()}
         program.code_end = self.variable_base
         program.variables_end = self.variable_base + self.variable_size
-        program.variables = {s.name: (self.variable_base + s.offset, s.size)
-                             for s in self.symbols.values() if s.kind != 'const'}
+        program.variables = {shown_name(key): (self.variable_base + s.offset, s.size)
+                             for key, s in self.symbols.items()
+                             if s.kind not in ('const', 'proc')}
         return program
+
+    def find_procedures(self):
+        """Before the first pass: the lines that begin with PROC. A call can
+        then come before the procedure, and still know what each parameter
+        is."""
+        for index, stored in enumerate(self.lines):
+            if len(stored) < 4 or stored[2] != sbtokens.KEYWORDS['proc']:
+                continue
+            self.line_number = index + 1
+            lex = self.lex = Lexer(stored, self.line_number)
+            lex.next()
+            _, name, position = lex.expect('name')
+            if name in self.procedures or name in PREDEFINED:
+                lex.error(10, position, name)
+            number = 1 + sum(1 for s in self.procedures.values() if s.kind == 'proc')
+            if number > MAX_PROCEDURES:
+                lex.error(23, position)
+            procedure = Symbol(name, 'proc')
+            procedure.number, procedure.parameters = number, []
+            self.procedures[name] = procedure
+            if not lex.accept('sym', '(') or lex.accept('sym', ')'):
+                continue
+            while True:
+                byte = lex.accept('kw', 'byte')
+                _, parameter, position = lex.expect('name')
+                key = parameter + chr(0x80 + number)
+                if key in self.procedures:
+                    lex.error(10, position, parameter)
+                if parameter.endswith('$'):
+                    kind, size, capacity = 'str', STRING_CAPACITY + 1, STRING_CAPACITY
+                else:
+                    kind, size, capacity = 'fix' if parameter.endswith('!') else 'int', 2, 0
+                if byte:
+                    if kind != 'int':
+                        lex.error(7, position)
+                    kind, size = 'byte', 1
+                symbol = Symbol(parameter, kind, self.variable_start, size, None, capacity)
+                self.variable_start += size
+                self.procedures[key] = symbol
+                procedure.parameters.append(symbol)
+                if not lex.accept('sym', ','):
+                    break
+            lex.expect('sym', ')')
 
     def run_pass(self, number):
         self.pass_number = number
@@ -486,7 +567,10 @@ class Compiler:
         self.listing = []
         self.symbols = {name: Symbol(name, 'const', value=value)
                         for name, value in PREDEFINED.items()}
-        self.variable_size = 0
+        self.symbols.update(self.procedures)
+        self.variable_size = self.variable_start
+        self.scope = 0              # the number of the procedure the line is in
+        self.local = False          # the names being declared belong to it
         self.data_pool = bytearray()
         self.literal_pool = bytearray()
         self.label_uses = {}
@@ -597,9 +681,28 @@ class Compiler:
         self.label_uses.setdefault(name, (self.line_number, self.lex.column(position)))
         return Addr('label', name)
 
+    def label_name(self):
+        """The name of a label, as the tables have it: '.name' is the name
+        with the number of its procedure."""
+        local = self.lex.accept('sym', '.')
+        _, name, position = self.lex.expect('name')
+        return (name + chr(0x80 + self.scope) if local else name), position
+
+    def define_label(self, name, position):
+        if name in self.labels_defined:
+            self.lex.error(6, position, shown_name(name))
+        self.labels_defined.add(name)
+        if self.pass_number == 1:
+            self.label_addresses[name] = self.here
+            self.label_data[name] = len(self.data_pool)
+        else:
+            assert self.label_addresses[name] == self.here, 'the two passes differ'
+
     def variable(self, name, position, create=True):
         """The symbol of a name, made as an integer or a string if new."""
-        symbol = self.symbols.get(name)
+        symbol = self.symbols.get(name + chr(0x80 + self.scope)) if self.scope else None
+        if symbol is None:
+            symbol = self.symbols.get(name)
         if symbol is None and create:
             if name.endswith('$'):
                 symbol = self.declare(name, 'str', STRING_CAPACITY + 1, capacity=STRING_CAPACITY)
@@ -610,8 +713,12 @@ class Compiler:
     def declare(self, name, kind, size, dims=None, capacity=0):
         symbol = Symbol(name, kind, self.variable_size, size, dims, capacity)
         self.variable_size += size
-        self.symbols[name] = symbol
+        self.symbols[self.new_key(name)] = symbol
         return symbol
+
+    def new_key(self, name):
+        """What the table calls a name that is being declared."""
+        return name + chr(0x80 + self.scope) if self.local else name
 
     def hidden(self, kind):
         """A variable of the compiler's own, for the limit of a FOR."""
@@ -673,8 +780,14 @@ class Compiler:
             self.lex.expect('sym', ')')
             return node
         if kind == 'sym' and value == '@':
-            name = self.lex.expect('name')
-            return self.use_label(name[1], name[2])
+            if self.lex.at('name') and self.lex.peek(1)[:2] == ('sym', '('):
+                # @name(i): where an element of an array is.
+                _, name, position = self.lex.next()
+                node = self.parse_name(name, position)
+                if not isinstance(node, (Mem, StrVar)):
+                    self.lex.error(11, position, name)
+                return node.addr
+            return self.use_label(*self.label_name())
         if kind == 'kw' and value in NUMERIC_FUNCTIONS:
             return self.parse_function(value, position)
         if kind == 'kw' and value in LATER:
@@ -693,10 +806,18 @@ class Compiler:
             self.lex.expect('sym', ')')
         if not fewest <= len(args) <= most:
             self.lex.error(13, position, name)
-        strings = (name in ('len', 'asc'),) + (False,)
+        strings = (name in STRING_ARGUMENT, False, False)
         for arg, wanted in zip(args, strings):
             if is_string(arg) != wanted:
                 self.lex.error(7, position, name)
+        if name in SLICES:
+            # MID$ is what is left from a place on, and of that the first few.
+            if any(contains_concat(a) or contains_slice(a) for a in args[1:]):
+                self.lex.error(24, position)
+            node = Call(name, [args[0], self.to_int(args[1])])
+            if len(args) == 3:
+                node = Call('left$', [node, self.to_int(args[2])])
+            return node
         if name == 'int':
             return self.to_int(args[0])
         if name in ('abs', 'min', 'max'):           # of fixed point: fixed point
@@ -751,6 +872,8 @@ class Compiler:
         symbol = self.variable(name, position)
         if symbol.kind == 'const':
             return Const(symbol.value, symbol.fixed)
+        if symbol.kind == 'proc':
+            self.lex.error(7, position, name)
         if self.lex.at('sym', '('):
             if symbol.dims is None:
                 self.lex.error(11, position, name)
@@ -777,9 +900,13 @@ class Compiler:
         if len(subscripts) == 2:
             row = self.make_bin('*', subscripts[1], Const(symbol.dims[0] + 1), position)
             index = self.make_bin('+', row, index, position)
-        if symbol.kind != 'byte':
+        if symbol.kind == 'str':
+            index = self.make_bin('*', index, Const(symbol.capacity + 1), position)
+        elif symbol.kind != 'byte':
             index = self.make_bin('*', index, Const(2), position)
         address = self.make_bin('+', index, Addr('var', symbol), position)
+        if symbol.kind == 'str':
+            return StrVar(symbol, address)
         return Mem(address, symbol.kind, symbol)
 
     def number(self, node, position):
@@ -1120,6 +1247,9 @@ class Compiler:
         elif name == 'bound':
             self.pair(args[0], args[1], False)
             self.call('SB_BOUND')
+        elif name == 'val':
+            self.gen_string(args[0])
+            self.call('SB_VAL')
         elif name in ('sin', 'cos'):
             self.gen16(args[0])
             self.call('SB_' + name.upper())         # the sine times 256
@@ -1266,7 +1396,7 @@ class Compiler:
         if isinstance(node, StrLit):
             self.load('hl', self.literal(node.text))
         elif isinstance(node, StrVar):
-            self.load('hl', Addr('var', node.symbol))
+            self.gen16(node.addr)
         elif isinstance(node, Concat):
             self.gen_string(node.parts[0])
             self.call('SB_STR_START')
@@ -1281,6 +1411,17 @@ class Compiler:
         elif node.name == 'str$':
             self.gen16(node.args[0])
             self.call('SB_STR_FIX' if node.args[0].fixed else 'SB_STR_INT')
+        elif node.name in SLICES:
+            self.gen_string(node.args[0])
+            if is_simple(node.args[1]):
+                self.load('de', node.args[1])
+            else:
+                self.emit('push hl', 0xE5)
+                self.gen16(node.args[1])
+                self.emit('ex de,hl', 0xEB)
+                self.emit('pop hl', 0xE1)
+            self.call({'left$': 'SB_STR_LEFT', 'right$': 'SB_STR_RIGHT',
+                       'mid$': 'SB_STR_MID'}[node.name])
         else:
             digits = node.args[1] if len(node.args) == 2 else Const(1)
             self.arguments([node.args[0], digits])
@@ -1290,7 +1431,7 @@ class Compiler:
         """A literal or a variable, as the Addr to point a register at."""
         if isinstance(node, StrLit):
             return self.literal(node.text)
-        return Addr('var', node.symbol)
+        return node.addr
 
     # --- conditions
 
@@ -1339,13 +1480,26 @@ class Compiler:
     def cmp_strings(self, op, left, right):
         if op in ('>', '<='):
             op, left, right = MIRROR[op], right, left
-        if isinstance(right, (StrLit, StrVar)):
+        def plain(node):
+            return isinstance(node, StrLit) or (isinstance(node, StrVar) and node.direct)
+        if plain(right):
             self.gen_string(left)
             self.load('de', self.string_operand(right))
-        elif isinstance(left, (StrLit, StrVar)):
+        elif plain(left):
             self.gen_string(right)
             self.emit('ex de,hl', 0xEB)
             self.load('hl', self.string_operand(left))
+        elif isinstance(right, StrVar):             # an element: where it is, first
+            self.gen16(right.addr)
+            self.emit('push hl', 0xE5)
+            self.gen_string(left)
+            self.emit('pop de', 0xD1)
+        elif isinstance(left, StrVar):
+            self.gen16(left.addr)
+            self.emit('push hl', 0xE5)
+            self.gen_string(right)
+            self.emit('ex de,hl', 0xEB)
+            self.emit('pop hl', 0xE1)
         else:                                       # both would want the same buffer
             raise CompileError(24, self.line_number, 1)
         self.call('SB_STR_CMP')
@@ -1475,15 +1629,7 @@ class Compiler:
         lex = self.lex
         if lex.at('sym', ':'):
             lex.next()
-            _, name, position = lex.expect('name')
-            if name in self.labels_defined:
-                lex.error(6, position, name)
-            self.labels_defined.add(name)
-            if self.pass_number == 1:
-                self.label_addresses[name] = self.here
-                self.label_data[name] = len(self.data_pool)
-            else:
-                assert self.label_addresses[name] == self.here, 'the two passes differ'
+            self.define_label(*self.label_name())
             if lex.at('eol'):
                 return
         if self.debug and not lex.at('eol') and not (
@@ -1510,7 +1656,11 @@ class Compiler:
         lex = self.lex
         kind, value, position = lex.peek()
         if kind == 'name':
-            self.assignment()
+            symbol = self.variable(value, position, create=False)
+            if symbol is not None and symbol.kind == 'proc':
+                self.call_procedure(symbol, position)
+            else:
+                self.assignment()
         elif kind == 'kw':
             lex.next()
             handler = getattr(self, 'st_' + value.replace('$', '_'), None)
@@ -1553,6 +1703,7 @@ class Compiler:
 
     def store(self, target, value):
         if isinstance(target, StrVar):
+            self.string_target(target)
             self.gen_string(value)
             self.store_string(target)
         elif target.kind != 'byte':
@@ -1598,9 +1749,19 @@ class Compiler:
         self.emit('ld (%s),a' % self.addr_text(target.addr), 0x32,
                   *self.word(self.address_of(target.addr)))
 
+    def string_target(self, target):
+        """Before the string that goes there is worked out: where an element
+        of an array is, if that must be worked out too."""
+        if not target.direct:
+            self.gen16(target.addr)
+            self.emit('push hl', 0xE5)
+
     def store_string(self, target):
         """Copy the string at HL into a string variable."""
-        self.load('de', Addr('var', target.symbol))
+        if target.direct:
+            self.load('de', target.addr)
+        else:
+            self.emit('pop de', 0xD1)
         self.emit('ld a,%d' % target.symbol.capacity, 0x3E, target.symbol.capacity)
         self.call('SB_STR_COPY')
 
@@ -1624,8 +1785,8 @@ class Compiler:
             self.call('SB_DEBUG')
 
     def label_operand(self):
-        _, name, position = self.lex.expect('name')
-        return name, self.use_label(name, position)
+        name, position = self.label_name()
+        return shown_name(name), self.use_label(name, position)
 
     def st_goto(self, position):
         name, addr = self.label_operand()
@@ -1639,6 +1800,134 @@ class Compiler:
 
     def st_return(self, position):
         self.emit('ret', 0xC9)
+
+    # Files.
+
+    def file_name(self, position):
+        name = self.expression()
+        if not is_string(name):
+            self.lex.error(7, position)
+        self.lex.expect('sym', ',')
+        return name
+
+    def st_load(self, position):
+        """LOAD name$, address: the address is worked out first and kept on
+        the stack, so that nothing can be in the way of the name."""
+        name = self.file_name(position)
+        address = self.integer(self.expression(), position)
+        self.gen16(address)
+        self.emit('push hl', 0xE5)
+        self.gen_string(name)
+        self.emit('pop de', 0xD1)
+        self.call('SB_LOAD')
+
+    def st_save(self, position):
+        """SAVE name$, address, length."""
+        name = self.file_name(position)
+        address = self.integer(self.expression(), position)
+        self.lex.expect('sym', ',')
+        length = self.integer(self.expression(), position)
+        self.gen16(address)
+        self.emit('push hl', 0xE5)
+        self.gen16(length)
+        self.emit('push hl', 0xE5)
+        self.gen_string(name)
+        self.emit('pop de', 0xD1)
+        self.emit('pop bc', 0xC1)
+        self.call('SB_SAVE')
+
+    # Timers.
+
+    def st_every(self, position):
+        self.timer(position, 'SB_EVERY')
+
+    def st_after(self, position):
+        self.timer(position, 'SB_AFTER')
+
+    def timer(self, position, entry):
+        """EVERY n GOSUB name, AFTER n GOSUB name: the frames in HL, the
+        subroutine in DE."""
+        frames = self.integer(self.expression(), position)
+        self.lex.expect('kw', 'gosub')
+        name, addr = self.label_operand()
+        self.gen16(frames)
+        self.emit('ld de,' + name, 0x11, *self.word(self.address_of(addr)))
+        self.call(entry)
+
+    # Procedures.
+
+    def at_stop(self):
+        lex = self.lex
+        return lex.at('eol') or lex.at('sym', ':') or lex.at('kw', 'else')
+
+    def call_procedure(self, procedure, position):
+        """Each argument is stored in its parameter as it is worked out,
+        and then the procedure is called."""
+        lex = self.lex
+        lex.next()
+        parameters = procedure.parameters
+        count = 0
+        if not self.at_stop():
+            while True:
+                if count == len(parameters):
+                    lex.error(13, position, procedure.name)
+                symbol = parameters[count]
+                target = (StrVar(symbol) if symbol.kind == 'str'
+                          else Mem(Addr('var', symbol), symbol.kind, symbol))
+                value = self.expression()
+                if is_string(target) != is_string(value):
+                    lex.error(7, position)
+                self.store(target, self.suited(target, value, position))
+                count += 1
+                if not lex.accept('sym', ','):
+                    break
+        if count != len(parameters):
+            lex.error(13, position, procedure.name)
+        self.check()
+        addr = self.use_label(procedure.name, position)
+        self.jump('call', procedure.name, self.address_of(addr))
+
+    def st_proc(self, position):
+        lex = self.lex
+        if position or self.blocks:         # first on its line, and inside nothing
+            lex.error(28, position)
+        _, name, name_position = lex.expect('name')
+        if lex.accept('sym', '('):          # the parameters are known already
+            while not lex.accept('sym', ')'):
+                lex.next()
+        # What comes down to the procedure goes round it.
+        label = self.new_label()
+        self.open_block('proc', position, skip=label)
+        self.jump_inner(None, label)
+        self.define_label(name, name_position)
+        self.scope = self.procedures[name].number
+
+    def st_endproc(self, position):
+        block = self.block('proc', position)
+        self.emit('ret', 0xC9)
+        self.place(block.skip)
+        self.blocks.pop()
+        self.scope = 0
+
+    def st_local(self, position):
+        lex = self.lex
+        if not self.scope:
+            lex.error(28, position)
+        self.local = True
+        if lex.accept('kw', 'byte'):
+            self.st_byte(position)
+        elif lex.accept('kw', 'dim'):
+            self.st_dim(position)
+        else:
+            while True:
+                name, name_position = self.new_name()
+                if name.endswith('$'):
+                    self.declare(name, 'str', STRING_CAPACITY + 1, capacity=STRING_CAPACITY)
+                else:
+                    self.declare(name, 'fix' if name.endswith('!') else 'int', 2)
+                if not lex.accept('sym', ','):
+                    break
+        self.local = False
 
     def st_end(self, position):
         self.jump('jp', 'SB_END', self.entries['SB_END'])
@@ -1835,7 +2124,7 @@ class Compiler:
         block = self.block('for', position)
         if lex.at('name'):
             _, name, name_position = lex.next()
-            if self.symbols.get(name) is not block.variable.symbol:
+            if self.variable(name, name_position, create=False) is not block.variable.symbol:
                 lex.error(14, name_position, name)
         variable, last, step = block.variable, block.last, block.step
         self.check()
@@ -1899,7 +2188,7 @@ class Compiler:
 
     def new_name(self):
         _, name, position = self.lex.expect('name')
-        if name in self.symbols:
+        if self.new_key(name) in self.symbols:
             self.lex.error(10, position, name)
         return name, position
 
@@ -1912,7 +2201,7 @@ class Compiler:
         node = self.expression()
         if not isinstance(node, Const):
             self.lex.error(9, value_position)
-        self.symbols[name] = Symbol(name, 'const', value=node.value, fixed=node.fixed)
+        self.symbols[self.new_key(name)] = Symbol(name, 'const', value=node.value, fixed=node.fixed)
 
     def st_byte(self, position):
         while True:
@@ -1932,14 +2221,29 @@ class Compiler:
             if byte and name.endswith('!'):
                 lex.error(7, name_position)
             if name.endswith('$'):
+                # A string with a capacity of its own, an array of strings,
+                # or both: name$ * 20, name$(9), name$(9) * 20.
                 if kind == 'byte':
                     lex.error(7, name_position)
-                if not lex.accept('sym', '*'):
-                    lex.error(25, name_position, 'arrays of strings')
-                capacity = self.constant()
-                if not 1 <= capacity <= 255:
-                    lex.error(8, name_position)
-                self.declare(name, 'str', capacity + 1, capacity=capacity)
+                dims = None
+                if lex.accept('sym', '('):
+                    dims = (self.constant(),)
+                    if lex.at('sym', ','):
+                        lex.error(12, name_position, name)
+                    lex.expect('sym', ')')
+                    if dims[0] < 0:
+                        lex.error(8, name_position)
+                capacity = STRING_CAPACITY
+                if lex.accept('sym', '*'):
+                    capacity = self.constant()
+                    if not 1 <= capacity <= 255:
+                        lex.error(8, name_position)
+                elif dims is None:
+                    lex.fail(1)
+                size = (capacity + 1) * (dims[0] + 1 if dims else 1)
+                if size > 0xFFFF:
+                    lex.error(22, name_position)
+                self.declare(name, 'str', size, dims=dims, capacity=capacity)
             else:
                 lex.expect('sym', '(')
                 dims = [self.constant()]
@@ -1975,6 +2279,7 @@ class Compiler:
         while True:
             target = self.target()
             if isinstance(target, StrVar):
+                self.string_target(target)
                 self.call('SB_READ_STR')
                 self.store_string(target)
             elif target.direct:
@@ -2000,8 +2305,8 @@ class Compiler:
 
     def st_restore(self, position):
         offset = 0
-        if self.lex.at('name'):
-            _, name, name_position = self.lex.next()
+        if self.lex.at('name') or self.lex.at('sym', '.'):
+            name, name_position = self.label_name()
             self.use_label(name, name_position)
             offset = self.label_data.get(name, 0)
         self.load('hl', Addr('data', offset))

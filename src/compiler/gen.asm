@@ -666,6 +666,8 @@ g_call:
         ld hl,SB_COS
         cp TK_COS
         jr z,gc_sine
+        cp TK_VAL
+        jr z,gc_val
         cp TK_DPEEK
         ld a,7
         jp nz,c_error_st
@@ -677,6 +679,11 @@ gc_one:
         NA_HL
         call c_gen16
         pop hl
+        jp c_call
+gc_val:
+        NA_HL
+        call c_gen_string
+        ld hl,SB_VAL
         jp c_call
 gc_sine:
         call gc_one             ; the sine times 256

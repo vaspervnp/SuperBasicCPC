@@ -26,6 +26,17 @@ FIRMWARE = {
     'KL_ROM_WALK': 0xBCCB,
     'KL_NEW_FRAME_FLY': 0xBCD7,
     'KL_DEL_FRAME_FLY': 0xBCDD,
+    'KL_L_ROM_DISABLE': 0xB909,
+    'KL_ROM_RESTORE': 0xB90C,
+    'CAS_IN_OPEN': 0xBC77,
+    'CAS_IN_CLOSE': 0xBC7A,
+    'CAS_IN_ABANDON': 0xBC7D,
+    'CAS_IN_CHAR': 0xBC80,
+    'CAS_IN_DIRECT': 0xBC83,
+    'CAS_OUT_OPEN': 0xBC8C,
+    'CAS_OUT_CLOSE': 0xBC8F,
+    'CAS_OUT_ABANDON': 0xBC92,
+    'CAS_OUT_DIRECT': 0xBC98,
 }
 
 
@@ -55,6 +66,10 @@ class Runtime(Machine):
         self.joysticks = [0, 0]
         self.typed = []
         self.sound = []
+        self.files = {}                 # the disc: name -> bytes
+        self.headers = set()            # the names of the files that have a header
+        self.buffers = []               # the 2K each file was opened with
+        self.disc_full = False
         for name, address in FIRMWARE.items():
             self.trap(address, self._recorder(name))
 
@@ -83,10 +98,58 @@ class Runtime(Machine):
             return self._read_char
         if name == 'MC_SOUND_REGISTER':
             return lambda cpu: self.sound.append((cpu.a, cpu.bc & 255))
+        if name.startswith('CAS_'):
+            return getattr(self, '_' + name.lower())
 
         def record(cpu):
             self.calls.append((name, cpu.a, cpu.bc, cpu.de, cpu.hl))
         return record
+
+    # The disc, as far as LOAD and SAVE use it.
+
+    def _cas_in_open(self, cpu):
+        name = bytes(self.peek(cpu.hl, cpu.bc >> 8)).decode('latin-1').upper()
+        self.buffers.append(cpu.de)
+        if name not in self.files:
+            cpu.f = 0x00
+            return
+        self.reading = list(self.files[name])
+        cpu.f = 0x01
+        if name in self.headers:
+            cpu.a, cpu.bc = 0x02, len(self.reading)
+        else:
+            cpu.a, cpu.bc = 0x16, 0
+
+    def _cas_in_direct(self, cpu):
+        self.poke(cpu.hl, self.reading)
+        cpu.f = 0x01
+
+    def _cas_in_char(self, cpu):
+        if self.reading:
+            cpu.a, cpu.f = self.reading.pop(0), 0x01
+        else:
+            cpu.a, cpu.f = 0x0F, 0x00
+
+    def _cas_in_close(self, cpu):
+        cpu.f = 0x01
+
+    _cas_in_abandon = _cas_in_close
+
+    def _cas_out_open(self, cpu):
+        self.buffers.append(cpu.de)
+        self.writing = bytes(self.peek(cpu.hl, cpu.bc >> 8)).decode('latin-1').upper()
+        cpu.f = 0x00 if self.disc_full else 0x01
+
+    def _cas_out_direct(self, cpu):
+        self.files[self.writing] = bytes(self.peek(cpu.hl, cpu.de))
+        self.headers.add(self.writing)
+        self.saved_as = (cpu.a, cpu.bc)
+        cpu.f = 0x01
+
+    def _cas_out_close(self, cpu):
+        cpu.f = 0x01
+
+    _cas_out_abandon = _cas_out_close
 
     def printed(self):
         """The text printed since the last call of this, as a str."""
@@ -121,7 +184,11 @@ class Computer(Runtime):
         self.frames += 1
         if self.on_frame:
             self.on_frame(self.frames)
-        return self.address('RT_SOUND_TICK')            # as rt_frame goes on
+        # The interrupt that counts the frame has the sound played too.
+        cpu.sp = (cpu.sp - 2) & 0xFFFF
+        done = self.address('RT_FRAME_DONE')            # and then rt_frame goes on
+        self.poke(cpu.sp, [done & 255, done >> 8])
+        return self.address('RT_SOUND_FRAME')
 
     def run(self, code, max_ticks=50_000_000):
         """Run program code (as loaded at PROGRAM_START); -> what it printed,

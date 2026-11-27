@@ -1,0 +1,63 @@
+'= tick 3
+'= tick 6
+'= boom 7
+'= tick 9
+'= tick 12
+'= done 4 1
+'= late 59
+'= proc 60
+'= own 61
+'= slow 64 1
+'= end 66
+' EVERY and AFTER: subroutines called from FRAME when their time has come.
+every 3 gosub tick
+after 7 gosub boom
+for i = 1 to 12 : frame : next
+every 0 gosub tick
+for i = 1 to 6 : frame : next
+print "done "; ticks; " "; booms
+
+' A timer that was missed for a long time is not made up in a burst.
+every 5 gosub late
+pause 12                    ' the frames pass in PAUSE too: 23, 28 are called
+every 0 gosub late : after 0 gosub boom
+k = 0 : every 5 gosub late2
+for i = 1 to 3 : frame : next
+dpoke dpeek(&42), time + 20 ' twenty frames go by unseen: it is called once
+frame : frame : frame : frame : frame : frame   ' for them, and again at 59
+every 0 gosub late2
+
+' A procedure, and a label of a procedure's own, as the subroutine.
+after 1 gosub shout
+frame
+starter
+frame
+' A subroutine that waits for frames itself is not entered again.
+every 1 gosub slow
+frame
+every 0 gosub slow
+frame : frame
+print "end "; time
+end
+
+:tick
+  ticks = ticks + 1 : print "tick "; time : return
+:boom
+  booms = booms + 1 : print "boom "; time : return
+:late
+  return
+:late2
+  k = k + 1 : if k > 1 then print "late "; time
+  return
+proc shout
+  print "proc "; time
+endproc
+proc starter
+  after 1 gosub .own
+  return
+:.own
+  print "own "; time
+  return
+endproc
+:slow
+  n = n + 1 : frame : frame : print "slow "; time; " "; n : return

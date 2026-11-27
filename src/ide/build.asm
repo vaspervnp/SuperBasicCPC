@@ -5,7 +5,6 @@
 ; block at CP_BLOCK (shared.inc). A compiled program lies in base memory
 ; from #2000 up, where the clipboard was.
 
-CAS_OUT_DIRECT  equ #BC98
 MODE_CHECK      equ 1           ; CP_MODE: only look for errors
 MODE_DEBUG      equ 2           ; for the editor to run: checked as it runs
 MODE_LOOKUP     equ 4           ; no compiling: where is the variable named at XBUF?
@@ -42,12 +41,27 @@ bd_closed:
         or a
         ret z
         ; An error: its words on the status line, the cursor where it is.
+        ld b,a
+        ld hl,bd_errors
+bd_error_find:
+        dec b
+        jr z,bd_error_found
+bd_error_skip:
+        ld a,(hl)
+        inc hl
+        or a
+        jr nz,bd_error_skip
+        jr bd_error_find
+bd_error_found:
         ld de,bd_text+1
         ld a,' '
+bd_error_copy:
         ld (de),a
         inc de
-        ld hl,XBUF
-        call vw_copy
+        ld a,(hl)
+        inc hl
+        or a
+        jr nz,bd_error_copy
         call bd_length
         ld a,(CP_ERROR)
         cp 21                   ; AMSDOS has written on the screen
@@ -172,6 +186,11 @@ ed_warm_flush:
         call vw_all
         jp ed_loop
 ed_warm_fault:
+        cp 53
+        jr nz,ed_warm_show
+        xor a                   ; the stack has been through the compiler's
+        ld (bd_ran),a           ; names: no asking what a variable holds
+ed_warm_show:
         call sc_mode
         call ed_open
         ld hl,(rt_at_line)
@@ -486,6 +505,37 @@ bd_watch_ended:
         add a,'0'
         ret
 
+; The words of the compiler's errors, from 1 on.
+bd_errors:
+        defb 'Syntax error',0
+        defb 'Bad character',0
+        defb 'Line too long',0
+        defb 'Name too long',0
+        defb 'Unknown label',0
+        defb 'Label defined twice',0
+        defb 'Type mismatch',0
+        defb 'Number too large',0
+        defb 'Not a constant',0
+        defb 'Defined twice',0
+        defb 'Not an array',0
+        defb 'Wrong number of subscripts',0
+        defb 'Wrong number of arguments',0
+        defb 'No block to end here',0
+        defb 'Block not closed',0
+        defb 'Exit outside a loop',0
+        defb 'Too many nested blocks',0
+        defb 'Cannot assign',0
+        defb 'Division by zero',0
+        defb 'Step is zero',0
+        defb 'File not found',0
+        defb 'Program too large',0
+        defb 'Too many names',0
+        defb 'String expression too complex',0
+        defb 'Not in this version yet',0
+        defb 'Bad picture row',0
+        defb 'Expression too complex',0
+        defb 'Procedure in the wrong place',0
+
 msg_compiling:  defb 13,' Compiling...'
 msg_fine:       defb 12,' No errors: '
 msg_built:      defb 8,' Built: '
@@ -503,3 +553,4 @@ msg_faults:
         defb 12,' Out of data'
         defb 11,' Stack full'
         defb 9,' Stopped.'
+        defb 31,' Cannot read or write the file'

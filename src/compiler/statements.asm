@@ -11,13 +11,21 @@ c_compile_line:
         jr nz,ccl_checked
         ; A label: here is where it is.
         call c_advance
-        call c_expect_name
+        call c_label_name
+        call c_define_label
+        call c_at_end
+        ret z
+        jr ccl_checked
+
+; c_define_label: the label c_name is here.
+; In: c_extra, as c_label_name leaves it; B = where the name is
+c_define_label:
         push bc
         call c_label
         pop bc
         ld a,(c_pass)
         dec a
-        jr nz,ccl_known
+        ret nz
         ld a,(hl)
         or a
         ld a,6
@@ -33,9 +41,8 @@ c_compile_line:
         ld (hl),e
         inc hl
         ld (hl),d
-ccl_known:
-        call c_at_end
-        ret z
+        ret
+
 ccl_checked:
         ; For the editor, a line says which it is as it starts. Not a
         ; line of data: no code may come before that.
@@ -103,7 +110,20 @@ c_statement:
         ld (c_node_next),hl
         ld a,(iy+K_KIND)
         cp K_NAME
+        jr nz,stm_keyword
+        ld a,(c_proc_count)
+        or a
         jp z,c_assignment
+        call c_take_name        ; the name of a procedure calls it
+        call c_symbol_find
+        jp c,c_assignment
+        inc hl
+        ld a,(hl)
+        dec hl
+        cp KIND_PROC
+        jp z,c_call_proc
+        jp c_assignment
+stm_keyword:
         cp K_SYM
         jp nz,c_syntax
         ld c,(iy+K_VALUE)
@@ -179,6 +199,9 @@ c_commands:
         COMMAND TK_TILE,SB_TILE,3,3
         COMMAND TK_DRAWMAP,SB_DRAWMAP,3,3
         COMMAND TK_SOUND,SB_SOUND,3,4
+        COMMAND TK_ENV,SB_ENV,5,5
+        COMMAND TK_SFX,SB_SFX,2,2
+        COMMAND TK_MUSIC,SB_MUSIC,1,1
         defb 0
 
 ; The other statements: the keyword and what compiles it.
@@ -221,6 +244,13 @@ c_handlers:
         HANDLER TK_DPOKE,st_dpoke
         HANDLER TK_CALL,st_call
         HANDLER TK_RANDOMIZE,st_randomize
+        HANDLER TK_PROC,st_proc
+        HANDLER TK_ENDPROC,st_endproc
+        HANDLER TK_LOCAL,st_local
+        HANDLER TK_EVERY,st_every
+        HANDLER TK_AFTER,st_after
+        HANDLER TK_LOAD,st_load
+        HANDLER TK_SAVE,st_save
         defb 0
 
 ; --- assignment ---------------------------------------------------------------
@@ -248,6 +278,8 @@ c_assignment:
         call c_expect_sym
         call c_expression
         pop de
+; In: DE = the target, HL = the value
+cas_store:
         call c_is_string
         ld b,0
         jr nz,cas_value
@@ -269,21 +301,40 @@ c_store:
         ld a,(hl)
         cp N_STRVAR
         jr nz,cso_number
+        call c_string_target
         push hl
         ex de,hl
         call c_gen_string
         pop hl
-        call nd_a
-        ex de,hl
-; c_store_string: code that copies the string at HL into a variable.
-; In: HL = the variable's symbol
+; c_store_string: code that copies the string at HL to where a string
+; variable is.
+; In: HL = its node, for which c_string_target was called before the
+;     string was worked out
 c_store_string:
+        call c_str_direct
+        jr nz,css_far
         push hl
-        call c_var_address
+        call nd_b
+        ex de,hl
+        call c_address_of
         ld a,#11                ; ld de,variable
         call c_emit_op_word
         pop hl
-        ld de,S_FIRST
+        jr css_copy
+css_far:
+        ld a,#D1                ; pop de
+        call c_emit
+css_copy:
+        call nd_a
+        ex de,hl
+        inc hl
+        inc hl
+        ld a,(hl)               ; an array has its dimension first,
+        ld de,S_FIRST-S_DIMS    ; and then the capacity
+        or a
+        jr z,css_capacity
+        ld de,S_SECOND-S_DIMS
+css_capacity:
         add hl,de
         ld a,#3E                ; ld a,capacity
         call c_emit
@@ -291,6 +342,23 @@ c_store_string:
         call c_emit
         ld hl,SB_STR_COPY
         jp c_call
+
+; c_string_target: before the string that goes there is worked out: code
+; for where an element of an array is, if that must be worked out too.
+; In: HL = the N_STRVAR node. Destroys: AF
+c_string_target:
+        call c_str_direct
+        ret z
+        push hl
+        push de
+        call nd_b
+        ex de,hl
+        call c_gen16
+        ld a,#E5                ; push hl
+        call c_emit
+        pop de
+        pop hl
+        ret
 cso_number:
         push ix
         push hl
@@ -510,7 +578,7 @@ csp_none:
 
 ; A name that is a label. Out: HL = its address, as far as it is known
 c_label_operand:
-        call c_expect_name
+        call c_label_name
         call c_use_label
         inc hl
         ld a,(hl)
@@ -570,7 +638,7 @@ son_entry:
         ld c,0
 son_count:
         push bc
-        call c_expect_name
+        call c_label_name
         call c_use_label
         pop bc
         inc c
@@ -867,7 +935,7 @@ sca_far:
 c_new_name:
         call c_expect_name
         push bc
-        call c_symbol_find
+        call c_find_declared
         pop bc
         ret c
         ld a,10
@@ -906,7 +974,7 @@ st_const:
         push de
         push bc
         call c_retake
-        call c_symbol_find
+        call c_find_declared
         ld a,h
         or l
         jr nz,sco_have
@@ -975,37 +1043,88 @@ sdi_name:
         jr z,sdi_typed
         ld a,c
         cp '!'
-        jr z,sdi_mismatch
+        jp z,sdi_mismatch
         cp '$'
-        jr z,sdi_mismatch
+        jp z,sdi_mismatch
 sdi_typed:
         ld a,c
         cp '$'
-        jr nz,sdi_array
-        ; A string with a capacity of its own.
+        jp nz,sdi_array
+        ; A string with a capacity of its own, an array of strings, or
+        ; both: name$ * 20, name$(9), name$(9) * 20.
+        ld hl,#FFFF
+        ld (sd_first),hl        ; not an array
+        ld a,'('
+        call c_accept_sym
+        jr nz,sdi_capacity
+        xor a
+        call c_constant
+        ld (sd_first),hl
+        ld a,','
+        call c_at_sym
+        ld a,12
+        jp z,sdi_error
+        ld a,')'
+        call c_expect_sym
+        ld hl,(sd_first)
+        bit 7,h
+        jp nz,sdi_large
+sdi_capacity:
+        ld hl,STRING_CAPACITY
+        ld (st_word),hl
         ld a,'*'
         call c_accept_sym
-        ld a,25
-        jp nz,sdi_error
+        jr nz,sdi_no_capacity
         xor a
         call c_constant
         ld a,h
         or a
-        jr nz,sdi_large
+        jp nz,sdi_large
         or l
-        jr z,sdi_large
+        jp z,sdi_large
         ld (st_word),hl
+        jr sdi_string
+sdi_no_capacity:
+        ld hl,(sd_first)
+        inc hl
+        ld a,h
+        or l
+        jp z,c_syntax           ; neither
+sdi_string:
+        ld hl,(sd_first)
+        inc hl                  ; how many strings
+        ld a,h
+        or l
+        jr nz,sdi_strings
+        inc hl
+sdi_strings:
+        ex de,hl
+        ld hl,(st_word)
+        inc hl
+        call c_mul_check
+        jp c,sdi_too_much
+        ld (sd_second),hl       ; the bytes of them all
         pop hl
         call c_retake
-        ld bc,(st_word)
-        inc bc
+        ld bc,(sd_second)
         ld a,KIND_STR
         call c_declare
-        ld de,S_FIRST
-        add hl,de
+        push hl
+        pop ix
         ld a,(st_word)
-        ld (hl),a
-        jp SDI_NEXT
+        ld (ix+S_FIRST),a
+        ld hl,(sd_first)
+        inc hl
+        ld a,h
+        or l
+        jp z,sdi_next
+        dec hl
+        ld (ix+S_DIMS),1
+        ld (ix+S_FIRST),l
+        ld (ix+S_FIRST+1),h
+        ld a,(st_word)
+        ld (ix+S_SECOND),a
+        jp sdi_next
 sdi_mismatch:
         ld a,7
         jp SDI_ERROR

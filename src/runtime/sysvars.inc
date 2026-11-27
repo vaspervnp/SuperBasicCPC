@@ -33,8 +33,6 @@ rt_tile_size    equ SYS_PAGE+37 ; word: bytes in a tile
 rt_map          equ SYS_PAGE+39 ; word: the map, 0 if none
 rt_map_cols     equ SYS_PAGE+41 ; byte
 rt_map_rows     equ SYS_PAGE+42 ; byte
-rt_mixer        equ SYS_PAGE+43 ; byte: what was last written to the sound mixer
-rt_snd_time     equ SYS_PAGE+44 ; 3 bytes: frames each channel still sounds, 0 = no limit
 rt_break        equ SYS_PAGE+47 ; byte: not 0 if the editor runs the program: it is checked
 
 ; Below the program, from the top down.
@@ -42,6 +40,10 @@ RT_STR_ACC      equ PROGRAM_START-256   ; 256 bytes: joined strings are put toge
 RT_SPRITE_TABLE      equ RT_STR_ACC-256      ; 16 sprites of 16 bytes
 RT_GFX          equ RT_SPRITE_TABLE-112      ; work area of the graphics routines
 RT_LINES        equ RT_GFX-400          ; the address of each of the 200 screen lines
-RUNTIME_LIMIT   equ RT_LINES            ; the code of the runtime ends below this
+RT_STR_TMP      equ RT_LINES-256        ; 256 bytes: the string LEFT$, RIGHT$ and MID$ give
+RT_TIMERS       equ RT_STR_TMP-64       ; the timers of EVERY and AFTER (timers.asm)
+RT_SND_SIZE   equ 160
+RT_SND_AREA        equ RT_TIMERS-RT_SND_SIZE     ; voices, envelopes, the chip's registers (sound.asm)
+RUNTIME_LIMIT   equ RT_SND_AREA            ; the code of the runtime ends below this
 
 RT_SEED_DEFAULT equ #2A5F

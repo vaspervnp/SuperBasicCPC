@@ -5,8 +5,8 @@
 ; of free memory, in the central 32K, and the stack starts below them.
 RT_C_BLOCK      equ 0           ; frame flyback block for KL NEW FRAME FLY
 RT_C_TICK       equ 12          ; the event routine
-RT_C_COUNT      equ 20          ; word: frames since start-up
-RT_CENTRAL_SIZE equ 22
+RT_C_COUNT      equ 30          ; word: frames since start-up
+RT_CENTRAL_SIZE equ 32
 
 ; rt_start: entry for RUN". The firmware has shut the background ROMs
 ; down; bring them back (AMSDOS among them), keeping the current drive.
@@ -63,7 +63,9 @@ rt_run:
         pop hl
         ld de,RT_C_TICK
         add hl,de
-        ex de,hl                ; DE = the event routine
+        push hl
+        call rt_sound_init      ; before the first frame comes for it
+        pop de                  ; DE = the event routine
         push ix
         pop hl                  ; HL = the frame flyback block
         ld bc,#8100             ; asynchronous event, near address
@@ -80,17 +82,24 @@ rt_run:
         ld hl,0
         ld (rt_map),hl
         ld (rt_tiles),hl
-        call rt_sound_init
+        ld hl,RT_TIMERS
+        ld bc,RT_TIMERS_SIZE
+        call rt_clear_bytes
         jp PROGRAM_START
 
 ; What goes to the central area. The two addresses in the routine are
-; filled in by rt_run.
+; filled in by rt_run. Every frame it counts, and has the sound played:
+; that is down here, so the lower ROM is put out of the way for it.
 rt_central_image:
         defs RT_C_TICK-RT_C_BLOCK
         ld hl,(0)
         inc hl
         ld (0),hl
-        ret
+        call KL_L_ROM_DISABLE
+        push af
+        call rt_sound_frame
+        pop af
+        jp KL_ROM_RESTORE
         defw 0
 rt_central_image_end:
         assert rt_central_image_end-rt_central_image==RT_CENTRAL_SIZE
@@ -197,12 +206,14 @@ rt_frame_wait:
 rt_frame_passed:
         ld a,(rt_break)
         or a
-        jp z,rt_sound_tick
+        jr z,rt_frame_done
         ld a,KEY_ESC            ; run from the editor: ESC stops it here
         call KM_TEST_KEY
-        jp z,rt_sound_tick
+        jr z,rt_frame_done
         ld a,54
         jr rt_error
+rt_frame_done:
+        jp rt_timers_run
 
 ; rt_pause: wait HL frames.
 ; Destroys: AF, BC, DE, HL

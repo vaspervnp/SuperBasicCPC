@@ -29,7 +29,6 @@ KM_WAIT_KEY       equ #BB18
 SCR_SET_OFFSET    equ #BC05
 SCR_GET_LOCATION  equ #BC0B
 KL_L_ROM_ENABLE   equ #B906
-KL_ROM_RESTORE    equ #B90C
 ROM_MATRICES      equ #3800     ; eight bytes for each character, in the lower ROM
 
 ; sc_init: mode 2, the colours, the characters.

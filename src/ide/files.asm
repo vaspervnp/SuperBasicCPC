@@ -4,10 +4,6 @@
 ; turned into stored lines as it is read, and back into text as it is
 ; written.
 
-CAS_OUT_OPEN    equ #BC8C
-CAS_OUT_CLOSE   equ #BC8F
-CAS_OUT_ABANDON equ #BC92
-CAS_OUT_CHAR    equ #BC95
 CAS_CATALOG     equ #BC9B
 NAME_MOST       equ 12          ; NAME.EXT
 

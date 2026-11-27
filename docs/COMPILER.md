@@ -30,7 +30,7 @@ compiler through `x_compile`:
 | `&00E2` | `CP_TAIL` | and those from this one on ([EDITOR.md](EDITOR.md)) |
 | `&00E4` | `CP_TOP` | The last free byte of base memory |
 | `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors; 2 compile with the checks of a program the editor runs ([CODEGEN.md](CODEGEN.md), section 12); 4 no compiling: where is the variable named at `&1F00`? |
-| `&00E7` | `CP_ERROR` | 0, or the number of the error; its words are then at `&1F00`, a length byte first |
+| `&00E7` | `CP_ERROR` | 0, or the number of the error. The editor has the words |
 | `&00E8` | `CP_POS` | Where in the body of the stored line the error is; `&FF` for the whole line |
 | `&00E9` | `CP_LINE` | The line of the error |
 | `&00EB` | `CP_END` | The first byte after the program |
@@ -48,9 +48,15 @@ An error is a place in the *stored* line. The editor has the tokenizer, so it
 is the editor that turns that into a column: it puts the cursor there and the
 words on the status line.
 
-## Two passes
+## Two passes, and a look before them
 
-The text is read twice, a stored line at a time, straight from its two pages.
+Before anything else the compiler goes through the text for the lines that
+begin with `proc`, and notes each procedure and its parameters: a call can
+then stand above the procedure and still store every argument as what its
+parameter is. Only those lines are turned into tokens, so this takes a
+small part of the time of a pass.
+
+The text is then read twice, a stored line at a time, straight from its two pages.
 A line is turned into tokens (a number is worked out once, a name is found
 once), a statement into a small tree for each expression, and the tree into
 code. The first pass only counts the code: it finds where every label and
@@ -68,17 +74,23 @@ compiles.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 1, `&4000` | 12.5K | The compiler's code and tables |
+| Extra page 1, `&4000` | 13.2K | The compiler's code and tables |
 | after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 3K | Names and labels, from the bottom up; the addresses of the compiler's own labels, from the top down |
+| after them, to `&7FFF` | 2.2K | Free: what is still to be added to the language goes here |
 | `&1F00`–`&1FFF` | 256 | The stored line being compiled |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
 | below that | 1K | The tokens of one line |
+| below that, down to `&8000` at most | up to 6.6K | The names and labels of the program, as they are met; and among them the addresses of the labels the compiler makes for itself, in blocks of 256 bytes for 128 of them |
 
 The page is the 16K the plan gave the compiler, and it is nearly full: the
 risk [MILESTONES.md](../MILESTONES.md) named. What a 255-byte line can need
-was moved out of it, to the top of base memory, where nothing else is while
-the compiler runs.
+was moved out of it in M5, to the top of base memory, where nothing else is
+while the compiler runs. In M7 the names and labels followed, with the
+compiler's own labels, when procedures (three entries each, and one more
+for every parameter) made the 3K they had in the page too little; and the
+words of the errors went to the editor, which shows them. The names must stay where the compiler can read
+them while its own page is in the window, so they do not go below `&8000`;
+the program is written under them, and may not reach them.
 
 ### Reaching what is not in the page
 
@@ -109,8 +121,9 @@ with `sbc` and not on the CPC.
 
 | | |
 |---|---|
-| Names and labels | 3K for all of them: a variable or a constant takes its name and 12 bytes, a label its name and 11, each `IF`, loop or comparison that needs a place to jump to 2 bytes more. Past that: *Too many names*. Star Catcher uses 0.7K of it; 1,000 lines of made-up program, 1.8K |
-| The program | It must end 4.6K below the top of memory, for the compiler's tokens, trees and stack: 30K of program on a 6128 with AMSDOS alone. Past that: *Program too large* |
+| Names and labels | 6.6K at most, in base memory above `&8000`: a variable, a constant or a procedure takes its name and 12 bytes, a label its name and 11, a parameter or a `local` one byte more. Past that: *Too many names*. 127 procedures with a parameter each take 6.1K |
+| The compiler's own labels | Each `IF`, loop, procedure or comparison that needs a place to jump to takes one; every 128 of them take 256 bytes of the same 6.6K, and there may be 2,048. Past that: *Too many names* as well |
+| The program | It must end below its own names, which lie 4.6K below the top of memory (the compiler's tokens, trees and stack are above them): 30K for the program and its names together on a 6128 with AMSDOS alone. Past that: *Program too large* |
 | `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records |
 
 And one that both compilers have, new with this one: brackets (of an
@@ -145,14 +158,19 @@ number, line and column of the error ([tests/test_native.py](../tests/test_nativ
 
 - every program of `tests/programs`, the examples and the benchmark;
 - 130 lines that are wrong, each in its own way;
+- 149 small programs with procedures, labels of their own, the string
+  functions, the arrays of strings, the timers, the sound and the files
+  of M7, most of them wrong, and one with 127 procedures;
 - 40 programs of random expressions, those of `test_expressions.py`;
 - 800 random expressions of constants, with numbers written in every way;
-- 300 random programs out of a grammar of the whole language, of which a
-  third are whole programs and the rest have an error somewhere;
+- 300 random programs out of a grammar of the whole language, procedures
+  included, of which a third are whole programs and the rest have an error
+  somewhere;
 - a program of 1,043 lines, which fills both pages of the text.
 
 While it was written, 3,000 more random programs and 4,000 more constant
-expressions went through both, with no difference.
+expressions went through both, with no difference; and 1,500 more random
+programs when procedures were added in M7.
 
 [tests/test_ide_build.py](../tests/test_ide_build.py) goes through the
 editor: `f6`, `f5`, an error and where the cursor is after it, a program run
@@ -183,8 +201,13 @@ What the tests found, in the order they found it:
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file.
-- The names and labels have 3K. A long program with many names would need
-  more than the page has left.
+- The compiler's page has 2.2K left for the rest of M7.
+- `CTRL-W` does not show a parameter or a `local` of a procedure, nor an
+  array of strings.
+- RASM 3.2.5 would not assemble `cp '='` at one place of
+  `src/compiler/nodes.asm` once the file had grown (*invalid expression*,
+  with a different stray character each run); the character is written as
+  the number 61 there. The cause was not found.
 - The compiler is not fast: 115 lines a second. Most of it goes in finding
   names and in writing the code a byte at a time.
 - Only the bytes of the runtime a program uses were to be written by `f9`

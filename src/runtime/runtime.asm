@@ -83,6 +83,17 @@ SB_COS:         jp rt_cos
 SB_SCALE:       jp rt_scale
 SB_DEBUG:       jp rt_debug
 SB_BOUND:       jp rt_bound
+SB_STR_LEFT:    jp rt_str_left
+SB_STR_RIGHT:   jp rt_str_right
+SB_STR_MID:     jp rt_str_mid
+SB_VAL:         jp rt_val
+SB_EVERY:       jp rt_every
+SB_AFTER:       jp rt_after
+SB_ENV:         jp rt_env
+SB_SFX:         jp rt_sfx
+SB_MUSIC:       jp rt_music
+SB_LOAD:        jp rt_load
+SB_SAVE:        jp rt_save
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'
@@ -98,6 +109,8 @@ SB_BOUND:       jp rt_bound
         include 'runtime/tiles.asm'
         include 'runtime/input.asm'
         include 'runtime/sound.asm'
+        include 'runtime/timers.asm'
+        include 'runtime/files.asm'
 
 RUNTIME_END:
         assert RUNTIME_END<=RUNTIME_LIMIT

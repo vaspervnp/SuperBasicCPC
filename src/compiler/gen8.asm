@@ -319,9 +319,8 @@ gs_address:
 gs_variable:
         cp N_STRVAR
         jr nz,gs_joined
-        NA_HL
-        call c_var_address
-        jr gs_address
+        NB_HL                   ; where it is: known now, or worked out
+        jp c_gen16
 gs_joined:
         cp N_CONCAT
         jr nz,gs_function
@@ -370,6 +369,8 @@ gs_str:
         ld hl,SB_STR_FIX
         jp c_call
 gs_hex:
+        cp TK_HEX_S
+        jr nz,gs_slice
         NA_HL
         ld (c_args),hl
         NB_HL
@@ -385,6 +386,33 @@ gs_hex_digits:
         ld (c_argc),a
         call c_arguments
         ld hl,SB_STR_HEX
+        jp c_call
+; LEFT$, RIGHT$, MID$: the string in HL, how much of it in DE.
+gs_slice:
+        NA_HL
+        call c_gen_string
+        NB_HL
+        call c_is_simple
+        jr nz,gs_slice_long
+        ld a,1
+        call c_load
+        jr gs_slice_call
+gs_slice_long:
+        ld a,#E5                ; push hl
+        call c_emit
+        NB_HL
+        call c_gen16
+        call c_emits
+        defb 2,#EB,#E1          ; ex de,hl / pop hl
+gs_slice_call:
+        ld a,(ix+N_OP)
+        ld hl,SB_STR_LEFT
+        cp TK_LEFT_S
+        jp z,c_call
+        ld hl,SB_STR_RIGHT
+        cp TK_RIGHT_S
+        jp z,c_call
+        ld hl,SB_STR_MID
         jp c_call
 
 ; c_literal: a string literal goes among the literals.
@@ -419,9 +447,29 @@ c_string_operand:
         ld a,(hl)
         cp N_STRLIT
         jr z,c_literal
-        call nd_a
+        call nd_b
         ex de,hl
-        jp c_var_address
+        jp c_address_of
+
+; Z if the node HL is a string literal, or a string variable at an address
+; known now. Destroys: AF
+c_str_plain:
+        ld a,(hl)
+        cp N_STRLIT
+        ret z
+        cp N_STRVAR
+        ret nz
+; Z if the string variable of the node HL is at an address known now: not
+; an element of an array with a subscript to work out.
+c_str_direct:
+        push hl
+        push de
+        call nd_b
+        ld a,(de)
+        pop de
+        pop hl
+        cp N_ADDR
+        ret
 
 ; --- conditions -----------------------------------------------------------------
 
@@ -866,10 +914,9 @@ gst_swap:
         call c_mirror
 gst_sides:
         push bc
-        ld a,(de)
-        cp N_STRLIT
-        jr z,gst_right
-        cp N_STRVAR
+        ex de,hl
+        call c_str_plain
+        ex de,hl
         jr nz,gst_left
 gst_right:
         push de
@@ -880,12 +927,40 @@ gst_right:
         call c_emit_op_word
         jr gst_call
 gst_left:
-        ld a,(hl)
-        cp N_STRLIT
+        call c_str_plain
         jr z,gst_left_simple
+        ld a,(de)
+        cp N_STRVAR
+        jr nz,gst_far_left
+        ; The right is an element of an array: where it is, first.
+        push hl
+        ex de,hl
+        call nd_b
+        ex de,hl
+        call c_gen16
+        ld a,#E5                ; push hl
+        call c_emit
+        pop hl
+        call c_gen_string
+        ld a,#D1                ; pop de
+        call c_emit
+        jr gst_call
+gst_far_left:
+        ld a,(hl)
         cp N_STRVAR
         ld a,24                 ; both would want the same buffer
         jp nz,c_error_line
+        push de
+        call nd_b
+        ex de,hl
+        call c_gen16
+        ld a,#E5                ; push hl
+        call c_emit
+        pop hl
+        call c_gen_string
+        call c_emits
+        defb 2,#EB,#E1          ; ex de,hl / pop hl
+        jr gst_call
 gst_left_simple:
         push hl
         ex de,hl
