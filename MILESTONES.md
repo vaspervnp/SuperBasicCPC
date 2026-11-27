@@ -21,7 +21,7 @@ Every milestone ends with something that runs and can be shown.
 | M0 | Infrastructure and toolchain | Small | — | Done, except the licence |
 | M1 | Language specification and runtime core | Medium | M0 | Done |
 | M2 | Reference compiler on the PC | Large | M1 | Done |
-| M3 | Game library and first game | Large | M2 | |
+| M3 | Game library and first game | Large | M2 | Done; `env`, `sfx` moved to M7 |
 | M4 | Editor on the CPC | Large | M0 (alongside M2–M3) | |
 | M5 | Native compiler | Very large | M3, M4 | |
 | M6 | Build to disc and debugging | Medium | M5 | |
@@ -150,23 +150,50 @@ Fixed point was left for M3, with the game library that needs it.
 
 **Goal:** a complete, playable game written entirely in SuperBasic.
 
-- [ ] Table of screen line addresses for the three modes
-- [ ] `blit`, `blitm`, `blitx`, clipped at the edges of the screen
-- [ ] Sprite manager: `sprite`, `spriteoff`, `sprites`, saving and
+- [x] Table of screen line addresses (one table: the three modes share it)
+- [x] `blit`, `blitm`, `blitx`, clipped at the edges of the screen
+- [x] Sprite manager: `sprite`, `spriteoff`, `sprites`, saving and
       restoring the background
-- [ ] `collide(a,b)`
-- [ ] Tiles: `tileset`, `tile`, `drawmap`, `mapget`
-- [ ] `key(n)` with a direct keyboard scan, `joy(n)`, `inkey$`
-- [ ] `sound`, `env`, simple sound effects (`sfx`)
-- [ ] Fixed point, and `sin`/`cos` from a table
-- [ ] `plot`, `line`, `fill`
-- [ ] A tool that turns a PNG image into CPC sprite and tile data
-- [ ] Demo game 1 (original, one screen) in `examples/`
-- [ ] Measured: how many sprites of a given size fit in one 50 Hz frame
-- [ ] `LANGUAGE.md` revised with what writing the game showed
+- [x] `collide(a,b)`
+- [x] Tiles: `tileset`, `tile`, `drawmap`, `mapget`
+- [x] `key(n)`, `joy(n)`, `inkey$`, through the firmware's own scan
+- [x] `sound channel, period, volume [, frames]`
+- [x] Fixed point, and `sin`/`cos` from a table
+- [x] `plot`, `line`, `fill`
+- [x] `pixels` and `pixelsm`: pictures written in the source as rows of pens
+- [x] A tool that turns an image into sprite and tile data (`tools/sbpic.py`)
+- [x] Demo game 1 (original, one screen): `examples/starcatch.sb`
+- [x] Measured: how many sprites of a given size fit in one 50 Hz frame
+      (`make costs`, `docs/CODEGEN.md` section 10)
+- [x] `LANGUAGE.md` revised with what writing the game showed
 
 **Done when:** the game runs steadily at 50 Hz in the emulator and the language
 is declared frozen for 1.0 (except the features of M7).
+
+**Outcome:** Star Catcher is 209 lines of SuperBasic and compiles to 2.5K. In
+Caprice32, playing by itself, 20 of 14,000 turns of its loop took two frames
+and the rest one. It got there in three steps, each of which went into
+`LANGUAGE.md` as advice: the sprites were made a third faster (one pass over
+the screen for a sprite up to 16 bytes wide, about 75 T-states a byte); the
+score is drawn with tiles, because the firmware takes a seventh of a frame to
+print one character; and a catch spreads its work over two turns. A turn is
+about 66,000 of a frame's 79,872 T-states, 48,000 of them the five sprites.
+
+What is not as the plan had it:
+
+- `env`, `sfx`, `load` and `save` are moved to M7. `sound` plays a tone for a
+  number of frames, which the game found enough.
+- `key` asks the firmware (about 800 T-states) and not the hardware. A scan
+  of its own would be faster, and would have to be kept from disturbing the
+  firmware's.
+- `line` is correct and slow, about 1,000 T-states a pixel: it sets one
+  pixel at a time. `fill` was like it and now works in bytes (a 16 by 16
+  rectangle in mode 0: 7,600 against 39,800).
+- A picture starts on a screen byte, so it moves 2 pixels at a time in mode
+  0. Pixel accuracy is the pre-shifted sprites of M7.
+- `drawmap` draws a 20 by 25 map in about a third of a second.
+
+Sections 1 to 6 of `LANGUAGE.md` are frozen.
 
 ---
 
@@ -252,6 +279,11 @@ follow what the demo games ask for.
 - [ ] `proc`/`endproc` with parameters and local variables
 - [ ] Local labels `:.name`
 - [ ] The full set of string functions
+- [ ] `env` and `sfx`: envelopes and sound effects
+- [ ] `load` and `save` of memory to disc
+- [ ] A text printer of the runtime's own, several times faster than the
+      firmware's
+- [ ] `line` that steps along the screen instead of setting pixels
 - [ ] `every n gosub label` and `after n gosub label` on the interrupts
 - [ ] Data in the extra banks (`bank`), with memory expansions supported
 - [ ] Sprites with pixel accuracy (pre-shifted)

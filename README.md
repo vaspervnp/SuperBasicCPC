@@ -4,13 +4,14 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 to M2 are done. A SuperBasic program can be written on a PC,
-> compiled with `tools/sbc.py` and run on an emulated CPC: the core language,
-> without the game library (sprites, tiles, sound, input) and without fixed
-> point. Over nine small benchmarks it runs 29 times faster than Locomotive
-> BASIC with integer variables, from 5 to 57 times
-> ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor and the compiler on
-> the CPC itself do not exist yet. The order of work is in
+> **Status:** M0 to M3 are done. A game can be written in SuperBasic on a PC,
+> compiled with `tools/sbc.py` and run on an emulated CPC: the language with
+> its game library (sprites, tiles, drawing, keyboard and joystick, sound,
+> fixed point). The first game, [examples/starcatch.sb](examples/starcatch.sb),
+> keeps 50 turns a second in Caprice32. Over nine small benchmarks compiled
+> code runs 29 times faster than Locomotive BASIC with integer variables, from
+> 5 to 57 times ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The editor and the
+> compiler on the CPC itself do not exist yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
 ## A first taste
@@ -34,27 +35,36 @@ x = 76 : y = 170
   goto mainloop
 
 :shoot
-  sound 1, 120, 12
+  sound 1, 120, 12, 5
   return
 
-:ship
-  incbin "SHIP.SPR"
+:ship bytes 4, 4                 ' a picture: 4 screen bytes across, 4 lines
+pixelsm 0, "...11..."
+pixelsm 0, "..1111.."
+pixelsm 0, ".111111."
+pixelsm 0, "11.11.11"
 ```
 
 A label is defined with `:name` at the start of a line and used with
 `goto name`, `gosub name`, `restore name`, or as the address of data with `@name`.
-(`joy`, `sprite` and `sound` belong to the game library, which is M3.)
 
 ## Trying it
 
 ```
-make                                    # the runtime, and build/sb.dsk with a demo
-python3 tools/sbc.py examples/m1demo.sb -o build/demo.dsk --listing build/demo.lst
-make run PROGRAM=examples/m1demo.sb     # compile, and boot it in Caprice32
+make                                    # the runtime, and build/sb.dsk with the first game
+make run                                # boot it in Caprice32
+make run PROGRAM=examples/m1demo.sb     # the same with another program
+python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
+python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
 
 `sbc` writes a `.dsk` to run with `RUN"NAME"`, or a `.bin`; `--listing` shows
 the Z80 code made for every line. A mistake is reported with its line and column.
+
+Star Catcher plays by itself until fire or the space bar is pressed; then the
+joystick, `O` and `P`, or the cursor keys move the ship.
+
+![Star Catcher in Caprice32](docs/img/starcatch.png)
 
 ## Goals
 
@@ -121,9 +131,9 @@ Variables need no declaration, except `byte` variables and arrays.
 ### Expressions
 
 `+ - * / mod`, `and or xor not`, `<< >>`, comparisons, hexadecimal `&FF`, binary
-`&X1010` (as in Locomotive BASIC). Functions: `abs sgn min max rnd sin cos peek
-dpeek len asc chr$ str$ val`. `sin` and `cos` use a table and an angle of 0…255,
-not radians.
+`&X1010` (as in Locomotive BASIC). Functions: `abs sgn min max rnd int sin cos
+peek dpeek len asc chr$ str$ hex$`. `sin` and `cos` use a table and an angle of
+0…255, not radians.
 
 ### Game commands
 
@@ -133,10 +143,10 @@ not radians.
 | Timing | `frame` (wait for flyback), `time` (frame counter), `pause n` |
 | Sprites, low level | `blit img,x,y` (opaque), `blitm` (masked), `blitx` (XOR) |
 | Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)` |
-| Tiles | `tileset`, `tile x,y,n`, `drawmap`, `mapget(x,y)` |
-| Input | `key(n)` (direct keyboard scan), `joy(n)`, `inkey$` |
-| Sound | `sound channel,period,volume`, `env`, `sfx`; music playback later |
-| Data | `data`/`read`/`restore label`, `incbin "file"`, `load`/`save` |
+| Tiles | `tileset img,w,h`, `tile x,y,n`, `drawmap map,w,h`, `mapget(x,y)` |
+| Input | `key(n)`, `joy(n)`, `inkey$` |
+| Sound | `sound channel,period,volume,frames`; envelopes, effects and music later |
+| Data | `data`/`read`/`restore label`, `incbin "file"`, `pixels` and `pixelsm` (pictures as rows of pens); `load`/`save` later |
 | Machine | `poke`, `dpoke`, `call`, `inline` (machine code bytes in place) |
 
 Sprite coordinates are in pixels. In the first version drawing is aligned to a
@@ -239,9 +249,9 @@ table of the compiler's, so it costs nothing at run time.
 ### Memory map
 
 The findings behind this map, and what is still unmeasured, are in
-[docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` for good. The
-program's start at `&2000` is a budget: the runtime is about 1K so far and
-will be measured again when the game library is in (M3).
+[docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` and the
+program at `&2000`, both for good: with the game library in, the runtime is
+3.7K, and its tables lie in the last 1K below the program.
 
 The base 64K (the same layout from the editor and in a stand-alone binary):
 
@@ -249,7 +259,7 @@ The base 64K (the same layout from the editor and in a stand-alone binary):
 |---|---|
 | `&0000–&003F` | RST vectors (firmware) |
 | `&0040–&00FF` | System page: bank switching, system variables |
-| `&0100–&1FFF` | Runtime library (a budget of 8K) |
+| `&0100–&1FFF` | Runtime library (3.7K so far), its tables at the end |
 | `&2000– →` | The compiled program, then its variables and arrays |
 | `← –&ABE5` | Stack, growing down |
 | `&ABE6–&ABFB` | The frame counter and what the firmware needs to keep it |
@@ -287,6 +297,7 @@ SuperBasic is written on a PC and tested in an emulator.
 | [iDSK](https://github.com/cpcsdk/idsk) | Creating the disc image and putting files on it |
 | `tools/dsk_ext.py` | Completing the image as an Extended DSK |
 | Python 3 with the `z80` package | The reference compiler `tools/sbc.py`; tests of Z80 routines and of compiled programs |
+| Pillow | `tools/sbpic.py`, which turns an image into a picture; its tests are skipped without it |
 | Caprice32 (snap) | Running the disc; headless runs with screenshots |
 
 ```
@@ -295,7 +306,7 @@ make run      boot it in Caprice32 with RUN"SB"
 make shot     boot it headless, screenshot in build/shots
 make test     the runtime and compiled programs in a Z80 emulator; documents
               checked against code
-make costs    T-states of runtime routines and compiled statements
+make costs    T-states of runtime routines, compiled statements and sprites
 make bench    the benchmarks against Locomotive BASIC, in Caprice32
 make tokens   write the keyword table of docs/TOKENS.md
 make probe    the memory experiments of docs/MEMORY.md
@@ -303,8 +314,8 @@ make probe    the memory experiments of docs/MEMORY.md
 
 Tests come at two levels. In a bare Z80 emulator from Python, fast and with
 the firmware trapped: the runtime's routines, a suite of SuperBasic programs
-with the output each must give, and random expressions checked against a
-model of the language. In Caprice32: whole programs on the emulated machine.
+with the output each must give, random expressions checked against a model
+of the language, and the drawing routines against a model of screen memory. In Caprice32: whole programs on the emulated machine.
 A real 6128 is tried before each release (M8).
 
 ```
@@ -320,8 +331,8 @@ SuperBasicCPC/
 │   └── probe/         the memory experiments
 ├── examples/      SuperBasic programs
 ├── bench/         the benchmark, in SuperBasic and in Locomotive BASIC
-├── tools/         the compiler (sbc.py, sbcompiler.py, sbtokens.py), disc and
-│                  emulator scripts, the Z80 test harness
+├── tools/         the compiler (sbc.py, sbcompiler.py, sbtokens.py), sbpic.py
+│                  for pictures, disc and emulator scripts, the Z80 test harness
 └── tests/         unit tests; programs/ holds the suite of SuperBasic programs
 ```
 
@@ -337,8 +348,10 @@ Decisions to be closed by measuring, not on paper:
 2. **Does the IDE fit in two banks?** The budget is 16K for the editor and 16K
    for the compiler together with its symbol table. If not, the room for source
    shrinks or a memory expansion is required.
-3. **Avoiding flicker:** drawing in step with the raster, or a second screen
-   (double buffering), which costs 16K of the game's memory.
+3. **Avoiding flicker:** `sprites` takes every sprite off the screen and
+   draws it again, and nothing yet keeps the raster from showing the moment
+   between. Drawing in step with the raster, or a second screen (double
+   buffering), which costs 16K of the game's memory.
 4. **Real hardware:** everything measured so far was measured in Caprice32.
 5. **464/664:** stand-alone binaries that use no banks may also run in 64K. Not
    a goal, but it will not be prevented without a reason.

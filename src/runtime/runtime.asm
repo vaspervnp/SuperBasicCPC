@@ -57,6 +57,30 @@ SB_STR_CHR:     jp rt_str_chr
 SB_STR_INT:     jp rt_str_int
 SB_STR_HEX:     jp rt_str_hex
 SB_ASC:         jp rt_asc
+SB_PLOT:        jp rt_plot
+SB_LINE:        jp rt_line
+SB_FILL:        jp rt_fill
+SB_BLIT:        jp rt_blit
+SB_BLITM:       jp rt_blitm
+SB_BLITX:       jp rt_blitx
+SB_SPRITE:      jp rt_sprite
+SB_SPRITEOFF:   jp rt_spriteoff
+SB_SPRITES:     jp rt_sprites
+SB_COLLIDE:     jp rt_collide
+SB_TILESET:     jp rt_tileset
+SB_TILE:        jp rt_tile
+SB_DRAWMAP:     jp rt_drawmap
+SB_MAPGET:      jp rt_mapget
+SB_KEY:         jp rt_key
+SB_JOY:         jp rt_joy
+SB_INKEY:       jp rt_inkey
+SB_SOUND:       jp rt_sound
+SB_FIXDIV:      jp rt_fix_div
+SB_STR_FIX:     jp rt_str_fix
+SB_PRINT_FIX:   jp rt_print_fix
+SB_SIN:         jp rt_sin
+SB_COS:         jp rt_cos
+SB_SCALE:       jp rt_scale
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'
@@ -65,6 +89,13 @@ SB_ASC:         jp rt_asc
         include 'runtime/screen.asm'
         include 'runtime/strings.asm'
         include 'runtime/flow.asm'
+        include 'runtime/fixed.asm'
+        include 'runtime/gfx.asm'
+        include 'runtime/blit.asm'
+        include 'runtime/sprites.asm'
+        include 'runtime/tiles.asm'
+        include 'runtime/input.asm'
+        include 'runtime/sound.asm'
 
 RUNTIME_END:
-        assert RUNTIME_END<=RT_STR_ACC
+        assert RUNTIME_END<=RUNTIME_LIMIT

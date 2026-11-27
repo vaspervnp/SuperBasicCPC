@@ -136,18 +136,7 @@ rt_str_int:
         inc ix
         call rt_neg
 rt_str_int_digits:
-        ld b,0                  ; no digit written yet
-        ld de,-10000
-        call rt_str_int_digit
-        ld de,-1000
-        call rt_str_int_digit
-        ld de,-100
-        call rt_str_int_digit
-        ld de,-10
-        call rt_str_int_digit
-        ld a,l
-        add a,'0'
-        call rt_num_put
+        call rt_num_unsigned
         ; fall through
 
 ; The string in rt_num_buf is complete up to IX: set its length.
@@ -160,6 +149,22 @@ rt_num_finish:
         ld hl,rt_num_buf
         ld (hl),a
         ret
+
+; rt_num_unsigned: write HL, taken as 0 to 65535, in decimal at IX.
+; Destroys: AF, BC, DE, HL
+rt_num_unsigned:
+        ld b,0                  ; no digit written yet
+        ld de,-10000
+        call rt_str_int_digit
+        ld de,-1000
+        call rt_str_int_digit
+        ld de,-100
+        call rt_str_int_digit
+        ld de,-10
+        call rt_str_int_digit
+        ld a,l
+        add a,'0'
+        jr rt_num_put
 
 ; One decimal digit: DE = minus the power of ten.
 rt_str_int_digit:

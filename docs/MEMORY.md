@@ -44,16 +44,20 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: system variables (21 bytes so far), later the bank switching routines |
-| `&0100–&1EFF` | 7.5K | Runtime library (budget; 1,054 bytes after M2, its real size is known in M3) |
+| `&0040–&00FF` | 192 | System page: system variables (60 bytes so far), later the bank switching routines |
+| `&0100–&1BFF` | 6.75K | Runtime library (3,785 bytes after M3) |
+| `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
+| `&1D90–&1DFF` | 112 | Work area of the drawing routines |
+| `&1E00–&1EFF` | 256 | The sixteen sprites |
 | `&1F00–&1FFF` | 256 | Where the runtime puts joined strings together |
-| `&2000–&ABE5` | 35K | The compiled program, its variables and arrays; the stack at the top, growing down |
+| `&2000–&ABE5` | 35K | The compiled program, its variables and arrays, then what the sprites cover; the stack at the top, growing down |
 | `&ABE6–&ABFB` | 22 | The runtime's central area: frame flyback block, its routine, the frame counter |
 | `&ABFC–&B0FF` | 1.25K | AMSDOS |
 | `&B100–&BFFF` | 3.75K | Firmware variables, jumpblocks, the firmware's own stack |
 | `&C000–&FFFF` | 16K | Screen memory |
 
-`&0100` is fixed. `&2000` is a budget until the runtime is complete. The
+`&0100` is fixed, and so is `&2000`: the runtime has 3K to grow into before
+the table of lines. The
 split between `&ABFC` and `&B100` is measured (experiment 6), and the central
 area lies wherever the top of free memory is.
 

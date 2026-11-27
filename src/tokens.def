@@ -65,10 +65,10 @@ B6 tileset    statement M3
 B7 tile       statement M3
 B8 drawmap    statement M3
 B9 sound      statement M3
-BA env        statement M3
-BB sfx        statement M3
-BC load       statement M3
-BD save       statement M3
+BA env        statement M7
+BB sfx        statement M7
+BC load       statement M7
+BD save       statement M7
 BE proc       statement M7
 BF endproc    statement M7
 C0 local      statement M7
@@ -77,6 +77,8 @@ C2 after      statement M7
 C3 bank       statement M7
 C4 include    statement M7
 C5 music      statement M7
+C6 pixels     statement M3
+C7 pixelsm    statement M3
 
 # Functions, #D0-#EF
 D0 abs        function M2

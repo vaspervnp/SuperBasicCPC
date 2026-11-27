@@ -1,6 +1,9 @@
 ; SuperBasic CPC - firmware jumpblock entries and hardware ports (CPC 6128)
 
 KM_WAIT_CHAR      equ #BB06
+KM_READ_CHAR      equ #BB09
+KM_TEST_KEY       equ #BB1E
+KM_GET_JOYSTICK   equ #BB24
 TXT_OUTPUT        equ #BB5A
 TXT_CLEAR_WINDOW  equ #BB6C
 TXT_SET_CURSOR    equ #BB75
@@ -19,6 +22,7 @@ KL_INIT_BACK      equ #BCCE
 KL_NEW_FRAME_FLY  equ #BCD7
 KL_DEL_FRAME_FLY  equ #BCDD
 MC_WAIT_FLYBACK   equ #BD19
+MC_SOUND_REGISTER equ #BD34
 
 AMSDOS_ROM        equ 7
 AMSDOS_AREA       equ #BE7D     ; -> AMSDOS workspace; its first byte is the drive

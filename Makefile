@@ -54,9 +54,18 @@ SBC     := $(PYTHON) tools/sbc.py
 SBC_SRC := tools/sbc.py tools/sbcompiler.py tools/sbtokens.py src/tokens.def
 
 # SB.BIN, the program on the disc. Another one: make PROGRAM=examples/x.sb
-PROGRAM ?= examples/m1demo.sb
-$(BUILD)/SB.BIN: $(PROGRAM) $(RUNTIME) $(SBC_SRC)
+PROGRAM ?= examples/starcatch.sb
+$(BUILD)/SB.BIN: $(PROGRAM) $(BUILD)/program $(RUNTIME) $(SBC_SRC)
 	$(SBC) $(PROGRAM) -o $@ --listing $(BUILD)/sb.lst
+
+# The name of the program the disc was last built from: written anew only
+# when PROGRAM names another, and then the disc is built again.
+$(BUILD)/program: FORCE
+	@mkdir -p $(BUILD)
+	@echo '$(PROGRAM)' | cmp -s - $@ || echo '$(PROGRAM)' > $@
+
+.PHONY: FORCE
+FORCE:
 
 $(DSK): $(BUILD)/SB.BIN tools/dsk_ext.py
 	@rm -f $@

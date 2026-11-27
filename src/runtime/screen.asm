@@ -9,13 +9,17 @@ rt_mode:
         ld a,l
         cp 3
         ret nc
-        ld (rt_mode_now),a
-        jp SCR_SET_MODE
+        push af
+        call SCR_SET_MODE
+        pop af
+        call rt_gfx_mode
+        jp rt_sprites_forget
 
 ; rt_cls: clear the text window to the paper colour, cursor to the top left.
 ; Destroys: AF, BC, DE, HL
 rt_cls:
-        jp TXT_CLEAR_WINDOW
+        call TXT_CLEAR_WINDOW
+        jp rt_sprites_forget
 
 ; rt_locate: move the text cursor to column HL, row DE, both from 1.
 ; Destroys: AF, HL

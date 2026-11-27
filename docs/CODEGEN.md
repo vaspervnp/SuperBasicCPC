@@ -23,11 +23,15 @@ plain Z80, CALL and jump table entry included.
 | Addresses | Contents |
 |---|---|
 | `&0100` | The jump table of the runtime, then the runtime |
+| `&1C00` | The screen address of each of the 200 lines, two bytes each |
+| `&1D90` | 112 bytes the drawing routines work in |
+| `&1E00` | The sprites: sixteen of sixteen bytes |
 | `&1F00` | 256 bytes where the runtime puts joined strings together |
 | `&2000` | The program's code |
 | after the code | The DATA items, in the order of the source |
 | after them | The string literals |
 | after them | The variables. Not in the file: the program clears them as it starts |
+| after them | What the sprites cover, kept while they are on the screen: room is taken as sprites are first drawn, and never given back |
 | below the top of free memory | The stack, growing down |
 
 A stand-alone program is one file, loaded at `&0100` and entered at `&0100`
@@ -141,14 +145,46 @@ registers the table names as results.
 | `&0184` | `SB_STR_INT` | `HL` | `HL` the number as a string | |
 | `&0187` | `SB_STR_HEX` | `HL`, `DE` least digits | `HL` the number in hexadecimal | |
 | `&018A` | `SB_ASC` | `HL` string | `HL` code of its first character, or 0 | |
+| `&018D` | `SB_PLOT` | `HL` x, `DE` y, `BC` pen | | 700 |
+| `&0190` | `SB_LINE` | `arg0` x, `arg1` y of one end; `HL` x, `DE` y of the other; `BC` pen | | about 1000 a pixel |
+| `&0193` | `SB_FILL` | `arg0` x, `arg1` y; `HL` width, `DE` height; `BC` pen | | section 10 |
+| `&0196` | `SB_BLIT` | `HL` picture, `DE` x, `BC` y | | section 10 |
+| `&0199` | `SB_BLITM` | `HL` masked picture, `DE` x, `BC` y | | section 10 |
+| `&019C` | `SB_BLITX` | `HL` picture, `DE` x, `BC` y | | |
+| `&019F` | `SB_SPRITE` | `arg0` sprite; `HL` masked picture, `DE` x, `BC` y | | about 400 |
+| `&01A2` | `SB_SPRITEOFF` | `HL` sprite | | |
+| `&01A5` | `SB_SPRITES` | | | section 10 |
+| `&01A8` | `SB_COLLIDE` | `HL`, `DE` sprites | `HL` = −1 if they overlap, else 0 | about 900 |
+| `&01AB` | `SB_TILESET` | `HL` pictures, `DE` bytes across a tile, `BC` lines | | |
+| `&01AE` | `SB_TILE` | `HL` column, `DE` row, `BC` tile | | section 10 |
+| `&01B1` | `SB_DRAWMAP` | `HL` map, `DE` cells across, `BC` down | | |
+| `&01B4` | `SB_MAPGET` | `HL` column, `DE` row | `HL` the tile there, 0 outside the map | |
+| `&01B7` | `SB_KEY` | `HL` key number | `HL` = −1 if it is down, else 0 | |
+| `&01BA` | `SB_JOY` | `HL` joystick, 0 or 1 | `HL` its bits, 0 to 63 | |
+| `&01BD` | `SB_INKEY` | | `HL` a string: the key pressed, or empty | |
+| `&01C0` | `SB_SOUND` | `arg0` channel; `HL` period, `DE` volume, `BC` frames | | |
+| `&01C3` | `SB_FIXDIV` | `HL`, `DE` fixed point | `HL` = `HL` / `DE` | |
+| `&01C6` | `SB_STR_FIX` | `HL` fixed point | `HL` the number as a string | |
+| `&01C9` | `SB_PRINT_FIX` | `HL` fixed point | | |
+| `&01CC` | `SB_SIN` | `HL` angle, 256 to the turn | `HL` = 256 × the sine | |
+| `&01CF` | `SB_COS` | `HL` angle | `HL` = 256 × the cosine | |
+| `&01D2` | `SB_SCALE` | `HL`, `DE` | `HL` = `HL` × `DE` / 256, cut towards zero | |
 
-One address in the system page is also used by compiled code: `&0049`,
-`rt_data_ptr`, the next DATA item.
+Three addresses in the system page are also used by compiled code: `&0049`,
+`rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
+in the table, where the first arguments of an entry that takes more than
+three go (section 9, "commands with arguments").
+
+A picture is a byte with its width in screen bytes, a byte with its height
+in lines, then its lines from the top down. A masked picture has two bytes
+for each screen byte: the bits of the screen to keep, then the bits to put
+in. Tile pictures have no sizes in front and lie one after the other.
 
 A string in memory is a length byte followed by that many characters. The
-strings `SB_STR_CHR`, `SB_STR_INT` and `SB_STR_HEX` give lie in small buffers
-of the runtime's and last until the next call of the same entry (`SB_STR_INT`
-and `SB_STR_HEX` share one).
+strings `SB_STR_CHR`, `SB_INKEY`, `SB_STR_INT`, `SB_STR_FIX` and `SB_STR_HEX`
+give lie in small buffers of the runtime's and last until the next call of
+the same entry (`SB_STR_CHR` and `SB_INKEY` share one; so do `SB_STR_INT`,
+`SB_STR_FIX` and `SB_STR_HEX`).
 
 ## 4. Expressions as trees
 
@@ -162,8 +198,8 @@ nodes are:
 | memory | An integer or a byte at an address, which is itself a tree. **Direct** if that tree is an address: a variable, or an array element with constant subscripts |
 | operation | One or two operands and `+ - * / mod and or xor << >>`, minus, `not` |
 | comparison | Two operands and `= <> < > <= >=` |
-| function | `abs sgn min max rnd time peek dpeek len asc` |
-| string | A literal, a string variable, `chr$`, `str$`, `hex$`, or several of these joined |
+| function | `abs sgn min max rnd time peek dpeek len asc sin cos key joy collide mapget` |
+| string | A literal, a string variable, `chr$`, `str$`, `hex$`, `inkey$`, or several of these joined |
 
 While the tree is built:
 
@@ -174,15 +210,54 @@ While the tree is built:
   `index × size + array`, built with the same rules: with constant subscripts
   it folds to an address.
 
-Three properties of a node choose the code:
+Four properties of a node choose the code:
 
 - **simple**: a constant, an address, or a direct memory node. A register can
   be loaded with it in one step.
 - **byte**: the value is known to be from 0 to 255. A constant in that range;
-  a memory node of a byte; `peek`, `len`, `asc`; `and` if either operand is a
-  byte; `or` and `xor` if both are; a byte divided by a constant power of two
+  a memory node of a byte; `peek`, `len`, `asc`, `joy`, `mapget`; `and` if
+  either operand is a byte; `or` and `xor` if both are; a byte divided by a constant power of two
   or shifted right by a constant.
 - **truth**: a comparison, or `and`, `or`, `not` of truths.
+- **fixed**: the value counts sixteenths. Below.
+
+### Fixed point
+
+A fixed-point value is a 16-bit integer holding sixteen times the number. A
+literal with a decimal point is a fixed constant (`0.75` is 12; the nearest
+sixteenth is taken, a half going up, and 2047.9375 is the most), a variable or array whose name ends in `!` is a fixed
+memory node, and a `const` takes the kind of its value. No node is both
+fixed and a byte.
+
+Two changes of kind are made while the tree is built, and both are ordinary
+nodes:
+
+- **to fixed**: a constant from −2048 to 2047 becomes sixteen times itself
+  (any other is the error *Number too large*); any other node *n* becomes
+  the operation *n* `*` 16, marked fixed.
+- **to integer**: a fixed constant is shifted right four places; any other
+  fixed node *n* becomes the operation *n* `>>` 4. This rounds down: the whole
+  part of −0.5 is −1.
+
+| Where | What is done |
+|---|---|
+| `+`, `-`, a comparison, with one operand fixed | the other is made fixed; the result of `+` and `-` is fixed, and the comparison is that of the two integers |
+| fixed `*` fixed | the operation **fmul**, fixed |
+| fixed `*` integer, either way | the plain `*`, marked fixed |
+| fixed `/` fixed, integer `/` fixed | the left operand is made fixed; the operation **fdiv**, fixed |
+| fixed `/` integer | the plain `/`, marked fixed |
+| `mod and or xor << >>` with a fixed operand, `not` of one | the error *Type mismatch* |
+| minus | fixed if its operand is |
+| `abs`, `min`, `max` with a fixed argument | the others are made fixed; the result is fixed |
+| `sgn` of a fixed value | taken of the sixteenths as they are; the result is an integer |
+| `int(e)` | *e* made an integer; no code of its own |
+| `sin(a)`, `cos(a)` | fixed |
+| `sin(a, r)`, `cos(a, r)` | fixed if *r* is |
+| a value assigned, and the start, limit and step of a `for` | made the kind of the variable; a fixed step for an integer variable is the error *Type mismatch* |
+| anything else that wants a number: a subscript, an argument of a command or of another function, `poke`, `on` | made an integer |
+
+A fixed constant folds as an integer does; **fmul** and **fdiv** of two
+constants give what `SB_FIXMUL` and `SB_FIXDIV` would.
 
 ## 5. Sixteen-bit values: the result in `HL`
 
@@ -195,14 +270,18 @@ The first rule that fits:
 | direct memory, integer | `ld hl,(v)` |
 | direct memory, byte | `ld hl,(v)` `ld h,0` |
 | comparison, or `not` of a truth | section 8, "a truth as a value" |
+| `joy`, `mapget` | as functions, below: bytes, but they come in `HL` |
 | any other byte node | the 8-bit code of section 6, then `ld l,a` `ld h,0` |
 | memory, integer | the address tree, then `ld a,(hl)` `inc hl` `ld h,(hl)` `ld l,a` |
 | minus | the operand, then `xor a` `sub l` `ld l,a` `sbc a,a` `sub h` `ld h,a` |
 | `not` | the operand, then `ld a,h` `cpl` `ld h,a` `ld a,l` `cpl` `ld l,a` |
 | operation | below |
 | `time` | `call SB_TIME` |
-| `abs`, `sgn`, `rnd` | the argument, then `call` the entry |
-| `min`, `max` | the two arguments as a pair that may be exchanged, then `call` the entry |
+| `abs`, `sgn`, `rnd`, `key`, `joy` | the argument, then `call` the entry |
+| `min`, `max`, `collide` | the two arguments as a pair that may be exchanged, then `call` the entry |
+| `mapget` | the two arguments as a pair, then `call SB_MAPGET` |
+| `sin(a)`, `cos(a)` | *a*, `call SB_SIN` or `SB_COS`, then `sra h` `rr l` four times: 256 times the sine becomes 16 times |
+| `sin(a, r)`, `cos(a, r)` | *a*, the `call`; then, *r* simple: `ex de,hl`, load `HL` with *r*; otherwise `push hl`, *r*, `pop de`; then `call SB_SCALE` |
 | `dpeek` | the argument, then `ld a,(hl)` `inc hl` `ld h,(hl)` `ld l,a` |
 
 Loading `DE` or `BC` with a simple operand is the same as for `HL`:
@@ -238,6 +317,8 @@ the left operand too.
 | *L* `/` 2ⁿ, n from 1 to 14 | *L*, then **divide by** 2ⁿ |
 | *L* `/` *R* | pair, `call SB_DIV16` |
 | *L* `mod` *R* | pair, `call SB_MOD16` |
+| *L* **fmul** *R* | pair (may be exchanged), `call SB_FIXMUL` |
+| *L* **fdiv** *R* | pair, `call SB_FIXDIV` |
 | *L* `and`/`or`/`xor` *k*, either side | *L*, then the operation **with a constant** |
 | *L* `and`/`or`/`xor` *R* | pair (may be exchanged), `ld a,h` *op* `d` `ld h,a` `ld a,l` *op* `e` `ld l,a` |
 | *L* `<<` *k* | *L*, then `add hl,hl` *k* and 15 times |
@@ -294,6 +375,7 @@ poked) and for byte nodes. The first rule that fits:
 | `peek` | the argument in 16 bits, `ld a,(hl)` |
 | `len` | the string, `ld a,(hl)` |
 | `asc` | the string, `call SB_ASC`, `ld a,l` |
+| `joy`, `mapget` | the 16-bit code, `ld a,l` |
 | anything else | the 16-bit code, `ld a,l` |
 
 An 8-bit operand is **simple** if it is a constant or a direct memory node.
@@ -315,7 +397,8 @@ or `ld hl,v` `add a,(hl)`. Adding or subtracting the constant 1 is `inc a` or
 | literal | `ld hl,literal`; its length byte and characters go to the literals after the code, one copy for each use |
 | variable | `ld hl,v` |
 | `chr$(e)` | *e*, `call SB_STR_CHR` |
-| `str$(e)` | *e*, `call SB_STR_INT` |
+| `str$(e)` | *e*, `call SB_STR_INT`; if *e* is fixed, `call SB_STR_FIX` |
+| `inkey$` | `call SB_INKEY` |
 | `hex$(e [, d])` | *e* and *d* (1 if left out) as two arguments, `call SB_STR_HEX` |
 | parts joined with `+` | the first part, `call SB_STR_START`; then each other part, `call SB_STR_ADD` |
 
@@ -550,13 +633,16 @@ done:
 
 | Statement | Code |
 |---|---|
-| `data …` | none: each number goes to the DATA items as two bytes, each string as a length byte and its characters |
+| `data …` | none: each number goes to the DATA items as two bytes (a fixed constant as its sixteenths), each string as a length byte and its characters |
 | `read v`, integer | `call SB_READ_INT`, `ld (v),hl` |
 | `read v`, byte | `call SB_READ_INT`, `ld a,l`, `ld (v),a` |
 | `read a(i)` | the address tree, `push hl`, `call SB_READ_INT`, `ex de,hl`, `pop hl`, `ld (hl),e`, and for an integer `inc hl` `ld (hl),d` |
 | `read v$` | `call SB_READ_STR`, then as a string assignment |
+| `read v!` | as an integer: the item is taken as it lies, so it must have been written with a decimal point |
 | `restore [name]` | `ld hl,item` `ld (&0049),hl`: the first item after the label, or the first of all |
 | `bytes`, `inline` | the bytes |
+| `pixels m, "row", …` | for each row, a byte for every screen byte of mode *m*: the pens of its pixels, a hexadecimal digit each, `.` or a space being pen 0 |
+| `pixelsm m, "row", …` | two bytes for every screen byte: the pixels written `.` or space, with every bit set; then the pens of the others |
 | `words` | the 16-bit values, low byte first |
 | `incbin` | the file |
 
@@ -566,12 +652,15 @@ done:
 |---|---|
 | a string literal | `call SB_PRINT_LIT`, then its length byte and characters |
 | another string | the string, `call SB_PRINT_STR` |
-| a number | *e*, `call SB_PRINT_INT` |
+| a number | *e*, `call SB_PRINT_INT`; if *e* is fixed, `call SB_PRINT_FIX` |
 | the end of the statement, unless it ends in `;` | `call SB_NEWLINE` |
 
 ### Commands with arguments
 
-The arguments go to `HL`, `DE` and `BC`, in that order:
+The last three arguments go to `HL`, `DE` and `BC`, in that order. A command
+with four or five has its first one or two worked out before them, each
+followed by `ld (&0055),hl` for the first and `ld (&0057),hl` for the second.
+Then:
 
 1. every argument that is not simple, except the last such, is worked out and
    `push hl` follows it;
@@ -594,6 +683,18 @@ The arguments go to `HL`, `DE` and `BC`, in that order:
 | `pause n` | `call SB_PAUSE` |
 | `randomize e` | `call SB_RANDOMIZE` |
 | `randomize` | `call SB_TIME` `call SB_RANDOMIZE` |
+| `plot x, y, p` | `call SB_PLOT` |
+| `line x, y, x2, y2, p` | `call SB_LINE` |
+| `fill x, y, w, h, p` | `call SB_FILL` |
+| `blit a, x, y`, `blitm`, `blitx` | `call SB_BLIT`, `SB_BLITM`, `SB_BLITX` |
+| `sprite n, a, x, y` | `call SB_SPRITE` |
+| `spriteoff n` | `call SB_SPRITEOFF` |
+| `sprites` | `call SB_SPRITES` |
+| `tileset a, w, h` | `call SB_TILESET` |
+| `tile c, r, t` | `call SB_TILE` |
+| `drawmap a, c, r` | `call SB_DRAWMAP` |
+| `sound c, p, v, f` | `call SB_SOUND` |
+| `sound c, p, v` | the same, with the constant 0 as the fourth argument |
 
 ### Memory and machine code
 
@@ -637,11 +738,45 @@ takes about a quarter more. `x`, `y`, `z`, `i`, `j` are integers, `b` a byte,
 | `x = y / 8` | 100 |
 | `x = y / z`, `y` being 1234 and `z` 7 | 1071 |
 
-A frame at 50 Hz is about 79,800 T-states. [BENCHMARKS.md](BENCHMARKS.md) has
-whole programs timed on the emulated machine.
+The game library in mode 0, the pictures being wholly on the screen:
+
+| Statement | T-states |
+|---|---|
+| `plot x, y, 1` | 701 |
+| `line 0, 0, 159, 99, 1` (160 pixels) | 160,779 |
+| `fill 40, 50, 16, 16, 1` (8 bytes by 16 lines) | 7,641 |
+| `blit a, x, y`, 4 bytes by 8 lines | 1,921 |
+| `blitm a, x, y`, the same size | 3,312 |
+| `tile 6, 9, 1`, the same size | 2,468 |
+| `sprite 1, a, x, y` | 450 |
+| `c = collide(0, 1)` | 948 |
+
+`sprites` takes each sprite off the screen and draws it again, keeping what
+it covers. For each sprite that is on:
+
+| Picture, bytes by lines | Pixels in mode 0 | T-states | In a frame | In half a frame |
+|---|---|---|---|---|
+| 2 by 8 | 4 by 8 | 4,367 | 14 | 7 |
+| 4 by 8 | 8 by 8 | 5,567 | 11 | 5 |
+| 8 by 16 | 16 by 16 | 14,385 | 4 | 2 |
+| 16 by 16 | 32 by 16 | 24,018 | 2 | 1 |
+| 20 by 32 | 40 by 32 | 74,408 | 0 | 0 |
+
+That is about 1,500 T-states for each sprite, 200 for each of its lines and
+75 for each of its bytes, up to 16 bytes across; a wider sprite takes two
+passes and about 100 for each byte.
+
+A frame at 50 Hz is 79,872 T-states of a CPC. The loops of
+[BENCHMARKS.md](BENCHMARKS.md) take 1.28 times as long in Caprice32 as the
+T-states counted here come to, so a frame holds about 62,400 of these: the
+last two columns. The firmware is outside these figures. Measured in
+Caprice32: `key` takes about 800 T-states of the CPC, `joy` about 560, and
+printing a character in mode 1 about 12,000, which is why a game draws its
+score with tiles.
 
 ## 11. Not yet compiled
 
-Fixed point, the game library and the additions of M7 get their rules here
-when they are implemented. So do the debug checks (`ESC`, subscripts,
+`env`, `sfx`, `load`, `save` and the additions of M7 get their rules here
+when they are implemented: until then they are the error *Not in this
+version yet*. So do the debug checks (`ESC`, subscripts,
 division by zero, the stack), which M6 adds.

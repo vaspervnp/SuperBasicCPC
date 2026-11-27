@@ -1,0 +1,209 @@
+' Star Catcher - the first SuperBasic game.
+'
+' Stars and rocks fall. Move the ship to catch the stars; a rock costs a
+' life. Joystick, or O and P, or the cursor keys. It plays by itself until
+' fire or the space bar is pressed.
+
+const THINGS = 4                ' falling things: sprites 1 to 4
+const SHIP_Y = 160
+const FLOOR = 168               ' a thing this far down has landed
+const NEAR = 144                ' and one this far down may touch the ship
+const DIGITS = 2                ' the tile of the digit 0
+
+dim ox(THINGS), kind(THINGS)
+dim oy!(THINGS), spd!(THINGS)
+byte lives, auto
+
+mode 0
+border 0
+ink 0,0 : ink 1,26 : ink 2,24 : ink 3,6 : ink 4,15
+ink 6,20 : ink 7,13 : ink 8,9 : ink 9,18
+tileset @tiles, 4, 8
+auto = 1
+
+:newgame
+  cls
+  for c = 0 to 19 : tile c, 22, 1 : next
+  for c = 1 to 40 : plot rnd(160), 12 + rnd(150), 7 : next
+  pen 2 : locate 1, 24 : print "SCORE";
+  pen 6 : locate 13, 24 : print "LIVES";
+  score = 0 : units = 0 : tens = 0 : carry = 0
+  lives = 3 : shipx = 72
+  for i = 1 to THINGS : gosub launch : next
+  gosub status
+
+:play
+  frame
+  sprites
+  gosub control
+  gosub fall
+  if carry then gosub ten
+  if auto and ((j and JOY_FIRE) or key(KEY_SPACE)) then auto = 0 : goto newgame
+  if lives > 0 then goto play
+
+  for i = 0 to THINGS : spriteoff i : next
+  sprites
+  pen 3 : locate 6, 10 : print "GAME OVER";
+  pen 1 : locate 5, 12 : print "FIRE: PLAY";
+  sound 1, 1200, 14, 30
+  wait = 0
+:pressed
+  frame
+  wait = wait + 1
+  if (joy(0) and JOY_FIRE) or key(KEY_SPACE) then auto = 0 : goto newgame
+  if auto and wait > 150 then goto newgame
+  goto pressed
+
+' Move the ship: by the player, or towards the lowest star.
+:control
+  dx = 0
+  j = joy(0)
+  if (j and JOY_LEFT) or key(KEY_O) or key(KEY_LEFT) then dx = -2
+  if (j and JOY_RIGHT) or key(KEY_P) or key(KEY_RIGHT) then dx = 2
+  if auto then
+    target = -1 : low! = -100
+    for k = 1 to THINGS
+      if kind(k) = 0 and oy!(k) > low! then low! = oy!(k) : target = ox(k)
+    next
+    if target >= 0 then
+      if target < shipx + 4 then dx = -2
+      if target > shipx + 4 then dx = 2
+    endif
+  endif
+  shipx = shipx + dx
+  if shipx < 0 then shipx = 0
+  if shipx > 144 then shipx = 144
+  sprite 0, @ship, shipx, SHIP_Y
+  return
+
+' Everything falls; what lands starts again. What the ship touches is
+' caught. A catch must not make its turn longer than a frame, so it does
+' little: it draws the one digit that changed, and the thing is put under
+' the floor for the next turn to launch.
+:fall
+  for i = 1 to THINGS
+    oy!(i) = oy!(i) + spd!(i)
+    if oy!(i) > FLOOR then
+      gosub launch
+    else
+      gosub place
+      if oy!(i) > NEAR then
+        if collide(0, i) then gosub caught
+      endif
+    endif
+  next
+  return
+
+:caught
+  if kind(i) then
+    lives = lives - 1
+    sound 1, 900, 15, 12
+    tile 18, 23, DIGITS + lives
+  else
+    score = score + 1
+    sound 1, 90 - (score and 15) * 2, 12, 4
+    units = units + 1
+    if units = 10 then units = 0 : carry = 1
+    tile 8, 23, DIGITS + units
+  endif
+  spriteoff i
+  oy!(i) = 200                  ' under the floor: the next turn launches it
+  return
+
+' The tens of the score, a turn after the units; the hundreds with them.
+:ten
+  carry = 0
+  tens = tens + 1
+  if tens = 10 then tens = 0 : tile 6, 23, DIGITS + (score / 100) mod 10
+  tile 7, 23, DIGITS + tens
+  return
+
+' Thing i starts again above the screen: now and then a rock, faster as
+' the score grows.
+:launch
+  ox(i) = rnd(72) * 2 + 4
+  oy!(i) = 0 - 8 - rnd(60)
+  spd!(i) = 0.75 + rnd(10) * 0.125 + min(score, 40) * 0.0625
+  kind(i) = 0
+  if rnd(4) = 0 then kind(i) = 1
+  ' fall through
+
+:place
+  if kind(i) then sprite i, @rock, ox(i), oy!(i) else sprite i, @star, ox(i), oy!(i)
+  return
+
+' The score and the lives are tiles, drawn in a fraction of the time the
+' firmware takes to print a character. All of them, for a new game:
+:status
+  tile 6, 23, DIGITS + (score / 100) mod 10
+  tile 7, 23, DIGITS + (score / 10) mod 10
+  tile 8, 23, DIGITS + score mod 10
+  tile 18, 23, DIGITS + lives
+  return
+
+' Pictures. A dot is a hole in a sprite, pen 0 in a tile.
+
+:ship bytes 8, 16
+pixelsm 0, ".......11......."
+pixelsm 0, "......1111......"
+pixelsm 0, "......1661......"
+pixelsm 0, ".....116611....."
+pixelsm 0, ".....166661....."
+pixelsm 0, "....11666611...."
+pixelsm 0, "....17666671...."
+pixelsm 0, "...1177777711..."
+pixelsm 0, "..117777777711.."
+pixelsm 0, ".11777733777711."
+pixelsm 0, "1177777337777711"
+pixelsm 0, "1777711111177771"
+pixelsm 0, "177711....117771"
+pixelsm 0, "1111..4..4..1111"
+pixelsm 0, ".....44..44....."
+pixelsm 0, "......4..4......"
+
+:star bytes 4, 8
+pixelsm 0, "...22..."
+pixelsm 0, "...22..."
+pixelsm 0, "22222222"
+pixelsm 0, ".222222."
+pixelsm 0, "..2112.."
+pixelsm 0, ".222222."
+pixelsm 0, ".22..22."
+pixelsm 0, "22....22"
+
+:rock bytes 4, 8
+pixelsm 0, "..3333.."
+pixelsm 0, ".344443."
+pixelsm 0, "34433443"
+pixelsm 0, "34344343"
+pixelsm 0, "34433443"
+pixelsm 0, "34344443"
+pixelsm 0, ".344443."
+pixelsm 0, "..3333.."
+
+:tiles
+pixels 0, "........", "........", "........", "........"
+pixels 0, "........", "........", "........", "........"
+pixels 0, "99999999", "98989898", "88888888", "8.8.8.8."
+pixels 0, "88888888", ".8.8.8.8", "88888888", "8.8.8.8."
+' The digits 0 to 9, tiles 2 to 11.
+pixels 0, ".11111..", "11...11.", "11..111.", "11.1.11."
+pixels 0, "111..11.", "11...11.", ".11111..", "........"
+pixels 0, "...11...", "..111...", "...11...", "...11..."
+pixels 0, "...11...", "...11...", ".111111.", "........"
+pixels 0, "..1111..", ".11..11.", ".....11.", "..1111.."
+pixels 0, ".11.....", ".11..11.", ".111111.", "........"
+pixels 0, "..1111..", ".11..11.", ".....11.", "...111.."
+pixels 0, ".....11.", ".11..11.", "..1111..", "........"
+pixels 0, "...111..", "..1111..", ".11.11..", "11..11.."
+pixels 0, "1111111.", "....11..", "...1111.", "........"
+pixels 0, ".111111.", ".11...1.", ".11.....", ".11111.."
+pixels 0, ".....11.", ".11..11.", "..1111..", "........"
+pixels 0, "..1111..", ".11..11.", ".11.....", ".11111.."
+pixels 0, ".11..11.", ".11..11.", "..1111..", "........"
+pixels 0, ".111111.", ".11..11.", ".....11.", "....11.."
+pixels 0, "...11...", "...11...", "...11...", "........"
+pixels 0, "..1111..", ".11..11.", ".11..11.", "..1111.."
+pixels 0, ".11..11.", ".11..11.", "..1111..", "........"
+pixels 0, "..1111..", ".11..11.", ".11..11.", "..11111."
+pixels 0, ".....11.", ".11..11.", "..1111..", "........"

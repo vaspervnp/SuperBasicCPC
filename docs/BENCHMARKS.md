@@ -61,12 +61,17 @@ And where SuperBasic has an advantage that is part of its design:
   microseconds a turn. By the T-state counts of `make costs`, a byte variable
   takes two thirds of that.
 - The nine parts are small loops. A game spends much of its frame in the
-  sprite and tile routines of the runtime, which are not measured here; M3
-  does that.
+  sprite and tile routines of the runtime, which are not measured here:
+  [CODEGEN.md](CODEGEN.md), section 10, has their costs, and
+  [MILESTONES.md](../MILESTONES.md), under M3, how the first game's frame is
+  spent.
+- The figures are of the end of M2. The routines they run through have not
+  changed since.
 - Nothing here was run on a real CPC.
 
 ## Size
 
 The benchmark program compiles to 1,157 bytes of code and data, to which
-every SuperBasic program adds the runtime: 1,054 bytes at the end of M2, in
-the 7.75K kept for it below the program.
+every SuperBasic program adds the runtime: 1,054 bytes at the end of M2 and
+3,785 with the game library of M3, in the 6.75K kept for it below the
+program.

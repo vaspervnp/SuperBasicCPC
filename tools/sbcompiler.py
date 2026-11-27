@@ -20,6 +20,8 @@ import sbtokens
 PROGRAM_START = 0x2000
 SYS_PAGE = 0x0040
 RT_DATA_PTR = SYS_PAGE + 9
+RT_ARG0 = SYS_PAGE + 21         # where the first arguments of a long command go
+FIXED_ONE = 16                  # fixed point counts sixteenths
 MEMORY_END = 0xABE6             # the runtime's central area, 6128 with AMSDOS alone
 STACK_ROOM = 256
 STRING_CAPACITY = 40
@@ -36,7 +38,7 @@ ERRORS = {
     17: 'Too many nested blocks', 18: 'Cannot assign', 19: 'Division by zero',
     20: 'Step is zero', 21: 'File not found', 22: 'Program too large',
     23: 'Too many names', 24: 'String expression too complex',
-    25: 'Not in this version yet',
+    25: 'Not in this version yet', 26: 'Bad picture row',
 }
 
 
@@ -104,8 +106,18 @@ class Lexer:
                 start = i
                 while i < len(body) and chr(body[i]).isdigit():
                     i += 1
-                if i < len(body) and body[i] == ord('.'):
-                    self.error(25, start, 'fixed point')
+                if i < len(body) and body[i] == ord('.'):       # fixed point
+                    i += 1
+                    while i < len(body) and chr(body[i]).isdigit():
+                        i += 1
+                    whole, _, decimals = body[start:i].decode('ascii').partition('.')
+                    # To the nearest sixteenth, a half going up.
+                    sixteenths = (int(decimals or '0') * 32 + 10 ** len(decimals)) // (2 * 10 ** len(decimals))
+                    value = int(whole or '0') * FIXED_ONE + sixteenths
+                    if value > 32767:
+                        self.error(8, start)
+                    add(('fix', value, start))
+                    continue
                 value = int(body[start:i])
                 if value > 65535:
                     self.error(8, start)
@@ -135,12 +147,10 @@ class Lexer:
                 if i < len(body) and chr(body[i]) in '$%!':
                     suffix = chr(body[i])
                     i += 1
-                    if suffix == '!':
-                        self.error(25, start, 'fixed point')
                     if suffix == '%' and name in sbtokens.KEYWORDS:
                         self.error(1, start)
-                    if suffix == '$':
-                        name += '$'
+                    if suffix != '%':
+                        name += suffix
                 add(('name', name, start))
             else:
                 add(('sym', c, i))
@@ -177,12 +187,17 @@ class Lexer:
 
 # --- expression trees ---------------------------------------------------------
 
-class Const:
-    def __init__(self, value):
+class Node:
+    fixed = False               # whether the value is fixed point: sixteenths
+
+
+class Const(Node):
+    def __init__(self, value, fixed=False):
         self.value = s16(value)
+        self.fixed = fixed
 
 
-class Addr:
+class Addr(Node):
     """An address the compiler knows only in the second pass: of a label,
     a variable, a string literal or a DATA item. Never looked into."""
 
@@ -190,55 +205,56 @@ class Addr:
         self.kind, self.ref, self.offset = kind, ref, offset
 
 
-class Mem:
-    """A number in memory: 'int' (two bytes) or 'byte', at address addr.
+class Mem(Node):
+    """A number in memory: 'int' or 'fix' (two bytes) or 'byte', at address addr.
     If addr is an Addr, the place is known when compiling: a variable or an
     array element with constant subscripts."""
 
     def __init__(self, addr, kind, symbol):
         self.addr, self.kind, self.symbol = addr, kind, symbol
+        self.fixed = kind == 'fix'
 
     @property
     def direct(self):
         return isinstance(self.addr, Addr)
 
 
-class Un:
+class Un(Node):
     def __init__(self, op, operand):
         self.op, self.operand = op, operand
 
 
-class Bin:
+class Bin(Node):
     def __init__(self, op, left, right):
         self.op, self.left, self.right = op, left, right
 
 
-class Cmp:
+class Cmp(Node):
     def __init__(self, op, left, right):
         self.op, self.left, self.right = op, left, right
 
 
-class Call:
+class Call(Node):
     def __init__(self, name, args):
         self.name, self.args = name, args
 
 
-class StrLit:
+class StrLit(Node):
     def __init__(self, text):
         self.text = text
 
 
-class StrVar:
+class StrVar(Node):
     def __init__(self, symbol):
         self.symbol = symbol
 
 
-class Concat:
+class Concat(Node):
     def __init__(self, parts):
         self.parts = parts
 
 
-STRING_FUNCTIONS = ('chr$', 'str$', 'hex$')
+STRING_FUNCTIONS = ('chr$', 'str$', 'hex$', 'inkey$')
 MIRROR = {'<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=', '<>': '<>'}
 INVERSE = {'z': 'nz', 'nz': 'z', 'c': 'nc', 'nc': 'c', 'always': 'never', 'never': 'always'}
 
@@ -251,11 +267,11 @@ def is_string(node):
 def is_byte(node):
     """Whether the value is known to be from 0 to 255."""
     if isinstance(node, Const):
-        return 0 <= node.value <= 255
+        return 0 <= node.value <= 255 and not node.fixed
     if isinstance(node, Mem):
         return node.kind == 'byte'
     if isinstance(node, Call):
-        return node.name in ('peek', 'len', 'asc')
+        return node.name in ('peek', 'len', 'asc', 'joy', 'mapget')
     if isinstance(node, Bin):
         if node.op == 'and':
             return is_byte(node.left) or is_byte(node.right)
@@ -341,6 +357,11 @@ def fold(op, a, b):
         return a << (b & 15)
     if op == '>>':
         return a >> (b & 15)
+    if op in ('fmul', 'fdiv'):                  # fixed point, cut towards zero
+        if op == 'fdiv' and b == 0:
+            return None
+        size = abs(a) * abs(b) // FIXED_ONE if op == 'fmul' else abs(a) * FIXED_ONE // abs(b)
+        return -size if (a < 0) != (b < 0) else size
     return {'=': a == b, '<>': a != b, '<': a < b, '>': a > b,
             '<=': a <= b, '>=': a >= b}[op] and -1 or 0
 
@@ -351,10 +372,11 @@ class Symbol:
     """A variable, an array or a constant. Variables and arrays have an
     offset in the program's variable area."""
 
-    def __init__(self, name, kind, offset=0, size=0, dims=None, capacity=0, value=0):
-        self.name, self.kind = name, kind           # kind: int, byte, str, const
+    def __init__(self, name, kind, offset=0, size=0, dims=None, capacity=0, value=0, fixed=False):
+        self.name, self.kind = name, kind           # kind: int, fix, byte, str, const
         self.offset, self.size = offset, size
         self.dims, self.capacity, self.value = dims, capacity, value
+        self.fixed = fixed                          # of a constant
 
 
 class Block:
@@ -378,17 +400,29 @@ COMMANDS = {    # keyword: (entry, fewest arguments, most)
     'mode': ('SB_MODE', 1, 1), 'cls': ('SB_CLS', 0, 0), 'locate': ('SB_LOCATE', 2, 2),
     'pen': ('SB_PEN', 1, 1), 'paper': ('SB_PAPER', 1, 1), 'ink': ('SB_INK', 2, 3),
     'border': ('SB_BORDER', 1, 2), 'frame': ('SB_FRAME', 0, 0), 'pause': ('SB_PAUSE', 1, 1),
+    'plot': ('SB_PLOT', 3, 3), 'line': ('SB_LINE', 5, 5), 'fill': ('SB_FILL', 5, 5),
+    'blit': ('SB_BLIT', 3, 3), 'blitm': ('SB_BLITM', 3, 3), 'blitx': ('SB_BLITX', 3, 3),
+    'sprite': ('SB_SPRITE', 4, 4), 'spriteoff': ('SB_SPRITEOFF', 1, 1),
+    'sprites': ('SB_SPRITES', 0, 0), 'tileset': ('SB_TILESET', 3, 3),
+    'tile': ('SB_TILE', 3, 3), 'drawmap': ('SB_DRAWMAP', 3, 3), 'sound': ('SB_SOUND', 3, 4),
 }
 NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'abs': (1, 1), 'sgn': (1, 1), 'min': (2, 2), 'max': (2, 2), 'rnd': (1, 1), 'time': (0, 0),
     'peek': (1, 1), 'dpeek': (1, 1), 'len': (1, 1), 'asc': (1, 1),
-    'chr$': (1, 1), 'str$': (1, 1), 'hex$': (1, 2),
+    'chr$': (1, 1), 'str$': (1, 1), 'hex$': (1, 2), 'inkey$': (0, 0),
+    'int': (1, 1), 'sin': (1, 2), 'cos': (1, 2), 'key': (1, 1), 'joy': (1, 1),
+    'collide': (2, 2), 'mapget': (2, 2),
 }
-LATER = {'plot', 'line', 'fill', 'blit', 'blitm', 'blitx', 'sprite', 'spriteoff', 'sprites',
-         'tileset', 'tile', 'drawmap', 'sound', 'env', 'sfx', 'load', 'save', 'proc',
-         'endproc', 'local', 'every', 'after', 'bank', 'include', 'music',
-         'int', 'sin', 'cos', 'key', 'joy', 'collide', 'mapget', 'val', 'inkey$',
-         'left$', 'right$', 'mid$'}
+LATER = {'env', 'sfx', 'load', 'save', 'proc', 'endproc', 'local', 'every', 'after', 'bank',
+         'include', 'music', 'val', 'left$', 'right$', 'mid$'}
+PREDEFINED = {
+    'true': -1, 'false': 0,
+    'joy_up': 1, 'joy_down': 2, 'joy_left': 4, 'joy_right': 8, 'joy_fire2': 16, 'joy_fire': 32,
+    'key_up': 0, 'key_right': 1, 'key_down': 2, 'key_left': 8, 'key_copy': 9, 'key_return': 18,
+    'key_shift': 21, 'key_ctrl': 23, 'key_space': 47, 'key_esc': 66,
+    'key_q': 67, 'key_a': 69, 'key_o': 34, 'key_p': 27, 'key_z': 71, 'key_x': 63,
+}
+PIXELS_IN_BYTE = {0: 2, 1: 4, 2: 8}
 RELATIONS = ('=', '<>', '<', '>', '<=', '>=')
 
 
@@ -434,8 +468,8 @@ class Compiler:
         self.pass_number = number
         self.out = bytearray()
         self.listing = []
-        self.symbols = {'true': Symbol('true', 'const', value=-1),
-                        'false': Symbol('false', 'const', value=0)}
+        self.symbols = {name: Symbol(name, 'const', value=value)
+                        for name, value in PREDEFINED.items()}
         self.variable_size = 0
         self.data_pool = bytearray()
         self.literal_pool = bytearray()
@@ -550,7 +584,7 @@ class Compiler:
             if name.endswith('$'):
                 symbol = self.declare(name, 'str', STRING_CAPACITY + 1, capacity=STRING_CAPACITY)
             else:
-                symbol = self.declare(name, 'int', 2)
+                symbol = self.declare(name, 'fix' if name.endswith('!') else 'int', 2)
         return symbol
 
     def declare(self, name, kind, size, dims=None, capacity=0):
@@ -562,7 +596,7 @@ class Compiler:
     def hidden(self, kind):
         """A variable of the compiler's own, for the limit of a FOR."""
         name = '(for%d)' % sum(1 for s in self.symbols if s.startswith('(for'))
-        return self.declare(name, kind, 2 if kind == 'int' else 1)
+        return self.declare(name, kind, 1 if kind == 'byte' else 2)
 
     def literal(self, text):
         offset = len(self.literal_pool)
@@ -605,6 +639,8 @@ class Compiler:
         kind, value, position = self.lex.next()
         if kind == 'num':
             return Const(value)
+        if kind == 'fix':
+            return Const(value, fixed=True)
         if kind == 'str':
             return StrLit(value)
         if kind == 'sym' and value == '(':
@@ -636,18 +672,60 @@ class Compiler:
         for arg, wanted in zip(args, strings):
             if is_string(arg) != wanted:
                 self.lex.error(7, position, name)
-        if name in ('abs', 'sgn', 'min', 'max') and all(isinstance(a, Const) for a in args):
-            values = [a.value for a in args]
-            return Const({'abs': lambda: abs(values[0]),
-                          'sgn': lambda: (values[0] > 0) - (values[0] < 0),
-                          'min': lambda: min(values), 'max': lambda: max(values)}[name]())
+        if name == 'int':
+            return self.to_int(args[0])
+        if name in ('abs', 'min', 'max'):           # of fixed point: fixed point
+            fixed = any(a.fixed for a in args)
+            if fixed:
+                args = [self.to_fixed(a, position) for a in args]
+            if all(isinstance(a, Const) for a in args):
+                values = [a.value for a in args]
+                return Const({'abs': abs(values[0]), 'min': min(values), 'max': max(values)}[name],
+                             fixed)
+            node = Call(name, args)
+            node.fixed = fixed
+            return node
+        if name == 'sgn':
+            if isinstance(args[0], Const):
+                return Const((args[0].value > 0) - (args[0].value < 0))
+            return Call(name, args)
+        if name in ('sin', 'cos'):
+            args[0] = self.to_int(args[0])
+            node = Call(name, args)
+            node.fixed = len(args) == 1 or args[1].fixed
+            return node
+        if name not in ('len', 'asc', 'str$'):
+            args = [self.to_int(a) for a in args]
         return Call(name, args)
+
+    def to_int(self, node):
+        """A fixed-point value as an integer: its whole part, rounded down."""
+        if not node.fixed:
+            return node
+        if isinstance(node, Const):
+            return Const(node.value >> 4)
+        return Bin('>>', node, Const(4))
+
+    def to_fixed(self, node, position):
+        if node.fixed:
+            return node
+        if isinstance(node, Const):
+            if not -2048 <= node.value <= 2047:
+                self.lex.error(8, position)
+            return Const(node.value * FIXED_ONE, fixed=True)
+        node = Bin('*', node, Const(FIXED_ONE))
+        node.fixed = True
+        return node
+
+    def integer(self, node, position):
+        """A number wanted as an integer: fixed point gives its whole part."""
+        return self.to_int(self.number(node, position))
 
     def parse_name(self, name, position):
         """A constant, a variable or an array element."""
         symbol = self.variable(name, position)
         if symbol.kind == 'const':
-            return Const(symbol.value)
+            return Const(symbol.value, symbol.fixed)
         if self.lex.at('sym', '('):
             if symbol.dims is None:
                 self.lex.error(11, position, name)
@@ -660,9 +738,9 @@ class Compiler:
 
     def parse_element(self, symbol, position):
         self.lex.expect('sym', '(')
-        subscripts = [self.number(self.expression(), position)]
+        subscripts = [self.integer(self.expression(), position)]
         while self.lex.accept('sym', ','):
-            subscripts.append(self.number(self.expression(), position))
+            subscripts.append(self.integer(self.expression(), position))
         self.lex.expect('sym', ')')
         if len(subscripts) != len(symbol.dims):
             self.lex.error(12, position, symbol.name)
@@ -671,7 +749,7 @@ class Compiler:
         if len(subscripts) == 2:
             row = self.make_bin('*', subscripts[1], Const(symbol.dims[0] + 1), position)
             index = self.make_bin('+', row, index, position)
-        if symbol.kind == 'int':
+        if symbol.kind != 'byte':
             index = self.make_bin('*', index, Const(2), position)
         address = self.make_bin('+', index, Addr('var', symbol), position)
         return Mem(address, symbol.kind, symbol)
@@ -683,9 +761,13 @@ class Compiler:
 
     def make_un(self, op, operand, position):
         self.number(operand, position)
+        if op == 'not' and operand.fixed:
+            self.lex.error(7, position)
         if isinstance(operand, Const):
-            return Const(-operand.value if op == 'neg' else ~operand.value)
-        return Un(op, operand)
+            return Const(-operand.value if op == 'neg' else ~operand.value, operand.fixed)
+        node = Un(op, operand)
+        node.fixed = operand.fixed
+        return node
 
     def make_bin(self, op, left, right, position):
         if is_string(left) or is_string(right):
@@ -699,12 +781,27 @@ class Compiler:
             if op in RELATIONS:
                 return Cmp(op, left, right)
             self.lex.error(7, position)
+        fixed = False
+        if left.fixed or right.fixed:
+            # Fixed point with an integer: the integer is made fixed point,
+            # except where multiplying or dividing by it is all that is wanted.
+            if op in ('+', '-') or op in RELATIONS:
+                left, right = self.to_fixed(left, position), self.to_fixed(right, position)
+            elif op == '*':
+                if left.fixed and right.fixed:
+                    op = 'fmul'
+            elif op == '/':
+                if right.fixed:
+                    left, op = self.to_fixed(left, position), 'fdiv'
+            else:
+                self.lex.error(7, position)
+            fixed = op not in RELATIONS
         if isinstance(left, Const) and isinstance(right, Const):
             value = fold(op, left.value, right.value)
             if value is None:
                 self.lex.error(19, position)
-            return Const(value)
-        if op in ('+', '-'):                        # an address and a constant: an address
+            return Const(value, fixed)
+        if op in ('+', '-') and not fixed:          # an address and a constant: an address
             if isinstance(left, Addr) and isinstance(right, Const):
                 sign = 1 if op == '+' else -1
                 return Addr(left.kind, left.ref, left.offset + sign * right.value)
@@ -712,13 +809,17 @@ class Compiler:
                 return Addr(right.kind, right.ref, right.offset + left.value)
         if op in RELATIONS:
             return Cmp(op, left, right)
-        return Bin(op, left, right)
+        node = Bin(op, left, right)
+        node.fixed = fixed
+        return node
 
-    def constant(self, allow_address=False):
+    def constant(self, allow_address=False, allow_fixed=False):
         """An expression that must be known now. -> its value, or an Addr."""
         position = self.lex.peek()[2]
         node = self.expression()
         if isinstance(node, Const):
+            if node.fixed and not allow_fixed:
+                self.lex.error(7, position)
             return node.value
         if allow_address and isinstance(node, Addr):
             return node
@@ -748,6 +849,8 @@ class Compiler:
             self.load('hl', node)
         elif isinstance(node, Cmp) or (is_bool(node) and isinstance(node, Un)):
             self.gen_truth(node)
+        elif isinstance(node, Call) and node.name in ('joy', 'mapget'):
+            self.gen_call(node)                     # a byte, but it comes in HL
         elif is_byte(node):
             self.gen8(node)
             self.emit('ld l,a', 0x6F)
@@ -925,6 +1028,12 @@ class Compiler:
         elif op == 'mod':
             self.pair(left, right, False)
             self.call('SB_MOD16')
+        elif op == 'fmul':
+            self.pair(left, right, True)
+            self.call('SB_FIXMUL')
+        elif op == 'fdiv':
+            self.pair(left, right, False)
+            self.call('SB_FIXDIV')
         elif op in ('and', 'or', 'xor'):
             if constant is not None:
                 self.gen16(left)
@@ -971,9 +1080,29 @@ class Compiler:
         elif name in ('min', 'max'):
             self.pair(args[0], args[1], True)
             self.call('SB_' + name.upper())
-        elif name in ('abs', 'sgn', 'rnd'):
+        elif name in ('abs', 'sgn', 'rnd', 'key', 'joy'):
             self.gen16(args[0])
             self.call('SB_' + name.upper())
+        elif name == 'collide':
+            self.pair(args[0], args[1], True)
+            self.call('SB_COLLIDE')
+        elif name == 'mapget':
+            self.pair(args[0], args[1], False)
+            self.call('SB_MAPGET')
+        elif name in ('sin', 'cos'):
+            self.gen16(args[0])
+            self.call('SB_' + name.upper())         # the sine times 256
+            if len(args) == 1:
+                self.shift_right(4)                 # as fixed point
+            else:
+                if is_simple(args[1]):
+                    self.emit('ex de,hl', 0xEB)
+                    self.load('hl', args[1])
+                else:
+                    self.emit('push hl', 0xE5)
+                    self.gen16(args[1])
+                    self.emit('pop de', 0xD1)
+                self.call('SB_SCALE')
         elif name == 'dpeek':
             self.gen16(args[0])
             self.emit('ld a,(hl)', 0x7E)
@@ -1041,6 +1170,9 @@ class Compiler:
         elif isinstance(node, Call) and node.name == 'asc':
             self.gen_string(node.args[0])
             self.call('SB_ASC')
+            self.emit('ld a,l', 0x7D)
+        elif isinstance(node, Call) and node.name in ('joy', 'mapget'):
+            self.gen_call(node)
             self.emit('ld a,l', 0x7D)
         else:
             # Nothing that comes here is known to fit a byte, so gen16 does
@@ -1113,9 +1245,11 @@ class Compiler:
         elif node.name == 'chr$':
             self.gen16(node.args[0])
             self.call('SB_STR_CHR')
+        elif node.name == 'inkey$':
+            self.call('SB_INKEY')
         elif node.name == 'str$':
             self.gen16(node.args[0])
-            self.call('SB_STR_INT')
+            self.call('SB_STR_FIX' if node.args[0].fixed else 'SB_STR_INT')
         else:
             digits = node.args[1] if len(node.args) == 2 else Const(1)
             self.arguments([node.args[0], digits])
@@ -1280,6 +1414,11 @@ class Compiler:
     # --- arguments of runtime calls: HL, DE, BC
 
     def arguments(self, nodes):
+        # The first of four or five go to memory, the last three to registers.
+        for index, node in enumerate(nodes[:-3]):
+            self.gen16(node)
+            self.emit('ld (rt_arg%d),hl' % index, 0x22, *self.word(RT_ARG0 + 2 * index))
+        nodes = nodes[-3:]
         registers = ('hl', 'de', 'bc')
         complex_ones = [i for i, node in enumerate(nodes) if not is_simple(node)]
         for i in complex_ones[:-1]:
@@ -1365,16 +1504,22 @@ class Compiler:
         value = self.expression()
         if is_string(target) != is_string(value):
             self.lex.error(7, position)
-        self.store(target, value)
+        self.store(target, self.suited(target, value, position))
 
     def st_let(self, position):
         self.assignment()
+
+    def suited(self, target, value, position):
+        """The value as the target wants it: fixed point or not."""
+        if is_string(target):
+            return value
+        return self.to_fixed(value, position) if target.fixed else self.to_int(value)
 
     def store(self, target, value):
         if isinstance(target, StrVar):
             self.gen_string(value)
             self.store_string(target)
-        elif target.kind == 'int':
+        elif target.kind != 'byte':
             if target.direct:
                 self.gen16(value)
                 self.emit('ld (%s),hl' % self.addr_text(target.addr), 0x22,
@@ -1455,7 +1600,7 @@ class Compiler:
         self.jump('jp', 'SB_END', self.entries['SB_END'])
 
     def st_on(self, position):
-        selector = self.number(self.expression(), position)
+        selector = self.integer(self.expression(), position)
         if self.lex.accept('kw', 'goto'):
             entry = 'SB_ON_GOTO'
         else:
@@ -1599,13 +1744,16 @@ class Compiler:
         if isinstance(variable, StrVar) or not variable.direct or variable.symbol.dims is not None:
             lex.error(7, position)
         lex.expect('sym', '=')
-        first = self.number(self.expression(), position)
+        first = self.suited(variable, self.number(self.expression(), position), position)
         lex.expect('kw', 'to')
-        last = self.number(self.expression(), position)
-        step = 1
+        last = self.suited(variable, self.number(self.expression(), position), position)
+        step = FIXED_ONE if variable.fixed else 1
         if lex.accept('kw', 'step'):
             step_position = lex.peek()[2]
-            step = self.constant()
+            step_node = self.expression()
+            if not isinstance(step_node, Const) or (step_node.fixed and not variable.fixed):
+                lex.error(9 if not isinstance(step_node, Const) else 7, step_position)
+            step = self.suited(variable, step_node, step_position).value
             if step == 0:
                 lex.error(20, step_position)
         byte = variable.kind == 'byte'
@@ -1711,12 +1859,16 @@ class Compiler:
         if name.endswith('$'):
             self.lex.error(7, name_position)
         self.lex.expect('sym', '=')
-        self.symbols[name] = Symbol(name, 'const', value=self.constant())
+        value_position = self.lex.peek()[2]
+        node = self.expression()
+        if not isinstance(node, Const):
+            self.lex.error(9, value_position)
+        self.symbols[name] = Symbol(name, 'const', value=node.value, fixed=node.fixed)
 
     def st_byte(self, position):
         while True:
             name, name_position = self.new_name()
-            if name.endswith('$'):
+            if name.endswith('$') or name.endswith('!'):
                 self.lex.error(7, name_position)
             self.declare(name, 'byte', 1)
             if not self.lex.accept('sym', ','):
@@ -1724,9 +1876,12 @@ class Compiler:
 
     def st_dim(self, position):
         lex = self.lex
-        kind = 'byte' if lex.accept('kw', 'byte') else 'int'
+        byte = lex.accept('kw', 'byte')
         while True:
             name, name_position = self.new_name()
+            kind = 'byte' if byte else 'fix' if name.endswith('!') else 'int'
+            if byte and name.endswith('!'):
+                lex.error(7, name_position)
             if name.endswith('$'):
                 if kind == 'byte':
                     lex.error(7, name_position)
@@ -1747,7 +1902,7 @@ class Compiler:
                 count = 1
                 for d in dims:
                     count *= d + 1
-                size = count * (2 if kind == 'int' else 1)
+                size = count * (1 if kind == 'byte' else 2)
                 if size > 0xFFFF:
                     lex.error(22, name_position)
                 self.declare(name, kind, size, dims=tuple(dims))
@@ -1763,7 +1918,7 @@ class Compiler:
                 text = lex.next()[1]
                 self.data_pool += bytes([len(text)]) + text
             else:
-                self.data_pool += bytes(self.word(self.constant()))
+                self.data_pool += bytes(self.word(self.constant(allow_fixed=True)))
             if not lex.accept('sym', ','):
                 return
 
@@ -1775,7 +1930,7 @@ class Compiler:
                 self.store_string(target)
             elif target.direct:
                 self.call('SB_READ_INT')
-                if target.kind == 'int':
+                if target.kind != 'byte':
                     self.emit('ld (%s),hl' % self.addr_text(target.addr), 0x22,
                               *self.word(self.address_of(target.addr)))
                 else:
@@ -1788,7 +1943,7 @@ class Compiler:
                 self.emit('ex de,hl', 0xEB)
                 self.emit('pop hl', 0xE1)
                 self.emit('ld (hl),e', 0x73)
-                if target.kind == 'int':
+                if target.kind != 'byte':
                     self.emit('inc hl', 0x23)
                     self.emit('ld (hl),d', 0x72)
             if not self.lex.accept('sym', ','):
@@ -1816,6 +1971,45 @@ class Compiler:
         self.raw(data, 'defb')
 
     st_inline = st_bytes
+
+    def st_pixels(self, position, masked=False):
+        """Rows of a picture written as pens: a digit for each pixel, a dot
+        for pen 0 or, in a masked picture, for a hole."""
+        lex = self.lex
+        mode_position = lex.peek()[2]
+        mode = self.constant()
+        if mode not in PIXELS_IN_BYTE:
+            lex.error(8, mode_position)
+        per, pens = PIXELS_IN_BYTE[mode], 16 >> (2 * mode) if mode < 2 else 2
+        while lex.accept('sym', ','):
+            _, row, row_position = lex.expect('str')
+            if not row or len(row) % per:
+                lex.error(26, row_position, 'a row is a whole number of bytes')
+            data = bytearray()
+            for start in range(0, len(row), per):
+                keep = put = 0
+                for index, c in enumerate(row[start:start + per].decode('latin-1').upper()):
+                    hole = c in '. '
+                    pen = 0 if hole else int(c, 16) if c in '0123456789ABCDEF' else pens
+                    if pen >= pens:
+                        lex.error(26, row_position, 'no pen ' + c)
+                    keep |= self.pixel_bits(mode, index, pens - 1 if hole else 0)
+                    put |= self.pixel_bits(mode, index, pen)
+                data += bytes([keep, put]) if masked else bytes([put])
+            self.raw(data, 'defb')
+
+    def st_pixelsm(self, position):
+        self.st_pixels(position, masked=True)
+
+    @staticmethod
+    def pixel_bits(mode, index, pen):
+        """The bits of pixel `index` of a byte, for a pen."""
+        if mode == 0:
+            return sum((pen >> pen_bit & 1) << (byte_bit - index)
+                       for pen_bit, byte_bit in ((0, 7), (1, 3), (2, 5), (3, 1)))
+        if mode == 1:
+            return (pen & 1) << (7 - index) | (pen >> 1 & 1) << (3 - index)
+        return (pen & 1) << (7 - index)
 
     def st_words(self, position):
         while True:
@@ -1856,7 +2050,7 @@ class Compiler:
                 self.call('SB_PRINT_STR')
             else:
                 self.gen16(node)
-                self.call('SB_PRINT_INT')
+                self.call('SB_PRINT_FIX' if node.fixed else 'SB_PRINT_INT')
             if not (lex.at('sym', ';') or lex.at('eol') or lex.at('sym', ':')
                     or lex.at('kw', 'else')):
                 lex.fail(1)
@@ -1867,9 +2061,9 @@ class Compiler:
         lex = self.lex
         args = []
         if not (lex.at('eol') or lex.at('sym', ':') or lex.at('kw', 'else')):
-            args.append(self.number(self.expression(), position))
+            args.append(self.integer(self.expression(), position))
             while lex.accept('sym', ','):
-                args.append(self.number(self.expression(), position))
+                args.append(self.integer(self.expression(), position))
         if not fewest <= len(args) <= most:
             lex.error(13, position, name)
         return args
@@ -1877,6 +2071,8 @@ class Compiler:
     def command(self, name, position):
         entry, fewest, most = COMMANDS[name]
         args = self.command_arguments(position, name, fewest, most)
+        if name == 'sound' and len(args) == 3:      # no time given: until changed
+            args.append(Const(0))
         self.arguments(args)
         if name == 'ink' and len(args) == 2:        # one colour: both the same
             self.emit('ld b,d', 0x42)

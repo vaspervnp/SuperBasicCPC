@@ -160,10 +160,10 @@ from the start, so that a program written now does not break later.
 | `&B7` | `tile` | statement | M3 |
 | `&B8` | `drawmap` | statement | M3 |
 | `&B9` | `sound` | statement | M3 |
-| `&BA` | `env` | statement | M3 |
-| `&BB` | `sfx` | statement | M3 |
-| `&BC` | `load` | statement | M3 |
-| `&BD` | `save` | statement | M3 |
+| `&BA` | `env` | statement | M7 |
+| `&BB` | `sfx` | statement | M7 |
+| `&BC` | `load` | statement | M7 |
+| `&BD` | `save` | statement | M7 |
 | `&BE` | `proc` | statement | M7 |
 | `&BF` | `endproc` | statement | M7 |
 | `&C0` | `local` | statement | M7 |
@@ -172,6 +172,8 @@ from the start, so that a program written now does not break later.
 | `&C3` | `bank` | statement | M7 |
 | `&C4` | `include` | statement | M7 |
 | `&C5` | `music` | statement | M7 |
+| `&C6` | `pixels` | statement | M3 |
+| `&C7` | `pixelsm` | statement | M3 |
 | `&D0` | `abs` | function | M2 |
 | `&D1` | `sgn` | function | M2 |
 | `&D2` | `min` | function | M2 |
@@ -209,5 +211,5 @@ from the start, so that a program written now does not break later.
 | `&F9` | `>>` | operator | M2 |
 <!-- table:end -->
 
-Free values: `&C6`–`&CF` for statements, `&E9`–`&EF` for functions,
+Free values: `&C8`–`&CF` for statements, `&E9`–`&EF` for functions,
 `&FA`–`&FE` for operators.

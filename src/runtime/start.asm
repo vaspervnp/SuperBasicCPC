@@ -67,8 +67,16 @@ rt_run:
 
         ld hl,RT_SEED_DEFAULT
         ld (rt_seed),hl
-        ld a,1                  ; the mode the firmware starts in
-        ld (rt_mode_now),a
+        call rt_gfx_init        ; the firmware starts in mode 1
+        ld hl,RT_SPRITE_TABLE
+        ld bc,SPRITES*S_SIZE
+        call rt_clear_bytes
+        xor a
+        ld (s_count),a
+        ld hl,0
+        ld (rt_map),hl
+        ld (rt_tiles),hl
+        call rt_sound_init
         jp PROGRAM_START
 
 ; What goes to the central area. The two addresses in the routine are
@@ -89,6 +97,7 @@ rt_end:
         ld de,1-RT_CENTRAL_SIZE
         add hl,de
         call KL_DEL_FRAME_FLY
+        call rt_sound_init
         ld hl,(rt_exit)
         jp (hl)
 
@@ -96,10 +105,20 @@ rt_end:
 rt_reset:
         rst 0
 
-; rt_clear: fill memory with zero (a program's variables at start-up).
+; rt_clear: a program's variables are zero at start-up, and what lies
+; above them is free for the runtime.
 ; In:  HL = first byte, BC = length
 ; Destroys: AF, BC, DE, HL
 rt_clear:
+        push hl
+        add hl,bc
+        ld (rt_heap),hl
+        pop hl
+        ; fall through
+
+; rt_clear_bytes: fill BC bytes at HL with zero.
+; Destroys: AF, BC, DE, HL
+rt_clear_bytes:
         ld a,b
         or c
         ret z
@@ -115,7 +134,7 @@ rt_clear:
         ret
 
 ; rt_frame: wait for the next frame flyback.
-; Destroys: AF, HL
+; Destroys: AF, BC, DE, HL
 rt_frame:
         ld hl,(rt_time_ptr)
         ld a,(hl)
@@ -123,10 +142,10 @@ rt_frame_wait:
         halt
         cp (hl)
         jr z,rt_frame_wait
-        ret
+        jp rt_sound_tick
 
 ; rt_pause: wait HL frames.
-; Destroys: AF, HL
+; Destroys: AF, BC, DE, HL
 rt_pause:
         ld a,h
         or l

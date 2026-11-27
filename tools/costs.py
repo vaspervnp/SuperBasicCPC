@@ -14,6 +14,13 @@ multiplying. docs/LANGUAGE.md quotes these figures.
 
 The third part is the cost of compiled statements, measured by running a
 program with the statement many times over. docs/CODEGEN.md quotes these.
+
+The fourth part is the game library in mode 0: drawing, tiles, and what
+SPRITES costs for sprites of several sizes, with how many of each fit in
+a frame. A frame is 79,872 T-states of a CPC; the benchmark loops of
+docs/BENCHMARKS.md take 1.28 times as long in Caprice32 as their T-states
+here come to (the stretched instructions and the firmware's interrupts),
+so a frame holds about 62,400 of these.
 """
 import os
 import random
@@ -128,6 +135,58 @@ def statements():
         print('%-38s %6.0f' % (name, cost))
 
 
+FRAME = 79872 / 1.28            # T-states as counted here that fit in a frame
+
+PICTURES = [('tiny', 2, 8), ('small', 4, 8), ('big', 8, 16), ('wide', 16, 16), ('huge', 20, 32)]
+
+GRAPHICS = [
+    ('plot x, y, 1', 'x = 77 : y = 99', 'plot x, y, 1'),
+    ('line 0, 0, 159, 99, 1', '', 'line 0, 0, 159, 99, 1'),
+    ('fill 40, 50, 16, 16, 1', '', 'fill 40, 50, 16, 16, 1'),
+    ('blit @small, x, y  (4 by 8 bytes)', 'x = 40 : y = 50', 'blit @small + 0, x, y'),
+    ('blitm @small, x, y', 'x = 40 : y = 50', 'blitm @small, x, y'),
+    ('tile 6, 9, 1  (4 by 8 bytes)', 'tileset @big, 4, 8', 'tile 6, 9, 1'),
+    ('sprite 1, @small, x, y', 'x = 40 : y = 50', 'sprite 1, @small, x, y'),
+    ('c = collide(0, 1)', 'sprite 0, @big, 40, 50 : sprite 1, @small, 44, 52', 'c = collide(0, 1)'),
+]
+
+
+def graphics():
+    """T-states of the game library's statements, and of SPRITES."""
+    from common import Computer, runtime_entries
+    from sbcompiler import compile_source
+    entries = runtime_entries()
+    pictures = ''.join(':%s bytes %d, %d\n' % (name, across, down) +
+                       ('pixelsm 0, "%s"\n' % ('12' * across)) * down
+                       for name, across, down in PICTURES)
+
+    def ticks(setup, statement, turns):
+        source = 'mode 0\n%s\nfor n = 1 to %d\n%s\nnext\nend\n%s' % (setup, turns, statement, pictures)
+        computer = Computer()
+        computer.run(compile_source(source, entries).code, max_ticks=400_000_000)
+        return computer.ticks
+
+    def cost(setup, statement):
+        loop = (ticks(setup, 'c = 0', 110) - ticks(setup, 'c = 0', 10)) / 100
+        return (ticks(setup, statement, 110) - ticks(setup, statement, 10)) / 100 - loop + 26
+
+    print()
+    print('%-38s %s' % ('game library, mode 0', 'T-states'))
+    for name, setup, statement in GRAPHICS:
+        print('%-38s %6.0f' % (name, cost(setup, statement)))
+
+    print()
+    print('%-30s %8s %10s %12s' % ('SPRITES, each sprite', 'T-states', 'in a frame', 'in half one'))
+    for name, across, down in PICTURES:
+        many = 16 if across * down <= 128 else 4
+        setup = '\n'.join('sprite %d, @%s, %d, %d' % (i, name, (i % 4) * 40, 10 + (i // 4) * 40)
+                          for i in range(many))
+        each = cost(setup, 'sprites') / many
+        print('%-30s %8.0f %10d %12d' % ('%d by %d bytes' % (across, down), each,
+                                         min(16, FRAME // each), min(16, FRAME / 2 // each)))
+
+
 if __name__ == '__main__':
     main()
     statements()
+    graphics()

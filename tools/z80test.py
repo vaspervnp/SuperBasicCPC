@@ -15,6 +15,8 @@ on as after a RET.
 
     m.trap(0xBB5A, lambda cpu: text.append(chr(cpu.a)))     # TXT OUTPUT
 
+A handler that returns an address sends the program on from there instead.
+
 Whatever depends on the real firmware belongs in the Caprice32 tests.
 The T-state count is that of a plain Z80; a CPC stretches every instruction
 to a multiple of four T-states, so the real figure is somewhat higher.
@@ -25,9 +27,10 @@ from types import SimpleNamespace
 
 import z80
 
-STUB = 0xFF00           # CALL routine / JP DONE
-DONE = 0xFF10           # JR $, with the breakpoint that ends a call
-STACK = 0xFE00
+# Below #C000: the routines under test may draw all over screen memory.
+STUB = 0xBF00           # CALL routine / JP DONE
+DONE = 0xBF10           # JR $, with the breakpoint that ends a call
+STACK = 0xBF00
 TICKS_MASK = 0xFFFFFF   # z80 1.0.0 reads back a wrong top byte of ticks_to_stop
 SLICE = 4_000_000       # T-states asked of the emulator at a time
 REGISTERS = ('a', 'bc', 'de', 'hl', 'ix', 'iy')
@@ -104,12 +107,15 @@ class Machine:
             cpu.run()
             left = cpu.ticks_to_stop & TICKS_MASK
             used += slice_ - left if left <= slice_ else slice_ + (TICKS_MASK + 1 - left)
+            self.elapsed = used                         # for a trap that wants the time
             if cpu.pc == DONE:
                 break
             if cpu.pc in self.traps:
                 handler = self.traps[cpu.pc]
-                if handler:
-                    handler(cpu)
+                onward = handler(cpu) if handler else None
+                if onward is not None:                  # the handler says where to go on
+                    cpu.pc = onward
+                    continue
                 cpu.pc = self.word(cpu.sp)              # as a RET
                 cpu.sp = (cpu.sp + 2) & 0xFFFF
             elif used >= max_ticks:

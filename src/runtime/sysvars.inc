@@ -12,9 +12,31 @@ rt_exit         equ SYS_PAGE+6  ; word: where END goes
 rt_mode_now     equ SYS_PAGE+8  ; byte: screen mode last set
 rt_data_ptr     equ SYS_PAGE+9  ; word: the next DATA item (compiled code sets it)
 rt_chr_buf      equ SYS_PAGE+11 ; 2 bytes: the string CHR$ gives
-rt_num_buf      equ SYS_PAGE+13 ; 8 bytes: the string STR$ and HEX$ give
+rt_num_buf      equ SYS_PAGE+48 ; 12 bytes: the string STR$ and HEX$ give
 
-; The 256 bytes below the program: where joined strings are put together.
-RT_STR_ACC      equ PROGRAM_START-256
+rt_arg0         equ SYS_PAGE+21 ; word: the first argument of a command with five
+rt_arg1         equ SYS_PAGE+23 ; word: the second; the first of one with four
+rt_xshift       equ SYS_PAGE+25 ; byte: pixels in a byte, as a shift: 1, 2 or 3
+rt_idxmask      equ SYS_PAGE+26 ; byte: pixels in a byte, less one: 1, 3 or 7
+rt_pixmask      equ SYS_PAGE+27 ; byte: the bits of the leftmost pixel of a byte
+rt_penmask      equ SYS_PAGE+28 ; byte: the highest pen: 15, 3 or 1
+rt_width        equ SYS_PAGE+29 ; word: pixels across: 160, 320 or 640
+rt_heap         equ SYS_PAGE+31 ; word: free memory above the variables
+rt_tiles        equ SYS_PAGE+33 ; word: the tile pictures
+rt_tile_w       equ SYS_PAGE+35 ; byte: bytes across a tile
+rt_tile_h       equ SYS_PAGE+36 ; byte: lines down a tile
+rt_tile_size    equ SYS_PAGE+37 ; word: bytes in a tile
+rt_map          equ SYS_PAGE+39 ; word: the map, 0 if none
+rt_map_cols     equ SYS_PAGE+41 ; byte
+rt_map_rows     equ SYS_PAGE+42 ; byte
+rt_mixer        equ SYS_PAGE+43 ; byte: what was last written to the sound mixer
+rt_snd_time     equ SYS_PAGE+44 ; 3 bytes: frames each channel still sounds, 0 = no limit
+
+; Below the program, from the top down.
+RT_STR_ACC      equ PROGRAM_START-256   ; 256 bytes: joined strings are put together here
+RT_SPRITE_TABLE      equ RT_STR_ACC-256      ; 16 sprites of 16 bytes
+RT_GFX          equ RT_SPRITE_TABLE-112      ; work area of the graphics routines
+RT_LINES        equ RT_GFX-400          ; the address of each of the 200 screen lines
+RUNTIME_LIMIT   equ RT_LINES            ; the code of the runtime ends below this
 
 RT_SEED_DEFAULT equ #2A5F

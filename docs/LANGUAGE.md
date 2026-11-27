@@ -1,17 +1,15 @@
 # The SuperBasic language
 
 The specification of the language for version 1.0. It is what the two
-compilers are written from. Until the first demo game exists (M3) it may still
-change; after that it is frozen, except for the parts marked M7.
+compilers are written from. With the first game written (M3,
+[examples/starcatch.sb](../examples/starcatch.sb)) sections 1 to 6 are
+frozen; section 7 is still to be settled.
 
 Every statement and function carries the milestone that implements it: **M2**
 is the core language, **M3** the game library, **M7** the later additions.
-The game library is described here only as far as its names and arguments; M3
-writes it out in full.
 
-The compiler that exists, `tools/sbc.py`, compiles the core language of
-sections 4 and 5. Fixed point, the game library and the later additions give
-the error *Not in this version yet*.
+The compiler that exists, `tools/sbc.py`, compiles sections 1 to 6. The
+later additions give the error *Not in this version yet*.
 
 ## 1. Programs and lines
 
@@ -115,6 +113,9 @@ sprites drawn from fixed-point positions cost about 3500 T-states a frame
 more, some 4% of a 50 Hz frame. Sixteenths are coarse for sines, which is why
 `sin` and `cos` take an amplitude (section 6).
 
+`int(x!)` is the whole part, rounded down. `sgn(x!)` is an integer; `abs`,
+`min` and `max` of fixed-point numbers are fixed point.
+
 ### Strings
 
 A string variable has a **capacity**, fixed when the program is compiled, and
@@ -144,8 +145,8 @@ Subscripts are checked only in debug mode (section 9).
 may use numbers and earlier constants. A constant costs nothing at run time
 and cannot be assigned to.
 
-Constants the language provides, such as `JOY_LEFT`, `true` (−1) and `false`
-(0), are listed with the features that use them.
+The language provides `true` (−1) and `false` (0), and the `JOY_` and `KEY_`
+constants of section 6. Like any constant, they cannot be defined again.
 
 ## 3. Expressions
 
@@ -278,16 +279,18 @@ first use of what it declares.
 
 | Statement | |
 |---|---|
-| `data item, ...` | Values for `read`: constant numbers and strings. |
+| `data item, ...` | Values for `read`: constant numbers and strings. A number with a decimal point is for a fixed-point variable, one without for an integer or a byte. |
 | `read variable, ...` | Take the next items. |
 | `restore [name]` | The next `read` takes the first item after the label, or the first of the program. |
 | `bytes b, ...` | Those bytes, in place. |
 | `words w, ...` | Those 16-bit values, in place, low byte first. |
 | `incbin "FILE.EXT"` | The contents of a file, in place. |
+| `pixels mode, "row", ...` | Rows of a picture, in place: section 6. |
+| `pixelsm mode, "row", ...` | Rows of a masked picture. |
 
 `data` items take no room among the statements and may stand anywhere.
-`bytes`, `words` and `incbin` put raw data in the program exactly where they
-stand, to be reached through a label: `@shape` after `:shape`. The program
+`bytes`, `words`, `incbin`, `pixels` and `pixelsm` put raw data in the
+program exactly where they stand, to be reached through a label: `@shape` after `:shape`. The program
 must not run into them: keep them after an `end`, a `goto` or a `return`. A
 value in `words` may be the address of a label, for tables of addresses.
 
@@ -352,37 +355,156 @@ The random numbers start the same way on every run until `randomize` is used.
 
 ## 6. The game library (M3)
 
-Named here so that the words are reserved; M3 settles the details.
+These write straight to the screen and read the keyboard through the
+firmware. Coordinates are in pixels of the current mode, `x` from the left
+and `y` from the top; what falls off the screen is left out, never an error.
+A pen above the mode's highest counts round again from 0.
+
+[CODEGEN.md](CODEGEN.md), section 10, has what each of these costs, and how
+many sprites fit in a frame.
+
+### Drawing
+
+| Statement | |
+|---|---|
+| `plot x, y, pen` | One pixel. |
+| `line x1, y1, x2, y2, pen` | A line, both ends drawn. |
+| `fill x, y, w, h, pen` | A filled rectangle `w` pixels across and `h` lines down. |
+
+### Pictures
+
+A picture is data in the program, reached through a label: `@ship` after
+`:ship`. It is two bytes, its width in **screen bytes** and its height in
+lines, and then its rows. A screen byte is 2 pixels in mode 0, 4 in mode 1
+and 8 in mode 2.
+
+```
+:ship bytes 4, 3
+pixels 0, "..1111.."
+pixels 0, ".166661."
+pixels 0, "11111111"
+```
+
+`pixels mode, "row", ...` writes rows for a mode: one character for each
+pixel, the pen as a hexadecimal digit (`0` to `F`), and `.` or a space for
+pen 0. A row is a whole number of screen bytes. `pixelsm` writes the rows
+of a **masked** picture, in which `.` and space are holes that the screen
+shows through; a masked picture is twice the size in memory.
+[tools/sbpic.py](../tools/sbpic.py) writes these lines from an image file.
+
+| Statement | |
+|---|---|
+| `blit picture, x, y` | Draw a picture, covering what is there. |
+| `blitx picture, x, y` | Draw it with XOR: drawn twice in the same place, it is gone. |
+| `blitm picture, x, y` | Draw a masked picture. |
+
+A picture is placed with its left edge on a screen byte: `x` goes down to
+the byte it falls in. So a picture moves across in steps of 2 pixels in mode
+0, 4 in mode 1 and 8 in mode 2.
+
+### Sprites
+
+There are sixteen sprites, numbered 0 to 15. A sprite is a masked picture
+at a place, and it is **on** or **off**.
 
 | Statement or function | |
 |---|---|
-| `plot x, y [, pen]`, `line x1, y1, x2, y2 [, pen]`, `fill x, y, w, h, pen` | Points, lines, filled rectangles |
-| `blit image, x, y` / `blitm` / `blitx` | Draw an image: as it is, through its mask, with XOR |
-| `sprite n, image, x, y` | Place sprite `n` |
-| `spriteoff n` | Take sprite `n` away |
-| `sprites` | Draw every sprite, putting back what was behind it last time |
-| `collide(a, b)` | Whether the boxes of two sprites overlap |
-| `tileset image, w, h` | The tile pictures and their size |
-| `tile x, y, n` | Draw one tile |
-| `drawmap` | Draw the whole map |
-| `mapget(x, y)` | The tile at a map cell |
-| `key(n)` | Whether key `n` is down |
-| `joy(n)` | Joystick `n` as bits: `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `JOY_FIRE2` |
-| `inkey$` | A key that was pressed, or the empty string |
-| `sound channel, period, volume`, `env ...`, `sfx n` | Sound |
-| `load "FILE", address`, `save "FILE", address, length` | Files |
-| `int(x!)` | The whole part of a fixed-point number, rounded down |
-| `sin(a)`, `cos(a)` | Sine and cosine of an angle from 0 to 255 (a full turn is 256), as fixed point |
-| `sin(a, r)`, `cos(a, r)` | `r` times the sine or cosine, worked out with a finer table than sixteenths |
+| `sprite n, picture, x, y` | Sprite `n` is this picture at this place, and on. Nothing is drawn yet. |
+| `spriteoff n` | Sprite `n` is off. |
+| `sprites` | Draw the sprites: put back what was behind each one drawn last time, then draw each one that is on, 0 first and 15 on top. |
+| `collide(a, b)` | True if sprites `a` and `b` are both on and the rectangles of their pictures overlap. |
 
-Coordinates are in pixels of the current mode, `x` from the left and `y` from
-the top.
+The loop of a game is `frame`, `sprites`, and then the turn's work: moving
+things with `sprite`, and the rest.
+
+- What `sprites` puts back is what was on the screen when it drew the
+  sprite. Something drawn over a sprite by the program is lost at the next
+  `sprites`; to change the screen under one, turn it off, call `sprites`,
+  draw, and turn it on again.
+- `cls`, `mode` and `drawmap` make a new screen: after them nothing is put
+  back, and the next `sprites` draws on what is there.
+- What a sprite covers is kept in the free memory above the variables: as
+  many bytes as its picture has screen bytes, taken the first time it is
+  drawn. If there is none left, the sprite is not drawn.
+
+### Tiles and the map
+
+| Statement or function | |
+|---|---|
+| `tileset pictures, w, h` | The tile pictures, each `w` screen bytes across and `h` lines down. |
+| `tile column, row, n` | Draw tile `n` in a cell. |
+| `drawmap map, columns, rows` | Draw a whole map, and keep it as the map. |
+| `mapget(column, row)` | The tile in a cell of the map; 0 outside it. |
+
+Tile pictures are plain rows with no sizes in front, one tile after the
+other; tile `n` is `n` × `w` × `h` bytes after the label. The screen is
+cells the size of a tile, cell (0, 0) at the top left. A cell that is not
+wholly on the screen is not drawn.
+
+A map is one byte for each cell, row after row: `bytes` after a label, or
+an `incbin`. After `drawmap`, `tile` also writes the tile into the map when
+the cell is in it, so that `mapget` tells what is on the screen.
+
+### Keyboard and joysticks
+
+| Function | |
+|---|---|
+| `key(n)` | True if key `n` is down. |
+| `joy(n)` | Joystick 0 or 1, as bits. |
+| `inkey$` | The character of a key that was pressed, or the empty string. |
+
+Keys have the numbers of the CPC firmware, 0 to 79. These are named:
+`KEY_UP` (0), `KEY_RIGHT` (1), `KEY_DOWN` (2), `KEY_LEFT` (8), `KEY_COPY`
+(9), `KEY_RETURN` (18), `KEY_SHIFT` (21), `KEY_CTRL` (23), `KEY_SPACE`
+(47), `KEY_ESC` (66), `KEY_Q` (67), `KEY_A` (69), `KEY_O` (34), `KEY_P`
+(27), `KEY_Z` (71), `KEY_X` (63).
+
+The bits of a joystick: `JOY_UP` (1), `JOY_DOWN` (2), `JOY_LEFT` (4),
+`JOY_RIGHT` (8), `JOY_FIRE2` (16), `JOY_FIRE` (32). So
+`if joy(0) and JOY_FIRE then ...`.
+
+### Sound
+
+| Statement | |
+|---|---|
+| `sound channel, period, volume [, frames]` | A tone on channel 1, 2 or 3. |
+
+The pitch is 62500 / `period` Hz, `period` from 1 to 4095; the volume is
+from 0 to 15. With `frames` (1 to 255) the tone stops by itself after so
+many frames; without, it sounds until the channel is given another. A
+period or a volume of 0 is silence.
+
+The frames are counted by `frame` and `pause`: a tone with a length ends
+only in a program that waits for frames.
+
+### Fixed point and angles
+
+| Function | |
+|---|---|
+| `int(x!)` | The whole part of a fixed-point number, rounded down. |
+| `sin(a)`, `cos(a)` | Sine and cosine of an angle, as fixed point. A full turn is 256; only the low 8 bits of `a` count. |
+| `sin(a, r)`, `cos(a, r)` | `r` times the sine or cosine, cut towards zero: an integer if `r` is one, fixed point if `r` is. Worked out from a table 256 times finer than sixteenths. |
+
+### Speed
+
+A turn of the game loop that takes longer than a frame takes two, and
+everything moves at half speed for that turn. Three things to know:
+
+- The firmware prints slowly: about a seventh of a frame for each character.
+  Draw what changes during play, like the score, with `tile`.
+- Spread rare work over turns: draw one digit now and the next one a turn
+  later, start a new enemy the turn after the old one died.
+- `collide` and `key` are not free. Ask only when the answer can matter.
+
+[examples/starcatch.sb](../examples/starcatch.sb) does all three.
 
 ## 7. Later additions (M7)
 
 `proc name(parameters)` … `endproc` with `local` variables; local labels
 `:.name`; arrays of strings; `left$`, `right$`, `mid$`, `val`;
-`every n gosub name` and `after n gosub name`; `bank`; `include "FILE"`; `music`.
+`every n gosub name` and `after n gosub name`; `bank`; `include "FILE"`; `music`;
+`env` and `sfx` for sound with envelopes and effects; `load "FILE", address`
+and `save "FILE", address, length`.
 
 ## 8. Grammar
 
@@ -483,6 +605,7 @@ cursor there.
 | 23 | Too many names | The compiler's own table is full |
 | 24 | String expression too complex | Two joined strings at once (section 2) |
 | 25 | Not in this version yet | A part of the language this compiler does not have |
+| 26 | Bad picture row | In `pixels`: not a whole number of screen bytes, or a pen the mode does not have |
 
 ### While running, in debug mode
 
@@ -509,4 +632,7 @@ line. A program built to disc is not checked.
 | Labels in one `on … goto` | 127 |
 | Integer | −32768…32767 |
 | Fixed point | −2048…2047.9375 |
+| Sprites | 16 |
+| A picture | 80 screen bytes by 200 lines: the screen |
+| Tiles in a set | 256 |
 | Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |
