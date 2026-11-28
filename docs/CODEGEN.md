@@ -987,10 +987,43 @@ takes:
 | [examples/scroll.sb](../examples/scroll.sb): a turn with a step (a sprite, a whole column as two pictures and a tile) | 37,400 | 42,500 |
 | [examples/glimmer.sb](../examples/glimmer.sb): a turn with a step (the ship, the rows of the column that differ, the score) | 23,300 | 36,500 |
 | the turn after it (the keyboard, what the ship touches, the next column of the cave, a figure of the score) | 29,900 | 43,400 |
+| [examples/stype.sb](../examples/stype.sb): a turn with a step (up to four sprites, the rock that differs, the board) | 35,900 | 50,200 |
+| its other three turns (the keyboard; what the ship touches and a figure of the score; the next foe) | 33,800 | 44,800 |
+| a turn with a warden there (four sprites, one of them 12 by 12) | 35,400 | 42,600 |
 
 And in Caprice32, by the frame counter: 400 turns of the first in 400
-frames; 3,000 turns of the game in 3,000 frames, with its music and the
-keyboard read, built to disc and also run from the editor with its checks.
+frames; 3,000 turns of the second game in 3,000 frames, with its music and
+the keyboard read, built to disc and also run from the editor with its
+checks; 6,000 turns of the third in 6,000 frames built to disc, and in
+6,001 from the editor.
+
+The third game was made to these figures, and its first versions say
+where the edge is. With three foes and two shots, 140 turns of 3,000 took
+two frames in Caprice32; in the emulator 7% of those turns were over
+46,000 T-states and 3% over 48,000. So a turn of about **47,000** of these
+T-states, sound included, is what a frame holds once the firmware has had
+its part: three quarters of the 62,400. (As the game is now, 13 turns of
+7,800 are over 46,000 in the emulator and one over 48,000.) Three more
+things were learnt on the way:
+
+- on a screen that has been scrolled, the same six sprites took 29,300
+  T-states where they took 25,400 before any step: every row of a picture
+  asks whether it goes round the end of screen memory;
+- music is not a small thing in a turn: 4,200 to 10,300 T-states a frame
+  for the three channels of the game's first tune, 4,600 to 7,800 for two
+  ([SOUND.md](SOUND.md) has the routine alone);
+- **the beam of the screen is the other clock.** Seen in Caprice32 with the
+  border coloured while `sprites` runs: it starts 33 to 36 lines before
+  the beam reaches the top of the screen, right after `frame`, and ends
+  when the beam is 30 to 100 lines down it. It first puts back what every
+  sprite covered and then draws the sprites in the order of their
+  numbers, so a sprite with a high number that stands high on the screen
+  is not there when the beam passes: not now and then, but in every
+  frame. A sprite of 8 pixels by 7 lines takes about 26 lines of the
+  beam's time to draw, one of 12 by 12 about 47. A game with several
+  sprites gives the low numbers to those highest on the screen
+  ([LANGUAGE.md](LANGUAGE.md), the third game), and draws what is in the
+  last rows of the screen last. Nothing in the tests can see this.
 
 The first version of `scroll.sb` drew its column as a `fill` and up to
 thirteen tiles, 63,000 T-states for a turn with a step. This page said

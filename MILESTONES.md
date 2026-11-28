@@ -487,15 +487,43 @@ when one needs them.
       a save, a full directory, and any real drive
 - [x] Release disc image with examples: `make release` writes
       `build/superbasic.dsk`, the editor's disc with every example as
-      text, the two games built (`RUN"STARCAT`, `RUN"GLIMMER`) and the
-      benchmark both ways (`BENCH.SB`, `BENCH.BAS`). 17 files, 81K free,
-      within the 40 tracks of a real disc. In Caprice32 the catalogue was
-      read, both games were started from BASIC, Glimmer and the benchmark
-      were loaded in the editor and run with `f5`, and `RUN"BENCH` started in Locomotive BASIC. The
+      text, the three games built (`RUN"STARCAT`, `RUN"GLIMMER`,
+      `RUN"STYPE`) and the benchmark both ways (`BENCH.SB`, `BENCH.BAS`).
+      19 files, 30K free, within the 40 tracks of a real disc. In
+      Caprice32 the catalogue was read, the three games were started from
+      BASIC, Glimmer, S-Type and the benchmark were loaded in the editor
+      and run with `f5`, and `RUN"BENCH` started in Locomotive BASIC. The
       tests read the image and compare every file with what the sources
       make. The image is built, not kept in the
       repository, and no version number is on it yet: that waits for a
       real CPC
+- [x] A third game, asked for when the rest of M8 was done:
+      [examples/stype.sb](examples/stype.sb), *S-Type*, a shooter that
+      goes from left to right. It has what the kind is known by, made
+      anew: two ways (a moon, and a hollow with a roof), a warden at the
+      end of each, a shot that is charged into a beam, an orb that takes a
+      blow and can be thrown, crates, three kinds of foes; music of two
+      channels. 995 lines, 9,878 bytes compiled (14,061 with the checks).
+      In Caprice32 6,000 turns take 6,000 frames built to disc, through
+      both ways, both wardens and most of a second lap; compiled in the
+      editor, 6,001. To get there it went from three foes and two shots
+      to two foes and one shot, from three channels of music to two, and
+      its foes stand still on the turn of a step; its first version was
+      late in 140 turns of 3,000 ([docs/LANGUAGE.md](docs/LANGUAGE.md),
+      section 7). Two things were found that no test saw:
+  - the test computer did not clear the screen at `mode`, as the firmware
+    does; a second game in one run showed it, and it does now;
+  - a screenshot showed a warden with one line of itself. A sprite with a
+    high number that stands high on the screen is drawn after the beam
+    has passed it, in every frame: foes in the top third were not seen
+    at all. The game now numbers its sprites from the top of the screen
+    down at every turn, and draws its board last, in the last row
+    ([docs/CODEGEN.md](docs/CODEGEN.md), section 10). In a copy of the game
+    that keeps its foes high they were whole in six screenshots of six;
+    two things close together near the top can still lose a frame.
+
+      Its text is 32.5K, near what the editor holds. Nobody has played it
+      with a joystick in their hand, or heard it
 - [ ] Optional: a ROM version for ROM boards
 - [ ] Optional: stand-alone binaries checked on a 464/664
 

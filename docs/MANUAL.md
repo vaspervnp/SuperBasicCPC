@@ -39,13 +39,13 @@ RUN"SB
 | `SBED.BIN` | The editor |
 | `SBCP.BIN` | The compiler |
 | `FIRST.SB` | The program of the guide |
-| `STARCAT.SB`, `GLIMMER.SB` | Two whole games |
+| `STARCAT.SB`, `GLIMMER.SB`, `STYPE.SB` | Three whole games |
 | `PROCS.SB`, `SOUND.SB`, `SCROLL.SB`, `M1DEMO.SB` | Small programs that show one thing each |
 | `INCBIN.SB`, `SHAPE.BIN` | A program that takes a file of the disc into itself, and that file |
-| `STARCAT.BIN`, `GLIMMER.BIN` | The two games as `f9` builds them: `RUN"STARCAT` and `RUN"GLIMMER` start them from BASIC, with no editor |
+| `STARCAT.BIN`, `GLIMMER.BIN`, `STYPE.BIN` | The three games as `f9` builds them: `RUN"STARCAT`, `RUN"GLIMMER` and `RUN"STYPE` start them from BASIC, with no editor |
 | `BENCH.SB`, `BENCH.BAS` | The benchmark of [BENCHMARKS.md](BENCHMARKS.md) in SuperBasic, and the same in Locomotive BASIC: `RUN"BENCH` |
 
-The disc has 81K free: a program can be worked on and built there. To
+The disc has 30K free: a program can be worked on and built there. To
 work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
 `SBCP.BIN` to it. They are read once, when the editor starts.
 

@@ -15,11 +15,12 @@ RUNTIME_AT = 0x0100
 SYSTEM = {'SB.BIN': ('ide/loader.bin', 0x8000), 'SBRT.BIN': ('runtime/runtime.bin', 0x0100),
           'SBED.BIN': ('ide/ide.bin', 0x4000), 'SBCP.BIN': ('compiler/compiler.bin', 0x4000)}
 TEXTS = {'FIRST.SB': 'examples/first.sb', 'STARCAT.SB': 'examples/starcatch.sb',
-         'GLIMMER.SB': 'examples/glimmer.sb', 'M1DEMO.SB': 'examples/m1demo.sb',
+         'GLIMMER.SB': 'examples/glimmer.sb', 'STYPE.SB': 'examples/stype.sb', 'M1DEMO.SB': 'examples/m1demo.sb',
          'PROCS.SB': 'examples/procs.sb', 'SOUND.SB': 'examples/sound.sb',
          'SCROLL.SB': 'examples/scroll.sb', 'INCBIN.SB': 'tests/programs/incbin.sb',
          'BENCH.SB': 'bench/bench.sb', 'BENCH.BAS': 'bench/bench.bas'}
-GAMES = {'STARCAT.BIN': 'examples/starcatch.sb', 'GLIMMER.BIN': 'examples/glimmer.sb'}
+GAMES = {'STARCAT.BIN': 'examples/starcatch.sb', 'GLIMMER.BIN': 'examples/glimmer.sb',
+         'STYPE.BIN': 'examples/stype.sb'}
 OTHERS = {'SHAPE.BIN': 'tests/programs/SHAPE.BIN'}
 
 

@@ -6,7 +6,7 @@
 #                 examples as text
 #   make run-ide  boot it in Caprice32; make shot-ide for a screenshot
 #   make release  build/superbasic.dsk, the disc that is given out: the
-#                 editor's disc with both games built and the benchmark
+#                 editor's disc with the three games built and the benchmark
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
 #                 emulator; the documents that are checked against the code
 #   make costs    T-states of the runtime routines
@@ -143,6 +143,7 @@ $(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard exa
 	@$(PYTHON) tools/sbtext.py examples/sound.sb $(IDE_DISC)/SOUND.SB
 	@$(PYTHON) tools/sbtext.py examples/scroll.sb $(IDE_DISC)/SCROLL.SB
 	@$(PYTHON) tools/sbtext.py examples/glimmer.sb $(IDE_DISC)/GLIMMER.SB
+	@$(PYTHON) tools/sbtext.py examples/stype.sb $(IDE_DISC)/STYPE.SB
 	@$(PYTHON) tools/sbtext.py examples/first.sb $(IDE_DISC)/FIRST.SB
 	@$(PYTHON) tools/sbtext.py tests/programs/incbin.sb $(IDE_DISC)/INCBIN.SB
 	@cp tests/programs/SHAPE.BIN $(IDE_DISC)/SHAPE.BIN
@@ -157,6 +158,7 @@ $(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard exa
 	$(IDSK) $@ -i $(IDE_DISC)/SOUND.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SCROLL.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/GLIMMER.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/STYPE.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/FIRST.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/INCBIN.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SHAPE.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
@@ -181,24 +183,26 @@ shot-ide: $(IDE_DSK) FORCE
 
 # --- the disc that is given out ---------------------------------------------
 #
-# build/superbasic.dsk: the editor's disc, and on it the two games as
-# RUN"STARCAT and RUN"GLIMMER start them, and the benchmark both ways:
+# build/superbasic.dsk: the editor's disc, and on it the three games as
+# RUN"STARCAT, RUN"GLIMMER and RUN"STYPE start them, and the benchmark both ways:
 # BENCH.SB for the editor, BENCH.BAS for Locomotive BASIC (RUN"BENCH).
 # It fits a real disc of 40 tracks (--fit), with room left to work on.
 
 RELEASE      := $(BUILD)/superbasic.dsk
 RELEASE_DISC := $(BUILD)/release
 
-$(RELEASE): $(IDE_DSK) examples/starcatch.sb examples/glimmer.sb bench/bench.sb bench/bench.bas \
+$(RELEASE): $(IDE_DSK) examples/starcatch.sb examples/glimmer.sb examples/stype.sb bench/bench.sb bench/bench.bas \
 		$(RUNTIME) $(SBC_SRC) tools/dsk_ext.py tools/sbtext.py
 	@rm -rf $(RELEASE_DISC) $@ && mkdir -p $(RELEASE_DISC)
 	$(SBC) examples/starcatch.sb -o $(RELEASE_DISC)/STARCAT.BIN
 	$(SBC) examples/glimmer.sb -o $(RELEASE_DISC)/GLIMMER.BIN
+	$(SBC) examples/stype.sb -o $(RELEASE_DISC)/STYPE.BIN
 	@$(PYTHON) tools/sbtext.py bench/bench.sb $(RELEASE_DISC)/BENCH.SB
 	@sed 's/$$/\r/' bench/bench.bas > $(RELEASE_DISC)/BENCH.BAS
 	@cp $(IDE_DSK) $@
 	$(IDSK) $@ -i $(RELEASE_DISC)/STARCAT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/GLIMMER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/STYPE.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.SB -t 0 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.BAS -t 0 > /dev/null 2>&1
 	$(PYTHON) -I tools/dsk_ext.py --fit $@

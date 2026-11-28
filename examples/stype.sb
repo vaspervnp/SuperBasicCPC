@@ -1,0 +1,995 @@
+' S-Type - the third SuperBasic game.
+'
+' A ship flies from left to right: over a moon, then through a hollow in
+' it, and round again. Drifters, darts and hunters come from the right, two
+' at a time, and at the end of each way a warden waits.
+'
+' Fire shoots. Held down, it gathers a charge (the board shows it), and
+' letting go sends a beam that goes through everything in its way. Every
+' sixth foe leaves a crate, and a crate is an orb: it sits on the nose of
+' the ship and takes the next blow for it, and X or the second fire
+' button throws it ahead, through whatever is there, and it comes back.
+' While it is away the ship cannot shoot.
+'
+' Joystick, or Q and A to climb and dive, O and P to fall back and to
+' press on, the space bar to shoot and X for the orb. It plays by itself
+' until fire or the space bar is pressed.
+'
+' The display chip moves the screen (SCROLL), a character every fourth
+' turn. A step brings in at the right the column that left at the left,
+' a row higher: ROOF_IN and LAND_IN draw only where that is not the rock
+' that comes. A star is plotted once and goes round with the screen, a
+' row higher each time, until it leaves at the top.
+'
+' The sprites are drawn in the order they stand on the screen, the highest
+' first: SPRITES starts while the beam is above the screen, and so each is
+' ready before the beam comes to it (ARRANGE).
+
+const HIGH = 16                 ' the land is never above this row,
+const DEEP = 23                 ' nor below this one: the last row is the board's
+const LOW = 8                   ' the roof of the hollow never comes below this row
+const WIDE = 14                 ' the score board is seven cells: its bytes across
+const EDGE = 156                ' where the last column of the screen is
+const PACE = 4                  ' turns to a step
+const LAP = 448                 ' columns to a warden
+const FULL = 64                 ' turns of fire held down that make a beam
+const DRIFTER = 1               ' what a foe is
+const DART = 2
+const HUNTER = 3
+const BURST = 4                 ' one that was hit, for a few turns
+const CRATE = 5                 ' what the sixth leaves
+const BOLT = 1                  ' what flies from the ship
+const BEAM = 2
+const OUT = 3                   ' the orb, on its way out
+const BACK = 4                  ' and on its way back
+
+dim byte floor(255), roof(255)  ' the rock, column by column, round and round: the first
+                                ' row of the land, and the first row under the roof
+dim byte rock(145), air(145)    ' pictures of a column of rock and of nothing
+dim byte hud(113)               ' the picture of the score board
+dim byte figure(5), stale(5)    ' the four of the score, the lives, the charge; which have changed
+dim byte ex(1), ey(1), ek(1)    ' the foes, two at most: where, and what
+dim byte et(1), eb(1)           ' the turns each has lived, the top of a drifter's swing
+dim pic_e(1)                    ' and its picture
+byte at                         ' the column of the rock at the right of the screen
+byte fl, rf, since              ' the rock as it is being made
+byte stage                      ' 0: over the moon; 1: in the hollow, which has a roof
+byte beat, stepping, rolling    ' the turn since a step, a step was begun, the land moves
+byte held                       ' this is the turn of a step: the foes wait
+byte lives, safe, auto
+byte fire, was, pull, charge    ' fire is down, and was; the orb is asked for; turns of charge
+byte pod                        ' the orb: 0 none, 1 on the nose, 2 away
+byte what, sx, sy               ' what flies from the ship, and where
+byte due, level, kills
+byte zx, zy, zon                ' what a foe has shot: one at a time
+byte won, wx, wy, wt            ' a warden is here: where, and its turns
+byte wlife, wflash              ' what it can still take; it was just hit
+byte phase, fresh               ' which turn of the four; the board's picture has changed
+byte gs, gb, g0, g1, gz         ' the sprite that is the ship, its shot, each foe, a foe's shot
+
+mode 0 : border 0
+ink 0, 0 : ink 1, 26 : ink 2, 24
+ink 6, 20 : ink 7, 13 : ink 8, 6 : ink 9, 15 : ink 10, 8 : ink 11, 18
+ink 12, 2 : ink 13, 25 : ink 14, 11 : ink 15, 3
+env 1, 1, 6, 9, 8               ' the lead: a quick start, then held
+env 2, 0, 10, 6, 4              ' the bass: plucked
+env 3, 0, 5, 0, 0               ' the drum: it dies away
+quarry
+auto = 1
+
+:title
+  mode 0
+  stage = 0 : colours
+  music @hangar
+  centre "S-TYPE", 3, 2
+  centre "Q A  UP AND DOWN", 7, 6
+  centre "O P  BACK AND ON", 9, 6
+  centre "SPACE  SHOOT", 11, 6
+  centre "HOLD IT FOR A BEAM", 13, 14
+  centre "X  THROW THE ORB", 15, 6
+  centre "OR A JOYSTICK", 17, 14
+  centre "FIRE OR SPACE", 20, 1
+  centre "BEST " + str$(best), 23, 9
+  n = 0
+:waiting_for_fire
+  frame
+  n = n + 1
+  if (joy(0) and JOY_FIRE) or key(KEY_SPACE) then auto = 0 : goto begin
+  if n < 300 then goto waiting_for_fire
+  auto = 1
+
+:begin
+  for i = 0 to 7 : spriteoff i : next
+  mode 0
+  ' Past the last row, screen memory has 48 bytes more in each of its
+  ' eight blocks: the first steps bring them in at the bottom right, in
+  ' the board's row, which is rock. After them comes what was in the top
+  ' left corner 25 steps before (FOOT_IN).
+  for i = 0 to 7
+    for j = 0 to 47 : poke &C7D0 + i * &800 + j, peek(@stone + i * 2 + (j and 1)) : next
+  next
+  stage = 0 : colours
+  fl = 21 : rf = 0 : since = 0 : far = 0
+  for i = 0 to 39 : dig i : whole i, i : next
+  at = 39
+  for i = 1 to 28 : plot rnd(160), 12 + rnd(108), 13 + rnd(2) : next
+  score = 0 : lives = 3
+  for i = 0 to 3 : figure(i) = 0 : stale(i) = 0 : show 4 - i, 0 : next
+  figure(4) = lives : stale(4) = 0 : show 6, lives
+  figure(5) = 10 : stale(5) = 0 : show 5, 10
+  blit @hud(0), 0, 192
+  what = 0 : zon = 0 : ek(0) = 0 : ek(1) = 0
+  x = 16 : y = 80 : dx = 0 : dy = 0 : safe = 0
+  fire = 0 : was = 0 : pull = 0 : charge = 0 : pod = 0 : kills = 0
+  level = 1 : due = 8 : won = 0
+  beat = 0 : stepping = 0 : rolling = 1 : held = 0
+  pic_s = @ship
+  music @flight
+
+' A turn is a frame, and four turns are a step of the land. Every turn
+' draws the sprites and moves the ship and what it has sent; the rest is
+' shared out so that no turn is too long. The turn of the step draws what
+' the step brings, and the foes wait. The next asks the player, the third
+' looks at what the ship touches and brings the board up to date, the
+' fourth asks about fire again, sends the next foe and looks again. What
+' the shot hits is looked at in all three.
+:turn
+  frame
+  if stepping then
+    ' SCROLL was said before FRAME, at the end of the last turn, and the
+    ' screen shows the step from this frame on. The beam is above the
+    ' screen: the roof, the sprites, the new column's land and the board
+    ' in the last row are drawn ahead of it on its way down.
+    stepping = 0 : beat = 0 : at = at + 1 : far = far + 1 : held = 1
+    roof_in
+    sprites
+    land_in
+    foot_in
+    blit @hud(0), 0, 192
+  else
+    beat = beat + 1 : held = 0
+    sprites
+    strike
+    phase = beat and 3
+    if phase = 1 then
+      hands
+      if auto and ((joy(0) and JOY_FIRE) or key(KEY_SPACE)) then auto = 0 : goto begin
+    elseif phase = 2 then
+      if safe = 0 then touch
+      fresh = 0 : board
+      ' the next step shows it; while the land stands still, this does
+      if fresh and rolling = 0 then blit @hud(0), 0, 192
+    elseif phase = 3 then
+      trigger
+      if rolling then dig at + 1
+      waves
+      if safe = 0 then graze
+    endif
+  endif
+  steer
+  shots
+  if held = 0 then foes : spark_on
+  if won then guard
+  if held then quick else arrange
+  if lives = 0 then goto ended
+  if rolling and beat + 1 >= PACE then scroll 1, 0 : stepping = 1
+  goto turn
+
+:ended
+  for i = 0 to 7 : spriteoff i : next
+  sprites
+  if auto then goto title
+  music @over
+  if score > best then best = score
+  pen 2 : locate 6, 12 : print "GAME OVER";
+  pause 200
+  goto title
+
+' A line of text in the middle of the screen.
+proc centre(text$, row, byte colour)
+  locate 11 - len(text$) / 2, row
+  pen colour : print text$;
+endproc
+
+' The colours of the rock: mauve for the moon, green for the hollow.
+proc colours
+  if stage then
+    ink 3, 9 : ink 4, 18 : ink 5, 22
+  else
+    ink 3, 4 : ink 4, 5 : ink 5, 17
+  endif
+endproc
+
+' The pictures that are made, not written: nine rows of rock in a column
+' (AIR is the same of nothing, and is that already), and the board, with
+' rock at its left end and a heart before the lives.
+proc quarry
+  local i
+  rock(0) = 2 : air(0) = 2
+  for i = 0 to 143 : rock(2 + i) = peek(@stone + (i and 15)) : next
+  hud(0) = WIDE : hud(1) = 8
+  for i = 0 to 7
+    hud(2 + i * WIDE) = peek(@stone + i * 2)
+    hud(3 + i * WIDE) = peek(@stone + i * 2 + 1)
+  next
+endproc
+
+' Figure N goes into a cell of the board's picture.
+proc show(byte cell, n)
+  local i, from, into
+  from = @figures + n * 16
+  into = @hud(2) + cell * 2
+  for i = 0 to 7
+    dpoke into, dpeek(from)
+    from = from + 2 : into = into + WIDE
+  next
+endproc
+
+' The rock at column W. Now and then the land moves a row, and in the
+' hollow the roof does. The roof comes down as the hollow begins and goes
+' as it ends; before a warden both draw back, to give it room.
+proc dig(byte w)
+  local byte r
+  since = since + 1
+  if stage and rf < 2 then
+    rf = rf + 1
+  elseif stage = 0 and rf then
+    rf = rf - 1
+  elseif since >= 2 then
+    since = 0
+    r = rnd(8)
+    if far > LAP - 44 then
+      ' one of the two at a time: a step has only so long to draw
+      if rf > 2 then
+        rf = rf - 1
+      elseif fl < 21 then
+        fl = fl + 1
+      endif
+    else
+      if r = 0 and fl < DEEP then fl = fl + 1
+      if r = 1 and fl > HIGH then fl = fl - 1
+      if stage then
+        if r = 2 and rf < LOW then rf = rf + 1
+        if r = 3 and rf > 2 then rf = rf - 1
+      endif
+    endif
+  endif
+  floor(w) = fl : roof(w) = rf
+  if (w and 15) = 0 then score = score + 1 : bump 0
+endproc
+
+' The rock of column C of the screen, which shows column W.
+proc whole(byte c, byte w)
+  if roof(w) then rock(1) = roof(w) * 8 : blit @rock(0), c * 4, 0
+  rock(1) = (25 - floor(w)) * 8 : blit @rock(0), c * 4, floor(w) * 8
+endproc
+
+' After a step: the column that came in at the right. It shows what the
+' column that left had, a row higher: its roof less a row, and its land
+' from a row above where it was; in the last row of land, the rock at the
+' left end of the board. Only the rows where the new rock is not like that
+' are drawn: the roof by ROOF_IN, before the sprites, and the land by
+' LAND_IN, after. The board's row gets what was in the top left corner 25
+' steps ago: FOOT_IN puts rock there if that was sky.
+proc roof_in
+  local byte ro, rn
+  ro = at - 40 : ro = roof(ro)
+  if ro then ro = ro - 1
+  rn = roof(at)
+  if rn > ro then
+    rock(1) = (rn - ro) * 8 : blit @rock(0), EDGE, ro * 8
+  elseif rn < ro then
+    air(1) = (ro - rn) * 8 : blit @air(0), EDGE, rn * 8
+  endif
+endproc
+
+proc land_in
+  local byte fo, fn
+  fo = at - 40 : fo = floor(fo)
+  fn = floor(at)
+  if fn >= fo then
+    air(1) = (fn - fo + 1) * 8 : blit @air(0), EDGE, (fo - 1) * 8
+  elseif fn < fo - 1 then
+    rock(1) = (fo - 1 - fn) * 8 : blit @rock(0), EDGE, fn * 8
+  endif
+endproc
+
+proc foot_in
+  local byte w
+  w = at - 64
+  if roof(w) = 0 then rock(1) = 8 : blit @rock(0), EDGE, 192
+endproc
+
+' One more in a figure of the score: 0 is the units, 1 the tens.
+proc bump(byte d)
+:.carry
+  figure(d) = figure(d) + 1 : stale(d) = 1
+  if figure(d) < 10 then return
+  figure(d) = 0 : d = d + 1
+  if d < 4 then goto .carry
+endproc
+
+' The board's picture is brought up to date, one figure in a turn: the
+' score, the lives, and between them the heart, or the charge as it grows.
+proc board
+  local byte d
+  for d = 0 to 5
+    if stale(d) then
+      stale(d) = 0 : fresh = 1
+      if d = 5 then
+        show 5, figure(5)
+      elseif d = 4 then
+        show 6, figure(4)
+      else
+        show 4 - d, figure(d)
+      endif
+      return
+    endif
+  next
+endproc
+
+' Where the ship is to go, whether it shoots and whether the orb is asked
+' for: the player says, or the program does.
+proc hands
+  local j
+  if auto then pilot : return
+  j = joy(0) : dx = 0 : dy = 0 : fire = 0 : pull = 0
+  if (j and JOY_UP) or key(KEY_Q) then dy = -2
+  if (j and JOY_DOWN) or key(KEY_A) then dy = 2
+  if (j and JOY_LEFT) or key(KEY_O) then dx = -2
+  if (j and JOY_RIGHT) or key(KEY_P) then dx = 2
+  if (j and JOY_FIRE) or key(KEY_SPACE) then fire = 1
+  if (j and JOY_FIRE2) or key(KEY_X) then pull = 1
+endproc
+
+' Fire again, two turns after HANDS asked: a quick tap is not missed.
+proc trigger
+  if auto then return
+  fire = 0
+  if (joy(0) and JOY_FIRE) or key(KEY_SPACE) then fire = 1
+endproc
+
+' The program's own flying: level with a foe to shoot it, out of the way
+' of one that is near and of what the foes shoot. It taps fire, holds it
+' when there is nothing to shoot, and throws the orb at a foe that is far
+' and level with it, and at a warden.
+proc pilot
+  local byte e
+  local goal, d
+  goal = 70 : dx = 0 : dy = 0 : pull = 0
+  fire = 1 - fire
+  if ek(0) = 0 and ek(1) = 0 and won = 0 then fire = 1
+  for e = 0 to 1
+    if ek(e) and ek(e) <> BURST then
+      goal = ey(e)
+      d = ey(e) - y
+      if pod = 1 and ek(e) < BURST and ex(e) > x + 60 and d > -4 and d < 4 then pull = 1
+      if ek(e) < BURST and ex(e) < x + 44 and d > -10 and d < 11 then
+        if d > 0 then goal = y - 8 else goal = y + 8
+      endif
+    endif
+  next
+  if won then
+    ' where the warden will be when a bolt sent now gets there
+    d = peek(@sway + (((wt + 12) >> 1) and 63))
+    goal = 37 + (d >> 1) + (d >> 2)
+    if x < 80 then dx = 2
+    if pod = 1 and (wt and 124) = 64 then pull = 1
+  endif
+  if zon then
+    d = zy - y
+    if zx < x + 30 and d > -6 and d < 11 then
+      if d > 2 then goal = y - 8 else goal = y + 8
+    endif
+  endif
+  d = at - 39 + (x + 12) / 4 : d = d and 255
+  if goal > floor(d) * 8 - 20 then goal = floor(d) * 8 - 20
+  if goal < roof(d) * 8 + 16 then goal = roof(d) * 8 + 16
+  if goal > y + 1 then dy = 2
+  if goal < y - 1 then dy = -2
+endproc
+
+' The ship moves. With the orb on its nose it is another picture.
+proc steer
+  x = x + dx : y = y + dy
+  if x < 8 then x = 8
+  if x > 96 then x = 96
+  if y < 14 then y = 14
+  if y > 172 then y = 172
+  if safe then safe = safe - 1
+  pic_s = @ship
+  if pod = 1 then pic_s = @armed
+endproc
+
+' What flies from the ship. The orb goes out and comes back; a bolt or a
+' beam goes on to the edge. When nothing flies: the orb leaves if it is
+' asked for; a bolt leaves as fire goes down; fire held down gathers the
+' charge, and letting go of a full one sends the beam.
+proc shots
+  local n
+  if what = OUT then
+    sx = sx + 4
+    if sx > 142 then what = BACK
+    return
+  endif
+  if what = BACK then
+    if sx < x + 16 then what = 0 : pod = 1 : return
+    sx = sx - 4
+    if sy < y then sy = sy + 2
+    if sy > y + 1 then sy = sy - 2
+    return
+  endif
+  if what then
+    if sx > 146 then what = 0 else sx = sx + 6
+  endif
+  n = x + 8
+  if pod = 1 then n = x + 12
+  if pull and pod = 1 and what = 0 then
+    pod = 2 : what = OUT : sx = n - 4 : sy = y + 1 : charge = 0
+    pic_b = @orb
+    sfx 3, @fling
+    return
+  endif
+  if fire then
+    if was = 0 and what = 0 then what = BOLT : sx = n : sy = y + 3 : pic_b = @bolt : sfx 3, @zap
+    if charge < FULL then
+      charge = charge + 1
+      if (charge and 15) = 0 then figure(5) = 10 + (charge >> 4) : stale(5) = 1
+    endif
+  else
+    if charge >= FULL then what = BEAM : sx = n : sy = y + 3 : pic_b = @ray : sfx 3, @surge
+    if charge >= 16 then figure(5) = 10 : stale(5) = 1
+    charge = 0
+  endif
+  was = fire
+endproc
+
+' The foes, each in its own way: a drifter swings as it comes, less in
+' the hollow; a dart waits at the edge and then flies straight; a hunter
+' comes slowly, level with the ship, and shoots; a crate just goes by.
+proc foes
+  local byte e, k, t, px, py
+  for e = 0 to 1
+    k = ek(e)
+    if k then
+      t = et(e) + 1 : et(e) = t
+      if k = BURST then
+        if t > 6 then ek(e) = 0
+      else
+        px = ex(e) : py = ey(e)
+        if k = DRIFTER then
+          px = px - 2
+          py = eb(e) + (peek(@swing + (t and 31)) >> stage)
+        elseif k = DART then
+          if t > 25 then px = px - 4
+        elseif k = HUNTER then
+          px = px - 1
+          if py < y and py < 118 then py = py + 1
+          if py > y and py > 14 then py = py - 1
+          if t = 40 or t = 100 then shoot e
+        else
+          px = px - 1
+        endif
+        if px < 8 then ek(e) = 0 else ex(e) = px : ey(e) = py
+      endif
+    endif
+  next
+endproc
+
+' Foe E shoots, if the last shot is gone and it is alone: with the ship
+' and what it has sent, the sprites of a turn are never more than four.
+proc shoot(byte e)
+  if zon then return
+  if ek(0) and ek(1) then return
+  zx = ex(e) - 4 : zy = ey(e) + 2 : zon = 1
+endproc
+
+' What a foe has shot goes on to the left.
+proc spark_on
+  if zon = 0 then return
+  if zx < 11 then zon = 0 else zx = zx - 3
+endproc
+
+' Each sprite gets its number: the higher on the screen, the lower the
+' number. SPRITES draws them in that order, and it starts while the beam
+' is still above the screen: so each is ready before the beam comes to
+' it, unless two are close together near the top. A thing that is not
+' there counts as the lowest of all, and its sprite is off.
+proc arrange
+  local byte ks, kb, k0, k1, kz, rs, rb, r0, r1, rz
+  ks = 255 : kb = 255 : k0 = 255 : k1 = 255 : kz = 255
+  if (safe and 2) = 0 then ks = y
+  if what then kb = sy
+  if ek(0) then k0 = ey(0)
+  if won then k0 = wy
+  if ek(1) then k1 = ey(1)
+  if zon then kz = zy
+  rs = 0 : rb = 0 : r0 = 0 : r1 = 0 : rz = 0
+  if kb < ks then rs = rs + 1 else rb = rb + 1
+  if k0 < ks then rs = rs + 1 else r0 = r0 + 1
+  if k1 < ks then rs = rs + 1 else r1 = r1 + 1
+  if kz < ks then rs = rs + 1 else rz = rz + 1
+  if k0 < kb then rb = rb + 1 else r0 = r0 + 1
+  if k1 < kb then rb = rb + 1 else r1 = r1 + 1
+  if kz < kb then rb = rb + 1 else rz = rz + 1
+  if k1 < k0 then r0 = r0 + 1 else r1 = r1 + 1
+  if kz < k0 then r0 = r0 + 1 else rz = rz + 1
+  if kz < k1 then r1 = r1 + 1 else rz = rz + 1
+  if ks = 255 then spriteoff rs else sprite rs, pic_s, x, y
+  if kb = 255 then spriteoff rb else sprite rb, pic_b, sx, sy
+  if k0 = 255 then
+    spriteoff r0
+  elseif won then
+    sprite r0, pic_w, wx, wy
+  else
+    sprite r0, pic_e(0), ex(0), k0
+  endif
+  if k1 = 255 then spriteoff r1 else sprite r1, pic_e(1), ex(1), k1
+  if kz = 255 then spriteoff rz else sprite rz, @spark, zx, zy
+  gs = rs : gb = rb : g0 = r0 : g1 = r1 : gz = rz
+endproc
+
+' On the turn of a step the foes have not moved: only the ship and what it
+' has sent are put where they now are, with the numbers they had.
+proc quick
+  if safe and 2 then spriteoff gs else sprite gs, pic_s, x, y
+  if what then sprite gb, pic_b, sx, sy else spriteoff gb
+endproc
+
+' What the ship has sent hits. It goes up to 6 pixels in a turn and a foe
+' comes towards it: the reach across is wide enough for the turn of a
+' step, when nobody looks. A bolt stops at the first foe; a beam and the
+' orb go through. (A foe's kind less one is below 3; nothing, a burst and
+' a crate are not.)
+proc strike
+  local byte e, k
+  local d, tall
+  if what = 0 then return
+  tall = 2
+  if what >= OUT then tall = 5
+  if won and what <> BACK then
+    d = sy - wy
+    if sx + 6 > wx and d > -tall and d < 12 then
+      if what = OUT then
+        what = BACK : wound 2
+      else
+        k = what : what = 0
+        if k = BEAM then wound 3 else wound 1
+      endif
+      return
+    endif
+  endif
+  for e = 0 to 1
+    k = ek(e) - 1
+    if k < 3 then
+      d = ex(e) - sx
+      if d < 8 and d > -14 then
+        d = sy - ey(e)
+        if d > -tall and d < 7 then
+          kill e
+          if what = BOLT then what = 0 : return
+        endif
+      endif
+    endif
+  next
+endproc
+
+' Foe E is hit: it bursts, and is worth ten for a drifter, twenty for a
+' dart, thirty for a hunter. Every sixth leaves a crate where it was.
+proc kill(byte e)
+  local n
+  for n = 1 to ek(e) : bump 1 : next
+  score = score + ek(e) * 10
+  kills = kills + 1
+  et(e) = 0
+  if kills = 6 then
+    kills = 0 : ek(e) = CRATE : pic_e(e) = @crate
+  else
+    ek(e) = BURST : pic_e(e) = @blast
+  endif
+  sfx 3, @boom
+endproc
+
+' What the ship touches: a foe, a crate, a warden or a shot (GRAZE), and
+' the rock (TOUCH, which asks GRAZE first).
+proc graze
+  if collide(gs, g0) then
+    if won then x = 8 : hurt : return
+    if ek(0) = CRATE then take 0 : return
+    if ek(0) < BURST then kill 0 : hurt : return
+  endif
+  if collide(gs, g1) then
+    if ek(1) = CRATE then take 1 : return
+    if ek(1) < BURST then kill 1 : hurt : return
+  endif
+  if collide(gs, gz) then zon = 0 : hurt
+endproc
+
+proc touch
+  local byte w
+  graze
+  if safe then return
+  w = at - 39 + (x + 7) / 4
+  if (y + 6) / 8 >= floor(w) then y = floor(w) * 8 - 28 : hurt : return
+  if y / 8 < roof(w) then y = roof(w) * 8 + 22 : hurt : return
+  w = w - 1
+  if (y + 6) / 8 >= floor(w) then y = floor(w) * 8 - 28 : hurt : return
+  if y / 8 < roof(w) then y = roof(w) * 8 + 22 : hurt
+endproc
+
+' A crate is an orb for a ship that has none, and fifty points for one
+' that has.
+proc take(byte e)
+  local n
+  ek(e) = 0
+  if pod then
+    for n = 1 to 5 : bump 1 : next
+    score = score + 50
+  else
+    pod = 1
+  endif
+  sfx 3, @gain
+endproc
+
+' A blow: the orb takes it if it is on the nose, and is gone. Otherwise
+' it costs a life.
+proc hurt
+  if pod = 1 then
+    pod = 0 : safe = 30
+  else
+    lives = lives - 1
+    figure(4) = lives : stale(4) = 1
+    safe = 60
+  endif
+  charge = 0 : figure(5) = 10 : stale(5) = 1
+  sfx 3, @ouch
+endproc
+
+' Who comes next. PLAN says what each stretch of the way sends; at its end
+' the land stops and the warden comes. A foe does not come while a shot
+' of theirs flies.
+proc waves
+  local byte e, k
+  local n, top, room
+  if won then return
+  ' a new star now and then, for those that have gone under the board
+  if stage = 0 and (far and 15) = 0 then plot 156 + rnd(4), 12 + rnd(108), 13 + rnd(2)
+  if far >= LAP then
+    if ek(0) = 0 and ek(1) = 0 and zon = 0 then arrive
+    return
+  endif
+  if due then due = due - 1 : return
+  if zon then return
+  e = 2
+  if ek(1) = 0 then e = 1
+  if ek(0) = 0 then e = 0
+  if e = 2 then return
+  k = peek(@plan + stage * 14 + far / 32)
+  if k = 0 then return
+  if k = 4 then k = 1 + rnd(3)
+  top = roof(at) * 8 + 14
+  room = floor(at) * 8 - 19 - top
+  n = top + rnd(room)
+  if k = DRIFTER then n = top + rnd(room - (36 >> stage))
+  if k = DART then
+    n = y
+    if n < top then n = top
+    if n > top + room then n = top + room
+  endif
+  ek(e) = k : et(e) = 0 : ex(e) = 146 : ey(e) = n : eb(e) = n
+  pic_e(e) = dpeek(@faces + k * 2)
+  due = 8 - level
+  if level > 5 then due = 2
+endproc
+
+' A warden. Over the moon, the eye: it goes up and down at the right and
+' shoots from above and from below itself in turn. In the hollow, the
+' jaw: it comes forward and goes back as well, and shoots at where the
+' ship is.
+proc arrive
+  rolling = 0 : won = 1 : wt = 0 : wflash = 0 : wx = 140
+  wlife = 8 + level * 4
+  if level > 5 then wlife = 30
+  music @warden
+endproc
+
+proc guard
+  local n
+  wt = wt + 1
+  n = peek(@sway + ((wt >> 1) and 63))
+  wy = 34 + (n >> 1) + (n >> 2)
+  if stage then
+    wx = 140 - (peek(@sway + (wt and 63)) >> 1)
+    pic_w = @jaw
+    if wflash then wflash = wflash - 1 : pic_w = @jaw_hit
+  else
+    pic_w = @eye
+    if wflash then wflash = wflash - 1 : pic_w = @eye_hit
+  endif
+  if (wt and 31) = 0 and zon = 0 then
+    zx = wx - 4 : zy = wy : zon = 1
+    if stage then
+      zy = y + 2
+    elseif wt and 32 then
+      zy = wy + 8
+    endif
+  endif
+endproc
+
+' A warden is hit, N times as hard as by a bolt. When it can take no
+' more, the land goes on: into the hollow, or out of it to a harder lap.
+proc wound(byte n)
+  wflash = 4
+  if wlife > n then wlife = wlife - n : return
+  won = 0 : wlife = 0 : zon = 0
+  bump 2 : bump 2 : score = score + 200
+  sfx 3, @boom
+  stage = 1 - stage : colours
+  if stage = 0 then level = level + 1
+  far = 0 : due = 8
+  rolling = 1 : beat = 0
+  music @flight
+  if auto and stage = 0 then lives = 0     ' the program has shown both ways
+endproc
+
+' The picture of each kind of foe.
+:faces
+words 0, @pod, @arrow, @claw
+
+' What each stretch of 32 columns sends: nothing, a drifter, a dart, a
+' hunter, or any of them. Fourteen stretches over the moon, fourteen in
+' the hollow.
+:plan
+bytes 0, 1, 1, 2, 1, 3, 2, 1, 3, 4, 2, 4, 3, 4
+bytes 1, 2, 2, 3, 1, 4, 3, 2, 4, 4, 3, 4, 4, 4
+
+' How far below the top of its swing a drifter is, turn by turn.
+:swing
+bytes 18, 22, 25, 28, 31, 33, 35, 36, 36, 36, 35, 33, 31, 28, 25, 22
+bytes 18, 14, 11, 8, 5, 3, 1, 0, 0, 0, 1, 3, 5, 8, 11, 14
+
+' How far below the top of its way a warden is, turn by turn.
+:sway
+bytes 44, 48, 53, 57, 61, 65, 68, 72, 75, 78, 81, 83, 85, 86, 87, 88
+bytes 88, 88, 87, 86, 85, 83, 81, 78, 75, 72, 68, 65, 61, 57, 53, 48
+bytes 44, 40, 35, 31, 27, 23, 20, 16, 13, 10, 7, 5, 3, 2, 1, 0
+bytes 0, 0, 1, 2, 3, 5, 7, 10, 13, 16, 20, 23, 27, 31, 35, 40
+
+' Pictures. A dot is a hole in a sprite, pen 0 elsewhere.
+
+' The ship, and the ship with the orb on its nose.
+:ship bytes 4, 7
+pixelsm 0, "..77...."
+pixelsm 0, "9.7117.."
+pixelsm 0, "98771777"
+pixelsm 0, "98776661"
+pixelsm 0, "98777777"
+pixelsm 0, "9.7BB7.."
+pixelsm 0, "..77...."
+
+:armed bytes 6, 7
+pixelsm 0, "..77........"
+pixelsm 0, "9.7117..66.."
+pixelsm 0, "987717776116"
+pixelsm 0, "987766616116"
+pixelsm 0, "987777776116"
+pixelsm 0, "9.7BB7..66.."
+pixelsm 0, "..77........"
+
+' The orb on its own, a bolt, a beam.
+:orb bytes 3, 5
+pixelsm 0, ".6666."
+pixelsm 0, "661166"
+pixelsm 0, "611116"
+pixelsm 0, "661166"
+pixelsm 0, ".6666."
+
+:bolt bytes 2, 2
+pixelsm 0, "2211"
+pixelsm 0, "2211"
+
+:ray bytes 4, 2
+pixelsm 0, "66221111"
+pixelsm 0, "66221111"
+
+' What a foe shoots.
+:spark bytes 2, 4
+pixelsm 0, ".88."
+pixelsm 0, "8118"
+pixelsm 0, "8118"
+pixelsm 0, ".88."
+
+' A drifter, a dart, a hunter, what is left of one that was hit, a crate.
+:pod bytes 4, 7
+pixelsm 0, "..AAAA.."
+pixelsm 0, ".AA22AA."
+pixelsm 0, "AA2112AA"
+pixelsm 0, "A221122A"
+pixelsm 0, "AA2112AA"
+pixelsm 0, ".AA22AA."
+pixelsm 0, "..AAAA.."
+
+:arrow bytes 4, 7
+pixelsm 0, ".....888"
+pixelsm 0, "...88899"
+pixelsm 0, ".8899991"
+pixelsm 0, "88999111"
+pixelsm 0, ".8899991"
+pixelsm 0, "...88899"
+pixelsm 0, ".....888"
+
+:claw bytes 4, 7
+pixelsm 0, "BB....BB"
+pixelsm 0, ".BB..BB."
+pixelsm 0, "..BBBB.."
+pixelsm 0, "2BB11BBB"
+pixelsm 0, "..BBBB.."
+pixelsm 0, ".BB..BB."
+pixelsm 0, "BB....BB"
+
+:blast bytes 4, 7
+pixelsm 0, "2..9..2."
+pixelsm 0, ".9.2.9.."
+pixelsm 0, "..2929.2"
+pixelsm 0, "92.11.29"
+pixelsm 0, "2.9299.."
+pixelsm 0, ".9..2.9."
+pixelsm 0, "2..9...2"
+
+:crate bytes 4, 7
+pixelsm 0, "..2222.."
+pixelsm 0, ".2CCCC2."
+pixelsm 0, "2CC66CC2"
+pixelsm 0, "2C6116C2"
+pixelsm 0, "2CC66CC2"
+pixelsm 0, ".2CCCC2."
+pixelsm 0, "..2222.."
+
+' The eye, and the same all white for the turns after it is hit.
+:eye bytes 6, 12
+pixelsm 0, "...777777..."
+pixelsm 0, "..7CCCCCC7.."
+pixelsm 0, ".7CC6666CC7."
+pixelsm 0, "87C661166CC7"
+pixelsm 0, "87C611811C67"
+pixelsm 0, "87C6188881C6"
+pixelsm 0, "87C6188881C6"
+pixelsm 0, "87C611811C67"
+pixelsm 0, "87C661166CC7"
+pixelsm 0, ".7CC6666CC7."
+pixelsm 0, "..7CCCCCC7.."
+pixelsm 0, "...777777..."
+
+:eye_hit bytes 6, 12
+pixelsm 0, "...111111..."
+pixelsm 0, "..11111111.."
+pixelsm 0, ".1111111111."
+pixelsm 0, "111111111111"
+pixelsm 0, "111111111111"
+pixelsm 0, "111111111111"
+pixelsm 0, "111111111111"
+pixelsm 0, "111111111111"
+pixelsm 0, "111111111111"
+pixelsm 0, ".1111111111."
+pixelsm 0, "..11111111.."
+pixelsm 0, "...111111..."
+
+' The jaw, open to the left, and the same all white.
+:jaw bytes 6, 12
+pixelsm 0, "...FFFFFFFF."
+pixelsm 0, ".FF8888888FF"
+pixelsm 0, "FF8811..888F"
+pixelsm 0, "F881......8F"
+pixelsm 0, "F81....2288F"
+pixelsm 0, "F8....22228F"
+pixelsm 0, "F8....22228F"
+pixelsm 0, "F81....2288F"
+pixelsm 0, "F881......8F"
+pixelsm 0, "FF8811..888F"
+pixelsm 0, ".FF8888888FF"
+pixelsm 0, "...FFFFFFFF."
+
+:jaw_hit bytes 6, 12
+pixelsm 0, "...11111111."
+pixelsm 0, ".11111111111"
+pixelsm 0, "111111..1111"
+pixelsm 0, "1111......11"
+pixelsm 0, "111....11111"
+pixelsm 0, "11....111111"
+pixelsm 0, "11....111111"
+pixelsm 0, "111....11111"
+pixelsm 0, "1111......11"
+pixelsm 0, "111111..1111"
+pixelsm 0, ".11111111111"
+pixelsm 0, "...11111111."
+
+' A cell of rock: one above the other they make the land and the roof.
+:stone
+pixels 0, "4544", "5343", "3433", "4334", "3343", "3433", "4333", "3334"
+
+' The figures 0 to 9, a heart, and the charge as it grows.
+:figures
+pixels 0, "222.", "2.2.", "2.2.", "2.2.", "2.2.", "2.2.", "222.", "...."
+pixels 0, ".2..", "22..", ".2..", ".2..", ".2..", ".2..", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", "222.", "2...", "2...", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "2.2.", "2.2.", "2.2.", "222.", "..2.", "..2.", "..2.", "...."
+pixels 0, "222.", "2...", "2...", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "222.", "2...", "2...", "222.", "2.2.", "2.2.", "222.", "...."
+pixels 0, "222.", "..2.", "..2.", ".2..", ".2..", ".2..", ".2..", "...."
+pixels 0, "222.", "2.2.", "2.2.", "222.", "2.2.", "2.2.", "222.", "...."
+pixels 0, "222.", "2.2.", "2.2.", "222.", "..2.", "..2.", "222.", "...."
+pixels 0, "....", "8.8.", "888.", "888.", ".8..", "....", "....", "...."
+pixels 0, "....", "....", "....", "....", "....", "6...", "6...", "...."
+pixels 0, "....", "....", "....", ".6..", ".6..", "66..", "66..", "...."
+pixels 0, "....", "..6.", "..6.", ".66.", ".66.", "666.", "666.", "...."
+pixels 0, "...1", "..61", "..61", ".661", ".661", "6661", "6661", "...."
+
+' What tools/sbmusic.py makes of examples/stype.txt.
+:flight
+  words @flight_a, @flight_b, 0
+:flight_a
+  bytes &A3, &05, &91, &8C, &27, &02, &2A, &02, &2E, &02, &2A, &02
+  bytes &27, &02, &2A, &02, &2E, &02, &2A, &02, &23, &02, &27, &02
+  bytes &2A, &02, &27, &02, &23, &02, &27, &02, &2A, &02, &27, &02
+  bytes &25, &02, &29, &02, &2C, &02, &29, &02, &25, &02, &29, &02
+  bytes &2C, &02, &29, &02, &27, &02, &2A, &02, &2E, &02, &33, &02
+  bytes &2E, &02, &2A, &02, &27, &02, &00, &02, &33, &06, &31, &02
+  bytes &2E, &04, &2A, &04, &2C, &06, &2E, &02, &2F, &04, &33, &04
+  bytes &31, &06, &2F, &02, &2E, &04, &2C, &04, &2E, &08, &2A, &04
+  bytes &27, &04, &FE
+:flight_b
+  bytes &A3, &05, &92, &8B, &0F, &02, &0F, &02, &1B, &02, &0F, &02
+  bytes &0F, &02, &0F, &02, &1B, &02, &0F, &02, &0B, &02, &0B, &02
+  bytes &17, &02, &0B, &02, &0B, &02, &0B, &02, &17, &02, &0B, &02
+  bytes &0D, &02, &0D, &02, &19, &02, &0D, &02, &0D, &02, &0D, &02
+  bytes &19, &02, &0D, &02, &0F, &02, &0F, &02, &1B, &02, &0F, &02
+  bytes &0F, &02, &0F, &02, &1B, &02, &0F, &02, &0F, &02, &0F, &02
+  bytes &1B, &02, &0F, &02, &0F, &02, &0F, &02, &1B, &02, &0F, &02
+  bytes &0B, &02, &0B, &02, &17, &02, &0B, &02, &0B, &02, &0B, &02
+  bytes &17, &02, &0B, &02, &0D, &02, &0D, &02, &19, &02, &0D, &02
+  bytes &0D, &02, &0D, &02, &19, &02, &0D, &02, &0F, &02, &0F, &02
+  bytes &1B, &02, &0F, &02, &0F, &02, &0F, &02, &1B, &02, &0F, &02
+  bytes &FE
+:hangar
+  words @hangar_a, @hangar_b, 0
+:hangar_a
+  bytes &A3, &08, &91, &8B, &27, &04, &2E, &04, &2C, &04, &2A, &04
+  bytes &29, &04, &2A, &04, &27, &08, &23, &04, &27, &04, &25, &04
+  bytes &22, &04, &22, &08, &00, &08, &FE
+:hangar_b
+  bytes &A3, &08, &92, &8A, &0F, &08, &0F, &08, &0F, &08, &0F, &08
+  bytes &0B, &08, &0B, &08, &0A, &08, &0A, &08, &FE
+:warden
+  words @warden_a, @warden_b, 0
+:warden_a
+  bytes &A3, &04, &91, &8C, &27, &02, &28, &02, &27, &02, &28, &02
+  bytes &2A, &02, &28, &02, &27, &02, &00, &02, &27, &02, &28, &02
+  bytes &27, &02, &28, &02, &2C, &02, &2A, &02, &28, &02, &00, &02
+  bytes &FE
+:warden_b
+  bytes &A3, &04, &92, &8B, &0F, &02, &0F, &02, &0F, &02, &0F, &02
+  bytes &0F, &02, &0F, &02, &0F, &02, &0F, &02, &10, &02, &10, &02
+  bytes &10, &02, &10, &02, &0D, &02, &0D, &02, &0D, &02, &0D, &02
+  bytes &FE
+:over
+  words @over_a, @over_b, 0
+:over_a
+  bytes &A3, &07, &91, &8C, &33, &02, &31, &02, &2F, &02, &2E, &02
+  bytes &2C, &08, &FF
+:over_b
+  bytes &A3, &07, &92, &8B, &0F, &04, &16, &04, &0F, &08, &FF
+:zap
+  bytes &A3, &01, &8C, &49, &01, &44, &01, &41, &01, &FF
+:boom
+  bytes &A3, &02, &93, &8F, &A0, &8C, &0D, &02, &A0, &96, &0D, &02
+  bytes &A0, &9F, &0D, &04, &FF
+:ouch
+  bytes &A3, &03, &93, &8F, &A0, &88, &19, &02, &A0, &90, &14, &02
+  bytes &A0, &9E, &0D, &04, &FF
+:gain
+  bytes &A3, &02, &8E, &31, &01, &35, &01, &38, &01, &3D, &03, &FF
+:surge
+  bytes &A3, &02, &8F, &25, &01, &2C, &01, &31, &01, &38, &02, &FF
+:fling
+  bytes &A3, &01, &8D, &38, &01, &3D, &01, &44, &01, &FF

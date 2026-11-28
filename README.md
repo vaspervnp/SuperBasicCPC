@@ -80,7 +80,7 @@ make                                    # the runtime, and build/sb.dsk with the
 make run                                # boot it in Caprice32
 make run PROGRAM=examples/m1demo.sb     # the same with another program
 make run-ide                            # the editor: build/sbide.dsk, RUN"SB
-make release                            # build/superbasic.dsk: the editor, the examples, both games built
+make release                            # build/superbasic.dsk: the editor, the examples, the three games built
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -101,6 +101,17 @@ to fall back and to press on. How it scrolls and still keeps a frame for a
 turn is in [docs/LANGUAGE.md](docs/LANGUAGE.md), section 7.
 
 ![Glimmer in Caprice32](docs/img/glimmer.png)
+
+The third is S-Type, `make run PROGRAM=examples/stype.sb`, or `STYPE.SB` on
+the disc: a shooter that goes from left to right, over a moon and through
+a hollow in it, with a warden at the end of each way. A tap of fire is a
+bolt; fire held down charges a beam; a crate is an orb that sits on the
+nose of the ship, takes a blow for it and can be thrown ahead with `X`.
+The joystick, or `Q`, `A`, `O` and `P`, fly the ship. What had to be given
+up to keep a frame for a turn, and what the beam of the screen asked for,
+is in [docs/LANGUAGE.md](docs/LANGUAGE.md), section 7.
+
+![S-Type in Caprice32](docs/img/stype.png)
 
 ## Goals
 
@@ -357,8 +368,9 @@ make ide      build/sbide.dsk: the editor and the compiler, with the
 make run-ide  boot it in Caprice32; make shot-ide KEYS='...' types keys
               into it and takes a screenshot
 make release  build/superbasic.dsk, the disc that is given out: the
-              editor's disc with both games built (RUN"STARCAT,
-              RUN"GLIMMER) and the benchmark; make run-release boots it
+              editor's disc with the three games built (RUN"STARCAT,
+              RUN"GLIMMER, RUN"STYPE) and the benchmark; make run-release
+              boots it
 make trouble  the editor on discs that are full or cannot be read, in
               Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler

@@ -1,0 +1,53 @@
+' The tunes and the effects of examples/stype.sb.
+'   python3 tools/sbmusic.py examples/stype.txt
+' writes the lines at the end of that program.
+
+' Over the moon: D minor, B flat, C, D minor. Broken chords first, then a
+' tune over the same four bars. Two channels: the third is left to the
+' effects, which are the drums of this game, and two cost less of a frame.
+tune flight
+tempo 5
+a: @1 v12 o4 l8  d f a f d f a f | < a# > d f d < a# > d f d
+a: c e g e c e g e | d f a > d < a f d r
+a: o5 d4. c8 < a4 f4 | g4. a8 a#4 > d4 | c4. < a#8 a4 g4 | a2 f4 d4
+b: @2 v11 l8  o2 d d o3 d o2 d d d o3 d o2 d | o1 a# a# o2 a# o1 a# a# a# o2 a# o1 a#
+b: o2 c c o3 c o2 c c c o3 c o2 c | o2 d d o3 d o2 d d d o3 d o2 d
+b: o2 d d o3 d o2 d d d o3 d o2 d | o1 a# a# o2 a# o1 a# a# a# o2 a# o1 a#
+b: o2 c c o3 c o2 c c c o3 c o2 c | o2 d d o3 d o2 d d d o3 d o2 d
+
+' Before a game: slow, and no drum.
+tune hangar
+tempo 8
+a: @1 v11 o4 l4  d a g f | e f d2 | < a# > d c < a | a2 r2
+b: @2 v10 o2 l2  d d | d d | o1 a# a# | a a
+
+' The warden: two notes that will not leave each other alone.
+tune warden
+tempo 4
+a: @1 v12 o4 l8  d d# d d# f d# d r | d d# d d# g f d# r
+b: @2 v11 o2 l8  d d d d d d d d | d# d# d# d# c c c c
+
+' The end of a game: down, once.
+tune over
+once
+tempo 7
+a: @1 v12 o5 l8  d c < a# a | g2
+b: @2 v11 o2 l4  d a | d2
+
+effect zap
+a: t1 v12 o7 c16 < g16 e16
+
+effect boom
+a: t2 @3 v15 x12 o2 c8 x22 c8 x31 c4
+
+effect ouch
+a: t3 @3 v15 x8 o3 c8 x16 < g8 x30 c4
+
+effect gain
+a: t2 v14 o5 c16 e16 g16 > c8.
+
+effect surge
+a: t2 v15 o4 c16 g16 > c16 g8
+
+effect fling
+a: t1 v13 o5 g16 > c16 g16

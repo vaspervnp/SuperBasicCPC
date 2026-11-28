@@ -105,6 +105,8 @@ class Runtime(Machine):
 
         def record(cpu):
             self.calls.append((name, cpu.a, cpu.bc, cpu.de, cpu.hl))
+            if name == 'SCR_SET_MODE':                          # the firmware clears the screen
+                self.poke(0xC000, bytes(0x4000))
         return record
 
     # The disc, as far as LOAD and SAVE use it.

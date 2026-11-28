@@ -779,6 +779,90 @@ alike; [CODEGEN.md](CODEGEN.md), section 10, has where the time goes.
 [tests/test_glimmer.py](../tests/test_glimmer.py) plays it in the Z80
 emulator and compares the whole screen with the cave at every third turn.
 
+### The third game
+
+![examples/stype.sb](img/stype.png)
+
+[examples/stype.sb](../examples/stype.sb), *S-Type*, is a shooter that goes
+from left to right, of the kind that was played in arcades in the late
+eighties: its ship, its foes, its two ways and its music
+([examples/stype.txt](../examples/stype.txt)) were made for it. It is on
+the disc as `STYPE.SB`, and plays by itself until fire or the space bar is
+pressed. It has what such a game is known by:
+
+- **Two ways, and a warden at the end of each.** Over a moon, under the
+  stars; then through a hollow in it, with a roof, in other colours. The
+  eye goes up and down and shoots from above and below itself; the jaw
+  comes forward as well, and shoots at where the ship is. Each takes
+  twelve bolts. After the second the round begins again, faster.
+- **A shot that is charged.** A tap of fire is a bolt. Fire held down
+  gathers a charge, which the board shows growing; letting go of a full
+  one sends a beam that goes through every foe in its way and hits a
+  warden three times as hard.
+- **An orb.** Every sixth foe leaves a crate, and a crate is an orb on the
+  nose of the ship. It takes the next blow in place of a life. `X`, or the
+  second fire button, throws it ahead, through whatever is there and
+  twice as hard as a bolt at a warden; it turns at the edge and comes
+  back. While it is away the ship cannot shoot and has nothing to take
+  a blow for it.
+- **Three kinds of foes**: drifters that swing as they come, darts that
+  wait at the edge and then fly straight, hunters that keep level with
+  the ship and shoot.
+
+![The hollow](img/stype-hollow.png)
+
+It scrolls as the second game does, and has more that moves. What it
+costs decided what it is, and each of these was measured before it was
+settled ([CODEGEN.md](CODEGEN.md), section 10):
+
+- **A turn is a frame, and four turns are a step of the land.** Every turn
+  draws the sprites and moves the ship and what it has sent. The rest is
+  shared out: the turn of the step draws the rock that comes and the
+  board, and the foes stand still for it; the next reads the keyboard;
+  the third asks what the ship touches and brings the board up to date;
+  the fourth reads fire again, sends the next foe and asks again. What
+  the shot hits is asked in all three, with a reach wide enough for the
+  turn in which nobody asks.
+- **Four sprites at most**: the ship, what it has sent, and two of the
+  others. With three foes and two shots a twentieth of the turns took
+  two frames in Caprice32. A foe shoots only when it is alone, and none
+  comes while a shot of theirs flies. The orb, a bolt and a beam are one
+  sprite: that is why the ship cannot shoot while the orb is away.
+- **Two channels of music**, the third left to the effects, which are the
+  drums of this game. A tune of three channels takes up to a sixth of a
+  frame when three notes start together ([SOUND.md](SOUND.md)).
+- **Tables, not `sin`**, for the swing of a drifter and the way of a
+  warden: a `peek` is a tenth of the time.
+- **The sprites are drawn from the top of the screen down.** `sprites`
+  starts some 33 lines before the beam reaches the screen and takes up to
+  a hundred lines of its time: it puts back what all the sprites covered,
+  then draws them in the order of their numbers. With a number of its own
+  for each thing, a foe or a warden high on the screen was drawn after
+  the beam had passed, frame after frame, and was not seen at all, or cut
+  in two. So at the end of every turn each thing is given its number by
+  where it stands, the highest the lowest number (`arrange`): ten
+  comparisons, and `collide` asked with the numbers of the turn. Two
+  things close together near the top can still lose a frame.
+- **The board is in the last row, and the land comes down to it.** It is
+  drawn last in the turn of a step, when the beam is still far above it.
+  What was in the top left corner comes back at the bottom right 25 steps
+  later, so over the moon one cell of rock is drawn there at each step,
+  and in the hollow one cell of the roof instead. A star is plotted once
+  and goes round with the screen, a row higher each time, until it leaves
+  at the top; a new one is plotted now and then at the right.
+
+![A warden](img/stype-warden.png)
+
+In Caprice32 the game takes 6,000 frames for 6,000 turns built to disc:
+both ways, both wardens, and most of the second lap. Compiled in the
+editor with its checks, one turn of the 6,000 took two frames.
+[tests/test_stype.py](../tests/test_stype.py) plays it in the Z80 emulator,
+compares the screen with the rock at every third turn, fights both wardens
+with a joystick, charges a beam and throws the orb. It cannot see the
+beam of the screen: that the foes are whole high on the screen was seen in
+Caprice32, in a copy of the game that keeps them there. Nobody has played
+it with their hands, or heard it.
+
 ### Still to come
 
 `bank`; `include "FILE"`. Until
