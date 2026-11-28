@@ -17,7 +17,8 @@ SYSTEM = {'SB.BIN': ('ide/loader.bin', 0x8000), 'SBRT.BIN': ('runtime/runtime.bi
 TEXTS = {'FIRST.SB': 'examples/first.sb', 'STARCAT.SB': 'examples/starcatch.sb',
          'GLIMMER.SB': 'examples/glimmer.sb', 'STYPE.SB': 'examples/stype.sb', 'M1DEMO.SB': 'examples/m1demo.sb',
          'PROCS.SB': 'examples/procs.sb', 'SOUND.SB': 'examples/sound.sb',
-         'SCROLL.SB': 'examples/scroll.sb', 'INCBIN.SB': 'tests/programs/incbin.sb',
+         'SCROLL.SB': 'examples/scroll.sb', 'DRIFT.SB': 'examples/drift.sb',
+         'INCBIN.SB': 'tests/programs/incbin.sb',
          'BENCH.SB': 'bench/bench.sb', 'BENCH.BAS': 'bench/bench.bas'}
 GAMES = {'STARCAT.BIN': 'examples/starcatch.sb', 'GLIMMER.BIN': 'examples/glimmer.sb',
          'STYPE.BIN': 'examples/stype.sb'}
@@ -77,7 +78,7 @@ class Release(unittest.TestCase):
         blocks = [number for used in self.files.values() for number in used]
         self.assertEqual(len(blocks), len(set(blocks)))             # no block belongs to two files
         self.assertTrue(all(dskread.DIRECTORY <= number < dskread.BLOCKS for number in blocks))
-        self.assertGreaterEqual(dskread.free(self.image), 20)       # room to work on it
+        self.assertGreaterEqual(dskread.free(self.image), 16)       # room to work on it
         manual = read('docs', 'MANUAL.md').decode()
         self.assertIn('The disc has %dK free' % dskread.free(self.image), manual)
 

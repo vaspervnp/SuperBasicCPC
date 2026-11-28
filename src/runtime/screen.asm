@@ -22,8 +22,28 @@ rt_mode:
 
 ; rt_cls: clear the text window to the paper colour, cursor to the top left.
 ; Destroys: AF, BC, DE, HL
+; With two screens (FLIP) it is the one drawn on that is cleared, and that
+; is not the one the firmware knows.
 rt_cls:
+        ld a,(x_two)
+        or a
+        jr z,rt_cls_one
+        ld a,(x_paper)
+        call SCR_INK_ENCODE     ; A = that ink in every pixel of a byte
+        ld c,a
+        ld a,(rt_page)
+        xor #C0
+        ld h,a
+        ld d,a
+        ld l,0
+        ld e,1
+        ld (hl),c
+        ld bc,#3FFF
+        ldir
+        jr rt_cls_done
+rt_cls_one:
         call TXT_CLEAR_WINDOW
+rt_cls_done:
         call rt_text_home
         jp rt_sprites_forget
 
@@ -69,10 +89,22 @@ rt_border:
 
 ; rt_flip: what was drawn is shown, and what is drawn from now on goes to
 ; the other screen: the one at #C000 and the one at #4000 take turns. The
-; first FLIP shows nothing new. What the sprites kept is of the screen
+; first FLIP shows nothing new: it copies the screen to the second one, so
+; that both start the same. What the sprites kept is of the screen
 ; that was drawn on: it is not put back on this one.
 ; Destroys: AF, B, DE, HL, IX
 rt_flip:
+        ld hl,x_two
+        ld a,(hl)
+        or a
+        jr nz,rt_flip_on
+        inc (hl)                ; the first FLIP: the second screen starts as the first is
+        ld hl,#C000
+        ld de,#4000
+        ld b,d
+        ld c,e
+        ldir
+rt_flip_on:
         ld hl,rt_page
         ld a,(hl)
         xor #80
@@ -87,5 +119,6 @@ rt_flip:
 rt_one_screen:
         xor a
         ld (rt_page),a
+        ld (x_two),a
         ld a,#C0
         jp SCR_SET_BASE

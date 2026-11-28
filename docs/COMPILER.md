@@ -76,7 +76,7 @@ compiles.
 |---|---|---|
 | Extra page 1, `&4000` | 13.8K | The compiler's code and tables |
 | after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 1.7K | Free |
+| after them, to `&7FFF` | 1.6K | Free |
 | `&2300`–`&23FF` | 256 | The stored line being compiled |
 | `&2200`–`&22FF` | 256 | A line of a file that is included, as its characters come from the disc |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
@@ -133,7 +133,11 @@ times.
 - The line counter does not move while the file is read, so an error in
   the file has the number of the `include` line; its place in the line is
   given as the start, because the line the editor would show is not the
-  one that is wrong.
+  one that is wrong. The lines of the file are counted by themselves, and
+  that count goes to the editor at `&00EF` with the error: the status line
+  says *Syntax error: file line 3*. (`sbc` says the same with the file's
+  name.) An error that is only known when the file has ended, a block left
+  open or a label that is nowhere, has no such line.
 - An `include` in the file is error 25, a line of more than 255
   characters error 3, a file that cannot be read to its end error 29, and
   no such file error 21. An error anywhere closes the file.
@@ -174,7 +178,20 @@ a third more code.)
 
 That is 115 lines a second for each pass. In the Z80 emulator of the tests a
 pass over the game is 5.6 million T-states, which the 1.28 of
-[BENCHMARKS.md](BENCHMARKS.md) makes 90 frames: the two agree. A text that
+[BENCHMARKS.md](BENCHMARKS.md) makes 90 frames: the two agree.
+
+Since then expressions are read another way. Every operand used to go
+down through the nine levels of operators, and at each the token after it
+was looked for in that level's list: a seventh of the compiler's time,
+when the time was sampled. Now the level of a token is looked up once and
+kept with it, and an operator takes as its right side whatever binds
+tighter than itself. The code and the errors are the same, byte for byte
+and place for place: the tests' programs, and 2,000 more random programs,
+4,000 constant expressions and 200 programs of random expressions, went
+through both compilers again. `f6` on Star Catcher takes 86 frames in
+Caprice32 where it took 91; on the second game, which has more
+arithmetic, both passes take 26.0 million T-states in the emulator where
+they took 31.6, and `f6` 221 frames in Caprice32. A text that
 fills the 32K (1,043 lines, 32.9K compiled) would take 39 seconds by the same
 count; it was not run in Caprice32.
 
@@ -227,7 +244,8 @@ What the tests found, in the order they found it:
 - **In the emulator runs:** the routine that feeds keys to the editor
   (`make shot-ide`) was at `&A000`, which is now where the compiler keeps its
   trees. It moved to `&8800`; the first timings, taken before that, were
-  nonsense. The clipboard, which went up to `&A000`, now ends at `&9800`.
+  nonsense. The clipboard, which went up to `&A000`, then ended at `&9800`
+  (`&9700` now).
 - **In the new compiler:** nothing that got as far as a wrong byte. The
   programs of the suite, Star Catcher among them, came out the same the first
   time it assembled.
@@ -236,17 +254,24 @@ What the tests found, in the order they found it:
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file, and with one of 3K that has a sector that cannot be read.
-- The compiler's page has 1.7K left.
-- `include` was run on the CPC in Caprice32 with one file of seven lines.
-  How long the three readings of a long file take was not timed.
-- `CTRL-W` does not show a parameter or a `local` of a procedure, nor an
-  array of strings.
+- The compiler's page has 1.6K left.
+- `include` reads its file three times, a character at a time. In
+  Caprice32 a file of 5.2K (140 lines) added 6.3 seconds to `f6` and 12.8
+  to `f5`: 2.5 seconds for each K at every `f5`. Nearly all of it is
+  AMSDOS handing over characters one by one, as when the editor loads a
+  text; a file could be read whole only if it had a header, and then it
+  would no longer be a plain text.
+- With the keys of `make shot-ide` in memory at `&8800`, a program whose
+  names reach down that far takes the emulator run with it: an include of
+  40 procedures did (their names start 2K lower, below AMSDOS's buffer),
+  one of 24 did not. Nothing is at `&8800` when a person types.
 - RASM 3.2.5 would not assemble `cp '='` at one place of
   `src/compiler/nodes.asm` once the file had grown (*invalid expression*,
   with a different stray character each run); the character is written as
   the number 61 there. The cause was not found.
-- The compiler is not fast: 115 lines a second. Most of it goes in finding
-  names and in writing the code a byte at a time.
+- The compiler is not fast: some 120 lines a second. Its time is spread
+  thin, with no one place that takes a tenth of it any more: reading the
+  line, finding names, writing the code a byte at a time.
 - Only the bytes of the runtime a program uses were to be written by `f9`
   (M6). They are all written: the runtime is at a fixed place below the
   program, so leaving parts of it out would not make the file shorter.

@@ -46,7 +46,7 @@ RT_GFX          equ RT_SPRITE_TABLE-112      ; work area of the graphics routine
 RT_LINES        equ RT_GFX-400          ; the address of each of the 200 screen lines
 RT_STR_TMP      equ RT_LINES-256        ; 256 bytes: the string LEFT$, RIGHT$ and MID$ give
 RT_TIMERS       equ RT_STR_TMP-64       ; the timers of EVERY and AFTER (timers.asm)
-RT_SND_SIZE   equ 160
+RT_SND_SIZE   equ 196
 RT_SND_AREA        equ RT_TIMERS-RT_SND_SIZE     ; voices, envelopes, the chip's registers (sound.asm)
 RUNTIME_LIMIT   equ RT_SND_AREA            ; the code of the runtime ends below this
 

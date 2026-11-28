@@ -28,6 +28,13 @@ Notes, with spaces wherever wanted:
     n5  n0          noise of period 1 to 31 with the tone; none
     x5              noise alone
     s-4  s0         the period changes by so much every frame; no longer
+    p47  p0         an arpeggio: the note, 4 semitones up, 7 up, a frame
+                    each, round and round (two digits, 0 to f); none
+    w42  w0         a vibrato: how fast (1 to f: 4 is six times a second)
+                    and how wide (1 to 4); none
+    h10,400         the chip's own envelope gives the volume: its shape
+                    (0 to 15) and its period (1 to 65535). It starts again
+                    with every note. A volume (v12) ends it
     t6              frames in a sixteenth, from here on in this channel
     |               nothing: for the eye
 """
@@ -36,7 +43,8 @@ import sys
 
 STEPS = {1: 16, 2: 8, 4: 4, 8: 2, 16: 1}
 SEMITONE = {'c': 0, 'd': 2, 'e': 4, 'f': 5, 'g': 7, 'a': 9, 'b': 11}
-TOKEN = re.compile(r'\s*(?:([a-gr])([#+-]?)(\d*)(\.?)|([lov@nxt])(\d+)|s([+-]?\d+)|([<>|]))')
+TOKEN = re.compile(r'\s*(?:([a-gr])([#+-]?)(\d*)(\.?)|([lov@nxt])(\d+)|s([+-]?\d+)|([<>|])'
+                   r'|p([0-9a-f]{1,2})|w([0-9a-f]{1,2})|h(\d+),(\d+))')
 
 
 class MusicError(Exception):
@@ -67,7 +75,7 @@ class Channel:
             if not match:
                 raise MusicError('%s: cannot read: %s' % (where, text[at:].strip()[:12]))
             at = match.end()
-            note, shift, number, dot, command, value, slide, sign = match.groups()
+            note, shift, number, dot, command, value, slide, sign, chord, wobble, shape, period = match.groups()
             if note == 'r':
                 if shift:
                     raise MusicError('%s: a rest is neither sharp nor flat' % where)
@@ -100,6 +108,24 @@ class Channel:
                 if not -2048 <= value <= 2047:
                     raise MusicError('%s: a slide from -2048 to 2047' % where)
                 self.data += bytes([0xA2, value & 255, (value >> 8) & 255])
+            elif chord is not None:
+                if len(chord) == 1 and chord != '0':
+                    raise MusicError('%s: an arpeggio has two digits: p47' % where)
+                self.data += bytes([0xA4, int(chord, 16)])
+            elif wobble is not None:
+                if wobble in ('0', '00'):
+                    self.data += bytes([0xA5, 0])
+                else:
+                    fast, wide = (int(digit, 16) for digit in wobble.rjust(2, '0'))
+                    if not fast or not 1 <= wide <= 4:
+                        raise MusicError('%s: a vibrato is how fast, 1 to f, and how wide, 1 to 4: w42' % where)
+                    self.data += bytes([0xA5, fast << 4 | wide - 1])
+            elif shape is not None:
+                shape, period = int(shape), int(period)
+                if shape > 15 or not 1 <= period <= 65535:
+                    raise MusicError('%s: an envelope of the chip: a shape from 0 to 15, a period from 1 to 65535'
+                                     % where)
+                self.data += bytes([0xA6, shape, period & 255, period >> 8])
             elif sign in '<>':
                 self.octave += 1 if sign == '>' else -1
                 if not 1 <= self.octave <= 8:

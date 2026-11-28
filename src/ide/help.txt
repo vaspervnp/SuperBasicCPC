@@ -9,6 +9,8 @@
  DEL                 delete backwards
  CLR                 delete forwards
  CTRL-D              delete the line
+ CTRL-Z              the line as it was,
+                     or back from CTRL-D
  CTRL-O              type over or insert
 
  COPY    mark a block from this line;
@@ -24,7 +26,8 @@
  Files, finding, running
 
  f0  80 columns, or 40 with colours
- f1  these pages
+ f1  these pages; on a word of the
+     language, the page that has it
  f2  save           f3  load
  f4  catalogue      CTRL-N  new text
 
@@ -41,7 +44,7 @@
  f9  build a file that RUN" starts
  ESC stops a program that runs
  CTRL-W  what a variable holds after
-         a run
+         a run: x  t(3)  n$(2)  proc.x
 
  The language is on the next pages.
 ----

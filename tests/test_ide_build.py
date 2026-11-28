@@ -64,11 +64,12 @@ class Build(unittest.TestCase):
         self.assertIsNone(ide.reading)
 
     def test_an_error_in_a_file_that_is_included(self):
-        """The cursor cannot go into the file: it goes to the INCLUDE."""
+        """The cursor cannot go into the file: it goes to the INCLUDE, and
+        the status line says which line of the file it is."""
         ide = editor('a = 1', 'include "WRONG.SB"', 'print a')
         ide.files['WRONG.SB'] = b'a = 1\r\n  b = = 2\r\n\x1a'
         ide.type(F6, LOOK)
-        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Syntax error')
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Syntax error: file line 2')
         ide.type('#', LOOK)
         self.assertEqual(ide.looks[-1][1].rstrip(), '#include "WRONG.SB"')
         self.assertIsNone(ide.reading)                  # and the file was let go
@@ -152,6 +153,39 @@ class Values(unittest.TestCase):
         self.assertEqual(self.ask(ide, 't'), ' Not that many subscripts.')
         self.assertEqual(self.ask(ide, 't(4)'), ' Subscript out of range.')
         self.assertEqual(self.ask(ide, 'm(3, 0)'), ' Subscript out of range.')
+
+    def test_what_a_procedure_keeps_and_arrays_of_strings(self):
+        """A parameter or a LOCAL is asked for as proc.name; an element of
+        an array of strings as any other."""
+        ide = editor('dim n$(3) * 6, w$(2)', 'total = 5 : count = 77',
+                     'n$(0) = "zero" : n$(2) = "two" : n$(3) = "three!" : w$(1) = "a longer one"',
+                     'add 3, 2.5, "x"', 'twice 20', 'end',
+                     'proc add(n, f!, s$)', '  local count', '  local byte flag', '  local dim part(2)',
+                     '  count = n * 10 : flag = 200 : part(2) = -9 : total = total + n', 'endproc',
+                     'proc twice(n)', '  local w$', '  w$ = "mine" : n = n * 2', 'endproc')
+        ide.type(F5, ' ')
+        self.assertEqual(self.ask(ide, 'total'), ' total = 8')
+        self.assertEqual(self.ask(ide, 'count'), ' count = 77')                 # the program's own
+        self.assertEqual(self.ask(ide, 'add.count'), ' add.count = 30')         # and the procedure's
+        self.assertEqual(self.ask(ide, 'add.n'), ' add.n = 3')
+        self.assertEqual(self.ask(ide, 'ADD.f!'), ' ADD.f! = 2.5')
+        self.assertEqual(self.ask(ide, 'add.s$'), ' add.s$ = "x"')
+        self.assertEqual(self.ask(ide, 'add.flag'), ' add.flag = 200')
+        self.assertEqual(self.ask(ide, 'add.part(2)'), ' add.part(2) = -9')
+        self.assertEqual(self.ask(ide, 'add.part(3)'), ' Subscript out of range.')
+        self.assertEqual(self.ask(ide, 'twice.n'), ' twice.n = 40')
+        self.assertEqual(self.ask(ide, 'twice.w$'), ' twice.w$ = "mine"')
+        self.assertEqual(self.ask(ide, 'twice.total'), ' twice.total = 8')      # what the procedure sees
+        for wrong in ('n', 'flag', 'nobody.n', 'total.n', '.n', 'add.', 'add.nothing', 'add'):
+            self.assertEqual(self.ask(ide, wrong), ' The program has no such name.', wrong)
+        self.assertEqual(self.ask(ide, 'n$(0)'), ' n$(0) = "zero"')
+        self.assertEqual(self.ask(ide, 'n$(1)'), ' n$(1) = ""')
+        self.assertEqual(self.ask(ide, 'n$(2)'), ' n$(2) = "two"')
+        self.assertEqual(self.ask(ide, 'n$(3)'), ' n$(3) = "three!"')
+        self.assertEqual(self.ask(ide, 'w$(1)'), ' w$(1) = "a longer one"')
+        self.assertEqual(self.ask(ide, 'n$(4)'), ' Subscript out of range.')
+        self.assertEqual(self.ask(ide, 'n$'), ' Not that many subscripts.')
+        self.assertEqual(self.ask(ide, 'n$(1, 1)'), ' Not that many subscripts.')
 
     def test_values_where_it_stopped(self):
         ide = editor('dim t(3)', 'for i = 0 to 9', 't(i) = i * 2', 'next')

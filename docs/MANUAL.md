@@ -41,11 +41,12 @@ RUN"SB
 | `FIRST.SB` | The program of the guide |
 | `STARCAT.SB`, `GLIMMER.SB`, `STYPE.SB` | Three whole games |
 | `PROCS.SB`, `SOUND.SB`, `SCROLL.SB`, `M1DEMO.SB` | Small programs that show one thing each |
+| `DRIFT.SB` | Lights that move a pixel at a time on two screens, their shapes kept in the second 64K (`preshift`, `flip`, `bank`). Build it with `f9` and `RUN"DRIFT`: run with `f5` it stops at its first `bank` |
 | `INCBIN.SB`, `SHAPE.BIN` | A program that takes a file of the disc into itself, and that file |
 | `STARCAT.BIN`, `GLIMMER.BIN`, `STYPE.BIN` | The three games as `f9` builds them: `RUN"STARCAT`, `RUN"GLIMMER` and `RUN"STYPE` start them from BASIC, with no editor |
 | `BENCH.SB`, `BENCH.BAS` | The benchmark of [BENCHMARKS.md](BENCHMARKS.md) in SuperBasic, and the same in Locomotive BASIC: `RUN"BENCH` |
 
-The disc has 23K free: a program can be worked on and built there. To
+The disc has 17K free: a program can be worked on and built there. To
 work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
 `SBCP.BIN` to it. They are read once, when the editor starts.
 
@@ -75,8 +76,9 @@ The keys used most:
 | `RETURN` | A new line, starting under the first character of this one |
 | `DEL`, `CLR` | Delete backwards, forwards |
 | `CTRL-D` | Delete the line |
+| `CTRL-Z` | The line as it was; or the line `CTRL-D` took, back again |
 | `COPY`, then `COPY` or `CTRL-X`; `CTRL-V` | Mark lines, and copy or cut them; paste |
-| `f1` | Help: the keys, then the language. A key goes on, cursor up goes back, `ESC` leaves |
+| `f1` | Help: the keys, then the language. On a word of the language, the page that has it. A key goes on, cursor up goes back, `ESC` leaves |
 | `f2`, `f3`, `f4` | Save, load, the disc's catalogue |
 | `f5`, `f6`, `f9` | Compile and run; look for errors only; build to disc |
 | `f7` | The list of labels: choose one and go there |
@@ -96,8 +98,10 @@ All of them are in [EDITOR.md](EDITOR.md).
 - **A line holds up to 255 characters,** but one that is longer than the
   screen is wide is awkward to read: 80 columns in the mode the editor
   starts in, 40 after `f0`.
-- **There is no undo.** `CTRL-X` with nothing marked cuts the line the
-  cursor is on, and `CTRL-V` puts it back: that is the nearest thing.
+- **`CTRL-Z` undoes one thing.** If the cursor's line was changed since
+  the cursor came to it, it is as it was again; if not, the line that
+  `CTRL-D` deleted last comes back where it was. Nothing else is undone:
+  not a line that was split or joined, not a paste, not a replace.
 - **The text has 32,000 bytes** in its stored form, in which a keyword is
   one byte: about a thousand lines.
 
@@ -129,8 +133,8 @@ count: it was not timed).
   | *Banks 1 to 4 hold the editor* | `bank` with one of the four banks the editor, the compiler and the text live in. Built with `f9` the program has them |
 
 - **`CTRL-W` after a run** asks for the name of a variable and shows what
-  it held: `x`, `t(3)`, `m(1,2)`. Not a parameter or a `local` of a
-  procedure, nor an array of strings.
+  it held: `x`, `t(3)`, `m(1,2)`, `n$(2)`. A parameter or a `local` of a
+  procedure is asked for with the procedure's name: `move.dx`.
 
 The checks cost room and time: a checked program is a third to a half
 longer, and somewhat slower. The second game still keeps its 50 turns a
@@ -198,10 +202,11 @@ A program may be in several files: a line `include "PART.SB"` stands for
 the lines of that file, which the compiler reads from the disc when it
 comes to the line. The file is a text like any other, written and saved
 in the editor; the text that has the `include` lines is the one to have
-in the editor for `f5`. Three things to know: a mistake in a file is
-shown at the line of its `include`, not in the file; the disc is read
-three times over at each `f5` or `f6`, a character at a time (not timed
-yet; by the figures above, some seconds for each K of the file); and the
+in the editor for `f5`. Three things to know: a mistake in a file takes
+the cursor to the line of its `include`, and the status line says which
+line of the file it is (*Syntax error: file line 12*); the disc is read
+three times over at each `f5`, a character at a time, which in Caprice32
+came to 2.5 seconds for each K of the file (half that for `f6`); and the
 disc with the files must be in the drive.
 
 ## 7. Working on a PC
@@ -247,7 +252,9 @@ on the screen says so: the game is only slower.
   they are worked with in about half the time.
 - **Spread the work.** What happens rarely need not happen in one turn: a
   figure of the score now and the next one a turn later.
-- **Ask only when it can matter.** `collide` and `key` are not free.
+- **Ask only when it can matter.** `collide` is not free. (`key` and `joy`
+  read the keyboard themselves and take half what they did: under a
+  hundredth of a frame.)
 - **Small sprites.** A sprite of 16 by 16 pixels in mode 0 takes almost a
   quarter of a frame: with four of them there is no room left for the
   turn's work.
@@ -326,13 +333,15 @@ and all of it on a real drive.
 
 ## 11. What is not there
 
-- Undo; a direct mode; floating point.
-- A file that is included including another; an error shown inside an
-  included file.
+- Undo of more than a line (`CTRL-Z`, section 3); a direct mode; floating
+  point.
+- A file that is included including another (AMSDOS reads one file at a
+  time); the cursor inside an included file.
 - `flip` together with `scroll`, and `flip` in a program of more than 7K.
 - Pictures without a mask placed to the pixel: `preshift` is for masked
   ones.
-- A tracker's samples and effects: `tools/sbmod.py` takes the notes of a
-  module, and the sounds are envelopes ([SOUND.md](SOUND.md)).
+- A tracker's samples: `tools/sbmod.py` takes the notes of a module, an
+  arpeggio and a vibrato on the row of a note, and the sounds are
+  envelopes ([SOUND.md](SOUND.md)).
 - A real CPC. Everything was done in emulators, without sound: nobody has
   heard the music.

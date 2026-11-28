@@ -26,13 +26,14 @@ machine.
 | `CLR` | Delete the character under the cursor; at the end of a line, join the next one to it |
 | `TAB` | Spaces to the next even column |
 | `CTRL-D` | Delete the line |
+| `CTRL-Z` | The cursor's line as it was when the cursor came to it, if it was changed since; else the line `CTRL-D` took last, back where it was. No more than that |
 | `CTRL-O` | Type over what is there, or insert (the status line says `OVER`) |
 | `COPY` | Start marking a block at this line; with a block marked, copy it |
 | `CTRL-X` | Cut the marked lines, or the cursor's line if none are |
 | `CTRL-V` | Paste what was copied or cut, before the cursor's line |
 | `ESC` | Stop marking |
 | `f0` | 80 columns (mode 2), or 40 columns with colours (mode 1) |
-| `f1` | Help: these keys, then the language (below) |
+| `f1` | Help: these keys, then the language (below). With the cursor in a word of the language, or just after one, the card that tells of it comes first |
 | `f2`, `f3` | Save, load. The name is asked for; `ESC` leaves the question |
 | `f4` | The disc's catalogue |
 | `CTRL-N` | A new, empty text |
@@ -45,7 +46,7 @@ machine.
 | `f5` | Compile the program and run it, with its checks. When it ends its screen stays until a key is pressed. `ESC` stops it, and so does a fault (a subscript out of range, a division by zero, no `DATA` left, a full stack): the cursor is then on the line it was at, and the status line says why |
 | `f6` | Look for errors only: the status line says how long the program is |
 | `f9` | Build: the name is asked for (`.BIN` is added to one with no ending), and the program is written to the disc with the runtime, as one file that `RUN"NAME` starts. It has none of the checks |
-| `CTRL-W` | After a run: what a variable of the program holds (not a parameter or a `local` of a procedure, nor an array of strings). The name is asked for; an element of an array is `t(3)` or `m(1,2)`, with numbers. Not after *Stack full*, nor if the program took so much memory as it ran that the compiler's list of names was written over |
+| `CTRL-W` | After a run: what a variable of the program holds. The name is asked for; an element of an array is `t(3)`, `m(1,2)` or `n$(2)`, with numbers; a parameter or a `local` of a procedure is `proc.name`. Not after *Stack full*, nor if the program took so much memory as it ran that the compiler's list of names was written over |
 
 A block is whole lines. What is copied or cut stays in the clipboard until
 the next copy or cut.
@@ -74,7 +75,7 @@ pairs replaced: the two bytes met most often next to each other become one
 new byte, again and again, until all 256 are in use. A byte of the stored
 help is then the end of a card (0), the end of a line (1), a character (2
 to 96) or a pair (97 to 255), each half of which may be a pair again; the
-deepest goes six down. The 5.7K of the ten cards take 3.2K that way, table
+deepest goes six down. The 5.9K of the ten cards take 3.2K that way, table
 and all, and the routine that unfolds them is 48 bytes.
 
 The tests go through every card in both widths and compare the screen
@@ -222,8 +223,9 @@ repeats 25 times a second, is kept up with.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 0, `&4000` | 12.5K | The editor's code and tables; 3.2K of it is the help |
-| after it | 3.3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
+| Extra page 0, `&4000` | 13.0K | The editor's code and tables; 3.3K of it is the help |
+| after it | 1.3K | Its variables: the open line, a line on its way to the screen, the labels |
+| the last 1K of the page | 1K | The shapes of the characters 32 to 127, copied from the ROM, and how each character of a line is to be drawn |
 | Extra pages 2, 3 | 32K | The text |
 | Extra page 1, `&4000` | 14.3K | The compiler and its variables ([COMPILER.md](COMPILER.md)) |
 | `&0080`–`&00DF` | 96 | The routines of the system page |
@@ -231,10 +233,14 @@ repeats 25 times a second, is kept up with.
 | `&2200`–`&22FF` | 256 | The stored form of the open line |
 | `&2300`–`&23FF` | 256 | A stored line on its way to or from the text |
 | `&2400`–`&2BFF` | 2K | AMSDOS's buffer while a file is open |
-| `&2C00`–`&97FF` | 27K | The clipboard |
+| `&2C00`–`&96FF` | 26.7K | The clipboard |
+| `&9700`–`&97FF` | 256 | The line `CTRL-D` took last, for `CTRL-Z` |
 | the 4.6K below the top of free memory | | The stack; while the compiler runs, its tokens and trees below it |
 
-The editor takes all of its 16K page but 191 bytes. `&1E20`–`&23FF` belongs to the
+The editor's page has 703 bytes left. It had 191 until the shapes of the
+characters above 127 were no longer kept in it: such a character is rare
+in a program, and its shape is fetched from the ROM when it is drawn.
+`&1DFC`–`&23FF` belongs to the
 runtime of a running program, which sets it up again each time it starts.
 The clipboard lies where a compiled program does: `f5` and `f9` empty it
 (`f6` does not).
@@ -263,6 +269,9 @@ writes over it.
 - Files are read and written a character at a time.
 - The firmware's own messages about a disc ("Retry, Ignore or Cancel?") are
   written over the screen; the editor draws everything again afterwards.
-- There is no undo.
-- `f1` does not look at the word under the cursor: the help always starts
-  at its first card.
+- Undo is the one line of `CTRL-Z`: the cursor's line as it was, or the
+  last line that `CTRL-D` took. A split, a join, a paste and a replace
+  are not undone, and what `CTRL-Z` did is not either. An undo of every
+  step would have each change of the text written down as it is made; the
+  editor changes the text in a dozen places, and that was not rewritten.
+  Compiling, loading and a new text forget the line that was deleted.

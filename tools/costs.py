@@ -149,6 +149,8 @@ GRAPHICS = [
     ('tile 6, 9, 1  (4 by 8 bytes)', 'tileset @big, 4, 8', 'tile 6, 9, 1'),
     ('sprite 1, @small, x, y', 'x = 40 : y = 50', 'sprite 1, @small, x, y'),
     ('c = collide(0, 1)', 'sprite 0, @big, 40, 50 : sprite 1, @small, 44, 52', 'c = collide(0, 1)'),
+    ('c = key(KEY_Z)', '', 'c = key(KEY_Z)'),
+    ('c = joy(0)', '', 'c = joy(0)'),
 ]
 
 

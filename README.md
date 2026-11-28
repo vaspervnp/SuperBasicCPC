@@ -12,8 +12,8 @@ Z80 code.
 > joystick, sound, fixed point). The first game,
 > [examples/starcatch.sb](examples/starcatch.sb), keeps 50 turns a second in
 > Caprice32, and compiles there in under four seconds. Over nine small
-> benchmarks compiled code runs 30 times faster than Locomotive BASIC with
-> integer variables, from 5 to 60 times
+> benchmarks compiled code runs 31 times faster than Locomotive BASIC with
+> integer variables, from 6 to 60 times
 > ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). `f9` writes the game to the disc
 > as one file that `RUN"NAME` starts, and a program run from the editor is
 > checked: a subscript out of range takes the cursor to its line. The larger
@@ -28,7 +28,11 @@ Z80 code.
 > four times as fast as the firmware; `preshift` gives sprites at any pixel,
 > `flip` a second screen to draw on, `bank` the memory beyond 64K,
 > `include` a program in several files, and `tools/sbmod.py` reads the
-> notes of a tracker's module.
+> notes of a tracker's module. [examples/drift.sb](examples/drift.sb) uses
+> the first three together. After that came a round of loose ends: notes
+> with an arpeggio, a vibrato or the chip's own envelope, a division and a
+> `key` that take less time, a compiler a little faster, `CTRL-Z` and help
+> at a word in the editor ([MILESTONES.md](MILESTONES.md), at its end).
 > Nothing has been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
@@ -117,6 +121,16 @@ up to keep a frame for a turn, and what the beam of the screen asked for,
 is in [docs/LANGUAGE.md](docs/LANGUAGE.md), section 7.
 
 ![S-Type in Caprice32](docs/img/stype.png)
+
+And one small program for what the games do not use,
+[examples/drift.sb](examples/drift.sb), `DRIFT.SB` on the disc: five lights
+that move a pixel at a time (`preshift`), drawn where nobody sees them and
+then shown (`flip`), their three shapes kept in the second 64K (`bank`).
+Built with `f9` it takes 1,500 frames for 1,500 turns in Caprice32; run
+with `f5` it stops at its first `bank`, because that memory is the
+editor's while the editor is there.
+
+![Drift in Caprice32](docs/img/drift.png)
 
 ## Goals
 
@@ -235,7 +249,10 @@ things take.
   faster compilation, keywords shown uniformly
   ([docs/TOKENS.md](docs/TOKENS.md)).
 - On a compile or run-time error the cursor goes to the place at fault, with
-  the message on the status line. `CTRL-W` then shows what a variable holds.
+  the message on the status line. `CTRL-W` then shows what a variable holds,
+  a procedure's own among them (`move.dx`).
+- `CTRL-Z` puts a line back as it was, or brings back the line that was
+  just deleted; `f1` on a word of the language opens the help at it.
 
 The function keys (numeric keypad `f0`–`f9`):
 
@@ -314,7 +331,7 @@ it out ([docs/CODEGEN.md](docs/CODEGEN.md), section 12).
 
 The findings behind this map, and what is still unmeasured, are in
 [docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` and the
-program at `&2400`: the runtime is 6.6K, and its tables lie in the last
+program at `&2400`: the runtime is 7.1K, and its tables lie in the last
 1.5K below the program. (Until the end of M7 the program started at `&2000`;
 the text printer needed the room.)
 
@@ -324,7 +341,7 @@ The base 64K (the same layout from the editor and in a stand-alone binary):
 |---|---|
 | `&0000–&003F` | RST vectors (firmware) |
 | `&0040–&00FF` | System page: bank switching, system variables |
-| `&0100–&23FF` | Runtime library (6.6K), its tables at the end |
+| `&0100–&23FF` | Runtime library (7.1K), its tables at the end |
 | `&2400– →` | The compiled program, then its variables and arrays |
 | `← –&ABD0` | Stack, growing down |
 | `&ABD1–&ABFB` | The frame counter and what the firmware needs to keep it; the routine that reads the shape of a character from the ROM |
@@ -424,9 +441,10 @@ SuperBasicCPC/
 
 Decisions to be closed by measuring, not on paper:
 
-1. **Division of two variables** is the one slow operation: 5 times
-   Locomotive BASIC where the rest is 15 to 57. A faster routine, or dividing
-   by more constants in line, is worth trying when a game needs it.
+1. **Division of two variables** is the one slow operation: 6 times
+   Locomotive BASIC where the rest is 15 to 60. It takes eight steps where
+   the quotient is below 256 and sixteen otherwise; dividing by more
+   constants in line is worth trying when a game needs it.
 2. **Does the IDE fit in two banks?** The editor takes 11.5K of its 16K. The
    other 16K is for the compiler together with its symbol table: if that does
    not fit, the room for source shrinks or a memory expansion is required.

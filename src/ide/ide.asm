@@ -20,7 +20,9 @@ IDE_END         equ #8000
 ; Buffers in base memory, outside the window (shared.inc has XBUF and KEPT).
 FILE_BUFFER     equ PROGRAM_START       ; 2K for AMSDOS while a file is open
 CLIPBOARD       equ PROGRAM_START+#800  ; the lines cut or copied, up to CLIP_END:
-CLIP_END        equ #9800       ; above it the compiler keeps its tokens and trees
+CLIP_END        equ #9700
+U_LINE          equ CLIP_END    ; 256 bytes: the line CTRL-D took last, for CTRL-Z.
+                                ; Above them the compiler keeps its tokens and trees
 
 NV_MOST         equ 128         ; labels the list of labels holds
 
@@ -53,9 +55,15 @@ ide_code_end:
 ide_vars:
         include 'ide/vars.inc'
 ide_vars_end:
-        align 256
-sc_font:        defs 224*8      ; the matrices of characters 32 to 255
-d_cls:          defs 256        ; for each character of a line of text, how it is drawn
+; What must lie on a page of its own is at the end of the bank, so that
+; the code can grow up to it without jumping a page.
+IDE_PAGES       equ IDE_END-#408
+        assert ide_vars_end<=IDE_PAGES
+        org IDE_PAGES
+sc_shape:       defs 8          ; the matrix of a character above 127, while it is drawn
+sc_font:        defs 96*8       ; the matrices of characters 32 to 127: three pages
+d_cls:          defs 256        ; for each character of a line of text, how it is drawn: a page
 ide_bank_end:
+        assert (sc_font&255)==0 && (d_cls&255)==0
         code
         assert ide_bank_end<=IDE_END

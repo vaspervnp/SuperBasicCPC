@@ -21,40 +21,47 @@ c_expression:
         ld (c_depth),a
         ret
 
-; The operators of each level, the loosest first.
-c_levels:
-        defw cl_xor,cl_or,cl_and,cl_none,cl_relations,cl_shifts,cl_sums,cl_mod,cl_products
-cl_xor:         defb TK_XOR,0
-cl_or:          defb TK_OR,0
-cl_and:         defb TK_AND,0
-cl_relations:   defb '=',TK_NE,'<','>',TK_LE,TK_GE
-cl_none:        defb 0
-cl_shifts:      defb TK_SHL,TK_SHR,0
-cl_sums:        defb '+','-',0
-cl_mod:         defb TK_MOD,0
-cl_products:    defb '*','/',0
+; The operators and the level of each: 0 is the loosest. The ones met
+; most come first, and before them what most often ends an operand and
+; is no operator.
+c_op_levels:
+        defb ',',#FE,')',#FE,':',#FE
+        defb '+',6,'-',6,'=',4,'*',8,'<',4,'>',4,'/',8
+        defb TK_AND,2,TK_OR,1,TK_NE,4,TK_LE,4,TK_GE,4
+        defb TK_MOD,7,TK_SHL,5,TK_SHR,5,TK_XOR,0,0
 LEVELS          equ 9
 LEVEL_NOT       equ 3
 
 ; c_binary: the operations of level A and tighter.
 ; Out: HL = the tree
 c_binary:
-        cp LEVELS
-        jp z,c_unary
-        cp LEVEL_NOT
-        jr z,cb_not
-        push af
-        inc a
-        call c_binary
+        push af                 ; the level asked for
+        cp LEVEL_NOT+1
+        jr nc,cb_first
+        call cb_not             ; NOTs, and what they are done to: all that binds tighter
+        jr cb_more
+cb_first:
+        call c_unary
+; An operator of that level or a tighter one takes what was read as its
+; left side, and as its right side all that binds tighter than itself.
+; (Each level is not gone through for each operand: that took a fifth of
+; the compiler's time.)
 cb_more:
-        pop af
-        push af
-        call c_level_op
+        ld a,(iy+K_KIND)
+        cp K_SYM
         jr nz,cb_done
+        ld a,(iy+K_VALUE+1)
+        cp #FF
+        call z,clo_find         ; its level: found once, kept with the token
+        cp #FE
+        jr z,cb_done            ; no operator
+        pop bc
+        push bc                 ; B = the level asked for
+        cp b
+        jr c,cb_done            ; looser: it belongs to whoever asked
+        ld c,(iy+K_VALUE)
         ld b,(iy+K_POS)
         call c_advance
-        pop af
-        push af
         push hl
         push bc
         inc a
@@ -116,34 +123,28 @@ cu_operand:
         ld a,'-'
         jr cb_apply
 
-; Z if the token is an operator of level A: then C = it.
-; Destroys: AF, C, DE
-c_level_op:
+; The level of the symbol at IY as an operator, or #FE: looked up, and
+; kept with the token.
+; Out: A = it
+; Destroys: F, C
+clo_find:
         push hl
-        ld e,a
-        ld d,0
-        ld hl,c_levels
-        add hl,de
-        add hl,de
-        ld a,(hl)
-        inc hl
-        ld h,(hl)
-        ld l,a
-        ld a,(iy+K_KIND)
-        cp K_SYM
-        jr nz,clo_done
         ld c,(iy+K_VALUE)
+        ld hl,c_op_levels
 clo_look:
         ld a,(hl)
-        or a
-        jr z,clo_no
-        cp c
-        jr z,clo_done
         inc hl
-        jr clo_look
-clo_no:
-        inc a
-clo_done:
+        or a
+        jr z,clo_none
+        cp c
+        ld a,(hl)
+        inc hl
+        jr nz,clo_look
+        jr clo_found
+clo_none:
+        ld a,#FE                ; no operator
+clo_found:
+        ld (iy+K_VALUE+1),a
         pop hl
         ret
 

@@ -15,6 +15,7 @@
 ; Destroys: HL
 t_new:
         ld hl,0
+        ld (u_have),hl          ; and no line to bring back
         ld (t_gap),hl
         ld (t_lines),hl
         ld hl,TEXT_SIZE

@@ -157,6 +157,95 @@ PERIOD = {'C-1': 856, 'D-1': 762, 'E-1': 678, 'G-1': 570, 'A-1': 508, 'C-2': 428
           'F-2': 320, 'G-2': 285, 'A-2': 254, 'C-3': 214, 'A#2': 240}
 
 
+def tune(text, count):
+    """A tune written as text, played for so many frames."""
+    return play('music @t\n' + frames(count) + 'end\n' + sbmusic.source(sbmusic.convert(text)))
+
+
+def tones(writes):
+    """-> for each frame the period channel A was given, or None."""
+    out, high = [], 0
+    for written in writes:
+        low = [value for register, value in written if register == 0]
+        up = [value for register, value in written if register == 1]
+        if up:
+            high = up[-1]
+        out.append(low[-1] | high << 8 if low else None)
+    return out
+
+
+class Effects(unittest.TestCase):
+    """What a note does besides sounding: an arpeggio, a vibrato, the
+    chip's own envelope."""
+
+    def test_an_arpeggio_goes_round_three_notes(self):
+        writes = tune('tune t\nonce\ntempo 3\na: p47 o4 c4 p0 c8\n', 20)
+        c, e, g = 239, 190, 160
+        self.assertEqual(tones(writes)[:13], [c, e, g] * 4 + [c])       # then the note itself, with no arpeggio
+        self.assertEqual(tones(writes)[13:18], [None] * 5)
+        self.assertEqual(writes[18], [(7, 63), (8, 0)])
+
+    def test_an_arpeggio_starts_again_with_each_note_and_stops_at_the_top(self):
+        writes = tune('tune t\nonce\ntempo 2\na: pc0 o4 c16 d16 o8 b16\n', 8)
+        self.assertEqual(tones(writes)[:6], [239, 119, 213, 106, 8, None])       # an octave up; B8 has nothing above it
+
+    def test_a_vibrato_goes_round_the_note(self):
+        """Down in pitch, back, up, back: eight places, 32 over its speed
+        frames to go round. As wide as a part of the period: here a 128th."""
+        writes = tune('tune t\nonce\ntempo 4\na: w42 o2 c4 w0 c16\n', 22)
+        note, wide = 956, 956 >> 7
+        round_ = [note + wide // 2, note + wide, note + wide // 2, note,
+                  note - wide // 2, note - wide, note - wide // 2, note]
+        self.assertEqual(tones(writes)[:16], round_ * 2)
+        self.assertEqual(tones(writes)[16:20], [None] * 4)              # the note with no vibrato: where it was
+
+    def test_how_fast_and_how_wide(self):
+        for fast, wide in ((1, 1), (2, 4), (8, 3), (15, 2)):
+            writes = tune('tune t\nonce\ntempo 16\na: w%x%d o2 c1 c1\n' % (fast, wide), 64)
+            heard, last = [], 956
+            for tone in tones(writes):
+                last = tone if tone is not None else last
+                heard.append(last)
+            most = 956 >> (9 - wide)
+            self.assertEqual((max(heard) - 956, 956 - min(heard)), (most, most), (fast, wide))
+            position, want = 0, []
+            for _ in range(64):
+                position = (position + fast) & 255
+                place = position >> 2 & 7
+                size = 0 if place & 3 == 0 else most if place & 3 == 2 else most // 2
+                want.append(956 - size if place & 4 else 956 + size)
+            self.assertEqual(heard, want, (fast, wide))
+
+    def test_the_chips_own_envelope(self):
+        """Its shape and period are given once; the volume register says
+        that the envelope is to be used; the shape is written again with
+        every note, which starts it again. A volume ends it."""
+        writes = tune('tune t\nonce\ntempo 2\na: h10,400 o3 c8 c8 v9 c8 r8\n', 14)
+        self.assertEqual(writes[0], [(0, 222), (1, 1), (7, 62), (8, 16), (11, 144), (12, 1), (13, 10)])
+        self.assertEqual(writes[4], [(13, 10)])
+        self.assertEqual(writes[8], [(8, 9)])
+        self.assertEqual(writes[12], [(7, 63), (8, 0)])
+        self.assertEqual([frame for number, frame in enumerate(writes) if number not in (0, 4, 8, 12)], [[]] * 10)
+
+    def test_a_sound_and_an_effect_have_none_of_it(self):
+        """SOUND after a tune with an arpeggio on the same voice of the
+        effects, and an effect that follows one with a vibrato."""
+        source = ('sfx 1, @one\n' + frames(4) + 'sound 1, 300, 10, 4\n' + frames(6)
+                  + 'sfx 1, @two\n' + frames(4) + 'end\n'
+                  + ':one\nbytes &A4, &47, &A5, &42, 37, 1, &FF\n:two\nbytes 37, 1, &FF\n')
+        heard = tones(play(source))
+        self.assertEqual(heard[4:10], [300, None, None, None, None, None])
+        self.assertEqual([tone for tone in heard[10:] if tone], [239])
+
+    def test_the_text(self):
+        data = sbmusic.convert('effect e\na: p47 c p0 w42 c w0 wf1 c h0,65535 c h15,1 c\n')[0][3]['a']
+        self.assertEqual(bytes(data), bytes([0xA4, 0x47, 37, 4, 0xA4, 0, 0xA5, 0x41, 37, 4, 0xA5, 0, 0xA5, 0xF0, 37, 4,
+                                             0xA6, 0, 255, 255, 37, 4, 0xA6, 15, 1, 0, 37, 4, 0xFF]))
+        for wrong in ('p4', 'w5', 'w05', 'w40', 'h16,1', 'h1,0', 'h1,65536', 'h1', 'pxy'):
+            with self.assertRaises(sbmusic.MusicError, msg=wrong):
+                sbmusic.convert('effect e\na: %s c\n' % wrong)
+
+
 def module(patterns, order, title='test tune', samples=((b'lead', 48), (b'bass', 64), (b'snare', 40))):
     """The bytes of a module: patterns of {(row, channel): (note, sample, effect, value)}."""
     data = bytearray(title.encode().ljust(20, b'\0'))
@@ -219,6 +308,20 @@ class Tracker(unittest.TestCase):
                 48: 284, 66: 134,                       # A3, A#4 at six
                 96: 239}                                # and round: C4 again
         self.assertEqual(tones, want)
+
+    def test_an_arpeggio_and_a_vibrato_on_the_row_of_a_note(self):
+        pattern = {(0, 0): ('C-2', 1, 0x0, 0x47), (4, 0): ('E-2', 1, 0x4, 0x82), (8, 0): ('G-2', 1, 0x4, 0x00),
+                   (12, 0): ('C-3', 1, 0, 0), (14, 0): (None, 0, 0x0, 0x37),    # on a row with no note: left out
+                   (16, 0): ('C-2', 1, 0x4, 0x8F), (63, 0): (None, 0, 0xB, 0)}
+        import sbmod
+        text = sbmod.convert(module([pattern], [0]), 'chord', channels=(1,))
+        notes = text.split('a: ')[1].split()
+        self.assertEqual(notes[:12], ['@1', 'v11', 'p47', 'o4', 'c4', 'p0', 'w42', 'e4', 'g4', 'w0', 'o5', 'c4'])
+        self.assertIn('w44', notes)                             # as fast as before, as wide as the chip goes
+        self.assertNotIn('p37', notes)
+        tune_ = sbmusic.source(sbmusic.convert(text))
+        heard = tones(play('env 1, 0, 0, 15, 0\nmusic @chord\n' + frames(40) + 'end\n' + tune_))
+        self.assertEqual(heard[:3], [239, 190, 160])            # the chord of the first note, a frame each
 
     def test_options_and_wrong_files(self):
         import sbmod

@@ -282,8 +282,6 @@ class Help(ToolCase):
         cards = sbhelp.cards()
         text = '\n'.join('\n'.join(card) for card in cards[2:])
         for keyword in sbtokens.KEYWORDS:
-            if keyword in ('bank', 'include'):                  # not in this version
-                continue
             self.assertRegex(text, r'(?<![a-z])' + re.escape(keyword) + r'(?![a-z$])', keyword)
         for name in sbcompiler.PREDEFINED:
             self.assertIn(name if name in ('true', 'false') else name.upper(), text)
@@ -294,6 +292,107 @@ class Help(ToolCase):
         self.assertEqual(list(m.peek('HP_TEXT', len(data))), data)
         self.assertEqual(list(m.peek('HP_PAIRS', 2 * len(pairs))), [code for pair in pairs for code in pair])
         self.assertLessEqual(sbhelp.depth(pairs), 16)           # four bytes of stack for each
+        where = sbhelp.where(cards)
+        self.assertNotIn(sbhelp.NO_CARD, [where[token - 0x80] for token in sbtokens.KEYWORDS.values()])
+        where += [sbhelp.NO_CARD] * (len(where) % 2)
+        self.assertEqual(list(m.peek('HP_WHERE', len(where) // 2)),
+                         [where[i] | where[i + 1] << 4 for i in range(0, len(where), 2)])
+
+    def test_at_a_keyword_the_help_starts_at_its_card(self):
+        """The word the cursor is in, or stands just after."""
+        cards = sbhelp.cards()
+        where = sbhelp.where(cards)
+
+        def card(word):
+            return where[sbtokens.KEYWORDS[word] - 0x80]
+
+        cases = (('flip', 0, 'flip'),                           # just after the word
+                 ('x = left$(a$, 2)', 8, 'left$'),              # on its $
+                 ('x = left$(a$, 2)', 11, 'left$'),             # in the middle of it
+                 ('x = left$(a$, 2)', 12, 'left$'),             # on its first letter
+                 ('print 1', 7, 'print'),                       # at the start of the line
+                 ('if a then sound 1, 2, 3', 9, 'sound'),
+                 ('  bank 0, 1, 2, 3, 4', 16, 'bank'),
+                 ('total = 5', 4, None),                        # a name of the program's
+                 ('x = 1 + 2', 3, None),
+                 ('', 0, None))
+        for wide in (True, False):
+            for line, back, word in cases:
+                m = self.m
+                m.type(CTRL_DOWN, RETURN)
+                if line:
+                    m.type(line)
+                m.type(*[LEFT] * back, F1, LOOK, ESC)
+                want = card(word) if word else 0
+                if wide:
+                    want &= ~1
+                self.assertEqual(m.looks[-1][0][:40].strip(), cards[want][0].strip(), (line, back, wide))
+            self.m.type(F0)                                     # and again in 40 columns: one card, any number
+        self.assertNotEqual(card('sound') % 2, card('flip') % 2)        # both kinds were tried
+
+
+class Undo(ToolCase):
+    """CTRL-Z: the cursor's line as it was, or the line CTRL-D took."""
+
+    def test_a_line_as_it_was_when_the_cursor_came_to_it(self):
+        m = self.m
+        self.write('print 1', 'x = 2', 'goto here')
+        m.type(UP, 'abc', DEL, LEFT, CLR)
+        self.assertNotEqual(self.text()[1], 'x = 2')
+        m.type(ctrl('Z'), LOOK)
+        self.assertEqual(self.text(), ['print 1', 'x = 2', 'goto here'])
+        self.assertEqual(m.looks[-1][1].rstrip(), 'x = 2')      # and that is what the screen shows
+        self.assertEqual(self.where()[0], 2)
+        m.type('!')
+        self.assertEqual(self.text()[1].count('!'), 1)          # the line goes on being edited
+        m.type(ctrl('Z'), ctrl('Z'), LOOK)                      # a second one has nothing to do
+        self.assertEqual(self.text(), ['print 1', 'x = 2', 'goto here'])
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        m.type('y', DOWN, UP, ctrl('Z'), LOOK)                  # a line that was left is as it was left
+        self.assertEqual(self.text()[1].count('y'), 1)
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+
+    def test_the_line_that_was_deleted_comes_back_where_it_was(self):
+        m = self.m
+        lines = ['one', 'two = 2', 'three', 'four', 'five']
+        for line in (1, 2, 3, 5):                               # the first, two in the middle, the last
+            self.setUp()
+            m = self.m
+            self.write(*lines)
+            m.type(CTRL_UP, *[DOWN] * (line - 1), ctrl('D'))
+            self.assertEqual(self.text(), lines[:line - 1] + lines[line:], line)
+            m.type(ctrl('Z'), LOOK)
+            self.assertEqual(self.text(), lines, line)
+            self.assertEqual(self.where()[0], line)
+            self.assertEqual([row.rstrip() for row in m.looks[-1][:5]], lines, line)
+            m.type(ctrl('Z'), LOOK)                             # once
+            self.assertEqual(self.text(), lines, line)
+            self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+
+    def test_from_somewhere_else_and_after_other_changes(self):
+        m = self.m
+        self.write('one', 'two', 'three', 'four', 'five', 'six')
+        m.type(CTRL_UP, DOWN, DOWN, ctrl('D'), CTRL_DOWN, 'x', UP, ctrl('Z'))
+        self.assertEqual(self.text(), ['one', 'two', 'three', 'four', 'five', 'sixx'])
+        m.type(CTRL_UP, DOWN, DOWN, ctrl('D'), CTRL_UP, ctrl('D'), ctrl('D'), ctrl('D'), ctrl('Z'))
+        self.assertEqual(self.text(), ['four', 'five', 'sixx'])         # the last one only, where it was: line 1
+        m.type(CTRL_DOWN, ctrl('D'), CTRL_UP, ctrl('D'), ctrl('D'))     # the text is shorter than where it was:
+        self.assertEqual(self.text(), [''])                             # (the only line is emptied,
+        m.type(ctrl('Z'))                                               # and that is a change to a line)
+        self.assertEqual(self.text(), ['five'])
+
+    def test_a_changed_line_that_is_deleted_comes_back_as_it_was(self):
+        m = self.m
+        self.write('one', 'two', 'three')
+        m.type(UP, 'zzz', ctrl('D'), ctrl('Z'))
+        self.assertEqual(self.text(), ['one', 'two', 'three'])
+
+    def test_not_after_the_text_was_replaced_or_compiled(self):
+        m = self.m
+        self.write('one', 'two', 'three')
+        m.type(UP, ctrl('D'), ctrl('N'), 'Y', ctrl('Z'), LOOK)
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), [''])
 
 
 class Blocks(ToolCase):

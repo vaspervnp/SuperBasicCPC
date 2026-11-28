@@ -25,19 +25,19 @@ def reference(text, debug=False):
     try:
         return 'ok', compile_source(text, ENTRIES, PROGRAMS, debug).code
     except CompileError as error:
-        return 'error', error.number, error.line, error.column
+        return 'error', error.number, error.line, error.column, error.file_line
 
 
 def native(text, debug=False):
     result = MACHINE.compile(text, debug=debug)
     if result.error:
-        return 'error', result.error, result.line, result.column
+        return 'error', result.error, result.line, result.column, result.file_line
     return 'ok', result.code
 
 
 def describe(outcome):
     if outcome[0] == 'error':
-        return 'error %d at line %d, column %d' % outcome[1:]
+        return 'error %d at line %d, column %d' % outcome[1:4] + (', line %d of its file' % outcome[4] if outcome[4] else '')
     return '%d bytes' % len(outcome[1])
 
 
@@ -257,6 +257,16 @@ incbin 5
                 self.assertIsNone(MACHINE.reading)          # no file is left open
         want = reference(self.INCLUDES[0])
         self.assertEqual(want[0], 'ok')
+        # Which line of the file: the editor says it, the cursor being on the INCLUDE.
+        for text, error, line, inside in (('a = 1\n\ninclude "WRONG.SB"\nprint 2', 1, 3, 2),
+                                          ('a = 1\ninclude "NESTED.SB"', 25, 2, 2),
+                                          ('include "PART.SB"\ninclude "PART.SB"', 10, 2, 3),     # its PROC, met first
+                                          ('include "LONGLINE.SB"', 3, 1, 1),
+                                          ('include "PART.SB"\ngoto nowhere', 5, 2, 0),
+                                          ('include "OPEN.SB"\nprint 1', 15, 1, 0),
+                                          ('include "x"', 21, 1, 0)):
+            for outcome in (reference(text), native(text)):
+                self.assertEqual((outcome[1], outcome[2], outcome[4]), (error, line, inside), text)
         self.assertEqual(reference('include "LONGLINE.SB"')[:3], ('error', 3, 1))
         self.assertEqual(native('include "LONGLINE.SB"')[:3], ('error', 3, 1))
 

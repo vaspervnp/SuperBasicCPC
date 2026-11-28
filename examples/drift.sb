@@ -1,0 +1,110 @@
+' Drift: five lights on two screens.
+'
+' What M7 added last, in one small program:
+'   preshift   a light stands at any pixel, not at every other one
+'   flip       it is rubbed out and drawn again where nobody sees it
+'   bank       the shapes that are not in use wait in the second 64K
+'
+' Build it with f9 and start it with RUN"DRIFT. Run with f5 it stops at
+' its first BANK with "Banks 1 to 4 hold the editor": that memory is the
+' editor's while the editor is there.
+' A key ends it, and it says how many turns it took in how many frames.
+
+const LIGHTS = 5
+const SHAPES = 3
+const ROOM = 167                ' a set of 4 bytes by 8 lines in mode 0: 3 + 2 * (2 + 2 * 5 * 8)
+
+dim byte set(ROOM - 1)          ' the shape in use, at both pixels of a byte
+dim byte px(255), py(255)       ' where a light is at each step of its round
+dim byte pa(LIGHTS - 1), pb(LIGHTS - 1)         ' how far round each light is, across and down
+dim byte ox(1, LIGHTS - 1), oy(1, LIGHTS - 1)   ' where each was drawn, on either screen
+byte s, k, shape
+
+mode 0
+border 0 : ink 0, 0 : ink 1, 26 : ink 2, 24 : ink 3, 6 : ink 4, 20 : ink 5, 2
+for i = 0 to 255
+  px(i) = 74 + sin(i, 62)
+  py(i) = 96 + cos(i, 78)
+next
+for k = 0 to LIGHTS - 1
+  pa(k) = k * 51 : pb(k) = k * 40
+  ox(0, k) = 80 : oy(0, k) = 100 : ox(1, k) = 80 : oy(1, k) = 100
+next
+
+' Each shape is made into a set once, and put away in bank 1.
+preshift @orb, @set(0)  : bank 0, @set(0), 1, 0, ROOM
+preshift @star, @set(0) : bank 0, @set(0), 1, ROOM, ROOM
+preshift @ring, @set(0) : bank 0, @set(0), 1, ROOM * 2, ROOM
+
+' Two screens. The first FLIP gives the second what the first has on it,
+' so the word is on both.
+pen 1 : locate 8, 1 : print "DRIFT";
+flip
+
+shape = 0 : gosub fetch
+frame                           ' the count starts with a frame, not in the middle of one
+turns = 0 : t0 = time
+:turn
+  s = 1 - s                     ' the screen that is drawn on now: it shows the turn before last
+  for k = 0 to LIGHTS - 1
+    blit @blank, ox(s, k), oy(s, k)      ' (FILL would do it, in nearly twice the time)
+  next
+  for k = 0 to LIGHTS - 1
+    pa(k) = pa(k) + 1 : pb(k) = pb(k) + 2
+    x = px(pa(k)) : y = py(pb(k))
+    blitm @set(0), x, y
+    ox(s, k) = x : oy(s, k) = y
+  next
+  frame
+  flip
+  turns = turns + 1
+  if (turns and 255) = 0 then shape = (shape + 1) mod SHAPES : gosub fetch
+  if (turns and 7) <> 4 then goto turn          ' the keyboard is asked now and then, and not in the turn of a fetch
+  if inkey$ = "" then goto turn
+
+t = time - t0
+mode 1
+print turns; " turns in "; t; " frames"
+print : print "Press a key"
+while inkey$ = "" : wend
+end
+
+' The next shape comes back from the bank, over the one that was in use.
+:fetch
+  bank 1, shape * ROOM, 0, @set(0), ROOM
+  return
+
+' What rubs a light out: a set's pictures are a byte wider than the shape.
+:blank bytes 5, 8
+pixels 0, "..........", "..........", "..........", ".........."
+pixels 0, "..........", "..........", "..........", ".........."
+
+:orb bytes 4, 8
+pixelsm 0, "..1111.."
+pixelsm 0, ".122221."
+pixelsm 0, "12211221"
+pixelsm 0, "12122121"
+pixelsm 0, "12122121"
+pixelsm 0, "12211221"
+pixelsm 0, ".122221."
+pixelsm 0, "..1111.."
+
+:star bytes 4, 8
+pixelsm 0, "...33..."
+pixelsm 0, "...33..."
+pixelsm 0, ".3.11.3."
+pixelsm 0, "33111133"
+pixelsm 0, "33111133"
+pixelsm 0, ".3.11.3."
+pixelsm 0, "...33..."
+pixelsm 0, "...33..."
+
+:ring bytes 4, 8
+pixelsm 0, "..4444.."
+pixelsm 0, ".45..54."
+pixelsm 0, "45....54"
+pixelsm 0, "4......4"
+pixelsm 0, "4......4"
+pixelsm 0, "45....54"
+pixelsm 0, ".45..54."
+pixelsm 0, "..4444.."

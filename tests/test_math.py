@@ -43,12 +43,17 @@ class Math(unittest.TestCase):
         for a, b in ((255, 0xFFFF), (0xFFFF, 255), (0, 0x1234), (0x1234, 0)):
             self.assertLess(self.m.call("SB_MUL16", hl=a, de=b).ticks, 500)
 
-    def test_div16_is_quicker_with_a_byte(self):
+    def test_div16_takes_sixteen_steps_only_when_the_quotient_needs_them(self):
+        """A quotient below 256 is made in eight: a divisor over 255, or
+        one that does not go into the high byte of the dividend."""
+        long = self.m.call('SB_DIV16', hl=30000, de=7).ticks
         wide = self.m.call('SB_DIV16', hl=30000, de=300).ticks
-        byte = self.m.call('SB_DIV16', hl=30000, de=7).ticks
+        byte = self.m.call('SB_DIV16', hl=1234, de=7).ticks
         both = self.m.call('SB_DIV16', hl=200, de=7).ticks
-        self.assertLess(byte, wide)
-        self.assertLess(both, byte)
+        self.assertLess(long, 1250)
+        for short in (wide, byte, both, self.m.call('SB_DIV16', hl=word(-32768), de=word(-32768)).ticks):
+            self.assertLess(short, 850)
+            self.assertLess(short, long)
 
     def test_umul32(self):
         for a, b in pairs():

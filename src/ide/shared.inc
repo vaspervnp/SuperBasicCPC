@@ -35,3 +35,4 @@ CP_POS          equ CP_BLOCK+8  ; byte: where in the body of the line; #FF: the 
 CP_LINE         equ CP_BLOCK+9  ; word: the line of the error
 CP_END          equ CP_BLOCK+11 ; word: the first byte after the program
 CP_VARS         equ CP_BLOCK+13 ; word: the bytes of its variables
+CP_FILE         equ CP_BLOCK+15 ; word: 0, or the line of a file that was included in which the error is

@@ -52,7 +52,7 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | Statement | |
 |---|---|
 | `after n gosub name` | The subroutine `name` is called once, `n` frames from now. `after 0 gosub name` takes that back. See `every`. |
-| `bank from, address, to, address2, length` | Copies `length` bytes from one bank of memory to another. Bank 0 is the memory of the program; 1 to 4 are the second 64K of a CPC 6128, 16K each, and more with a memory expansion. An address in a bank counts from 0 (or from `&4000`, where a bank is seen). Not banks 1 to 4 in a program run with `f5`: the editor lives there. |
+| `bank from, address, to, address2, length` | Copies `length` bytes from one bank of memory to another. Bank 0 is the memory of the program; 1 to 4 are the second 64K of a CPC 6128, 16K each, and more with a memory expansion. An address in a bank counts from 0 (or from `&4000`, where a bank is seen), and no more is copied than is left of the bank from there. Not banks 1 to 4 in a program run with `f5`, nor a bank the machine has not got: the editor lives there. |
 | `blit picture, x, y` | Draws a picture, covering what is there. Its left edge goes on a whole byte of the screen. |
 | `blitm picture, x, y` | Draws a masked picture (made with `pixelsm`): its holes show the screen. Given a set made by `preshift`, it draws at the pixel `x`, not at the byte `x` falls in. |
 | `blitx picture, x, y` | Draws a picture with XOR: drawn twice in one place, it is gone. |
@@ -60,7 +60,7 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | `byte a, b, ...` | Declares byte variables. Faster than whole numbers: use them for counters and for cells of a map. |
 | `bytes b, ...` | Those bytes, in the program where the line stands. Reached through a label. |
 | `call address` | Calls machine code, which comes back with `RET`. |
-| `cls` | Clears the screen to the paper colour. |
+| `cls` | Clears the screen to the paper colour: with `flip`, the screen that is drawn on. |
 | `const NAME = expression` | A name for a number known when compiling. Costs nothing when the program runs. |
 | `data item, ...` | Numbers and strings for `read`. |
 | `dim a(n), b(n, m)` | Arrays of whole numbers, `a(0)` to `a(n)`. With `!` at the name, of fixed-point numbers. |
@@ -78,7 +78,7 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | `every n gosub name` | The subroutine `name` is called every `n` frames, from `frame`. `every 0 gosub name` stops it. Eight timers at most. |
 | `exit for`, `exit while`, `exit repeat` | Leaves the innermost loop of that kind. |
 | `fill x, y, w, h, pen` | A filled rectangle, `w` pixels across and `h` lines down. |
-| `flip` | Shows what was drawn, and draws from now on on the other of two screens: nothing is seen half done. A program with `flip` must end below `&4000`, where the second screen is: about 7K of code. Its variables are put above it. |
+| `flip` | Shows what was drawn, and draws from now on on the other of two screens: nothing is seen half done. The first `flip` makes the second screen a copy of the first. A program with `flip` must end below `&4000`, where the second screen is: about 7K of code. Its variables are put above it. |
 | `for v = first to last [step c]` | A loop that counts; ends with `next`. The step is a constant, 1 if left out. |
 | `frame` | Waits for the next frame: with one `frame` in it, a loop goes round 50 times a second. |
 | `gosub name` | Goes on from the label; `return` comes back. |
@@ -345,7 +345,8 @@ end
 :zap bytes &A3, 1, &8F, &3D, 3, &FF
 ```
 
-The bytes of a tune are written by `tools/sbmusic.py` from a text of notes:
+The bytes of a tune are written by `tools/sbmusic.py` from a text of notes,
+and `tools/sbmod.py` writes that text from a tracker's module:
 [SOUND.md](SOUND.md).
 
 ### Memory and files

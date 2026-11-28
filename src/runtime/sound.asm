@@ -18,7 +18,9 @@
 AY_NOISE        equ 6
 AY_MIXER        equ 7
 AY_VOLUME       equ 8
-AY_REGISTERS    equ 11          ; those that are used
+AY_ENV_PERIOD   equ 11          ; the chip's own envelope: how long, a word,
+AY_ENV_SHAPE    equ 13          ; and its shape; writing the shape starts it again
+AY_REGISTERS    equ 14          ; those that are used
 
 VOICES          equ 6
 V_PTR           equ 0           ; word: the next byte of its stream; 0: no stream
@@ -27,13 +29,19 @@ V_WAIT          equ 4           ; word: frames to the next note of the stream
 V_TEMPO         equ 6           ; frames in a step
 V_PERIOD        equ 7           ; word
 V_SLIDE         equ 9           ; word: added to the period every frame
-V_VOL           equ 11          ; 0 to 15
+V_VOL           equ 11          ; 0 to 15; bit 4: the chip's own envelope gives the volume
 V_ENV           equ 12          ; four times the number of its envelope
 V_STAGE         equ 13          ; 0 silent, or ST_
 V_LEVEL         equ 14          ; what the envelope gives now: 0 to 240, sixteen to a step of volume
 V_HOLD          equ 15          ; frames before the release; 0: no limit
 V_NOISE         equ 16          ; bits 0-4: the period of the noise, 0 for none; bit 7: no tone
-V_SIZE          equ 17
+V_NOTE          equ 17          ; the note that sounds, 1 to 96: the arpeggio and the vibrato start from it
+V_ARP           equ 18          ; the arpeggio: semitones up in the second and the third frame; 0: none
+V_APOS          equ 19          ; which of its three frames this is
+V_VIB           equ 20          ; the vibrato: how fast (bits 4 to 7, 1 to 15) and how wide (bits 0 and 1:
+                                ; a 256th of the period, a 128th, a 64th, a 32nd); 0: none
+V_VPOS          equ 21          ; how far round it is: 32 is once round
+V_SIZE          equ 22
 V_EFFECT        equ 3*V_SIZE    ; from the voice of the music to that of the effects
 
 ST_ATTACK       equ 1
@@ -63,6 +71,10 @@ SN_ENV          equ #90         ; to #97: the envelope
 SN_NOISE        equ #A0         ; and a byte, as V_NOISE
 SN_SLIDE        equ #A2         ; and a word
 SN_TEMPO        equ #A3         ; and a byte: frames in a step
+SN_ARP          equ #A4         ; and a byte, as V_ARP
+SN_VIB          equ #A5         ; and a byte, as V_VIB
+SN_HARD         equ #A6         ; and three: the shape and the period of the chip's envelope, which
+                                ; gives the volume of the notes that follow until a volume is set
 SN_AGAIN        equ #FE         ; from the start again
 SN_END          equ #FF
 
@@ -126,6 +138,8 @@ rt_sound:
         ld (ix+V_SLIDE+1),a
         ld (ix+V_ENV),a
         ld (ix+V_NOISE),a
+        ld (ix+V_ARP),a
+        ld (ix+V_VIB),a
         ld (ix+V_LEVEL),a
         ld (ix+V_STAGE),ST_ATTACK
 rt_sound_done:
@@ -213,6 +227,8 @@ rt_snd_stream:
         ld (ix+V_SLIDE+1),a
         ld (ix+V_ENV),a
         ld (ix+V_NOISE),a
+        ld (ix+V_ARP),a
+        ld (ix+V_VIB),a
         ld (ix+V_HOLD),a
         inc a
         ld (ix+V_WAIT),a
@@ -291,8 +307,20 @@ rt_snd_rate_count:
 ; rt_flyback: what the interrupt has done at every frame flyback. If
 ; SCROLL has moved the screen, the display chip is told now, well before
 ; the frame begins; then the sound is played.
+; BANK may have another 16K in the window just now: the tune is not in it.
 ; Destroys: AF, BC, DE, HL
 rt_flyback:
+        ld a,(k_now)
+        or a
+        jr z,rt_flyback_work
+        ld bc,GA_PORT_HIGH*256+RAM_MAIN
+        out (c),c
+        call rt_flyback_work
+        ld a,(k_now)
+        ld b,GA_PORT_HIGH
+        out (c),a
+        ret
+rt_flyback_work:
         ld a,(rt_scr_due)
         or a
         jr z,rt_sound_frame
@@ -360,6 +388,10 @@ rt_sound_frame_heard:
         and 15
         ld b,(ix+V_VOL)
         call rt_snd_scale
+        bit 4,(ix+V_VOL)
+        jr z,rt_sound_frame_soft
+        ld a,16                 ; the chip's own envelope
+rt_sound_frame_soft:
         push af
         bit 7,(ix+V_NOISE)
         jr nz,rt_sound_frame_noise
@@ -498,7 +530,7 @@ rt_snd_event:
         ld a,(hl)
         inc hl
         cp 97
-        jr c,rt_snd_note
+        jp c,rt_snd_note
         cp SN_VOLUME
         jr c,rt_snd_end
         cp SN_ENV
@@ -510,6 +542,12 @@ rt_snd_event:
         jr z,rt_snd_slide
         cp SN_TEMPO
         jr z,rt_snd_tempo
+        cp SN_ARP
+        jr z,rt_snd_arp
+        cp SN_VIB
+        jr z,rt_snd_vib
+        cp SN_HARD
+        jr z,rt_snd_hard
         cp SN_AGAIN
         jr nz,rt_snd_end
         ld l,(ix+V_START)
@@ -538,12 +576,39 @@ rt_snd_slide:
         inc hl
         ld (ix+V_SLIDE+1),a
         jr rt_snd_more
+rt_snd_arp:
+        ld a,(hl)
+        inc hl
+        ld (ix+V_ARP),a
+        jr rt_snd_more
+rt_snd_vib:
+        ld a,(hl)
+        inc hl
+        ld (ix+V_VIB),a
+        jr rt_snd_more
+rt_snd_hard:
+        set 4,(ix+V_VOL)
+        ld de,RT_SND_WANT+AY_ENV_SHAPE
+        ld a,(hl)
+        inc hl
+        ld (de),a
+        dec de
+        dec de
+        ld a,(hl)
+        inc hl
+        ld (de),a
+        inc de
+        ld a,(hl)
+        inc hl
+        ld (de),a
+        jr rt_snd_more
 rt_snd_tempo:
         ld a,(hl)
         inc hl
         ld (ix+V_TEMPO),a
 rt_snd_more:
-        djnz rt_snd_event
+        dec b
+        jp nz,rt_snd_event
 rt_snd_end:
         xor a
         ld (ix+V_PTR),a
@@ -580,8 +645,30 @@ rt_snd_waits:
         ld a,c
         or a
         jr z,rt_snd_release
-        ; Its period: that of its place in the lowest octave, halved for
-        ; every octave above.
+        ld (ix+V_NOTE),a
+        call rt_snd_pitch
+        ld e,(ix+V_SLIDE)       ; the slide begins with the second frame
+        ld d,(ix+V_SLIDE+1)
+        or a
+        sbc hl,de
+        ld (ix+V_PERIOD),l
+        ld (ix+V_PERIOD+1),h
+        xor a
+        ld (ix+V_LEVEL),a
+        ld (ix+V_HOLD),a
+        ld (ix+V_VPOS),a
+        ld (ix+V_APOS),2        ; the arpeggio starts with the note itself
+        ld (ix+V_STAGE),ST_ATTACK
+        bit 4,(ix+V_VOL)
+        ret z
+        dec a                   ; the chip's envelope starts again with the note:
+        ld (RT_SND_REGS+AY_ENV_SHAPE),a         ; its shape is written whatever it was
+        ret
+
+; HL = the period of note A (1 to 96): that of its place in the lowest
+; octave, halved for every octave above.
+; Destroys: AF, B, DE
+rt_snd_pitch:
         dec a
         ld b,0
 rt_snd_octave:
@@ -602,24 +689,13 @@ rt_snd_place:
         ld l,a
         inc b
         dec b
-        jr z,rt_snd_starts
+        ret z
 rt_snd_halve:
         srl h
         rr l
         djnz rt_snd_halve
-        jr nc,rt_snd_starts
+        ret nc
         inc hl                  ; to the nearest
-rt_snd_starts:
-        ld e,(ix+V_SLIDE)       ; the slide begins with the second frame
-        ld d,(ix+V_SLIDE+1)
-        or a
-        sbc hl,de
-        ld (ix+V_PERIOD),l
-        ld (ix+V_PERIOD+1),h
-        xor a
-        ld (ix+V_LEVEL),a
-        ld (ix+V_HOLD),a
-        ld (ix+V_STAGE),ST_ATTACK
         ret
 
 ; The periods of C, C#, D ... B at 32.7 Hz and up: 62500 over the pitch.
@@ -633,6 +709,94 @@ rt_snd_shape:
         ld a,(ix+V_STAGE)
         or a
         ret z
+        ld a,(ix+V_ARP)
+        or (ix+V_VIB)
+        jr z,rt_snd_slides
+        ; An arpeggio or a vibrato: the period is worked out from the
+        ; note at every frame (and a slide is not heard).
+        ld c,0                  ; semitones above the note
+        ld a,(ix+V_ARP)
+        or a
+        jr z,rt_snd_wobble
+        ld b,a
+        ld a,(ix+V_APOS)
+        inc a
+        cp 3
+        jr c,rt_snd_arp_frame
+        xor a
+rt_snd_arp_frame:
+        ld (ix+V_APOS),a
+        or a
+        jr z,rt_snd_wobble      ; the note itself,
+        dec a
+        ld a,b
+        jr nz,rt_snd_arp_up     ; the third frame: the low half,
+        rrca                    ; the second: the high half
+        rrca
+        rrca
+        rrca
+rt_snd_arp_up:
+        and 15
+        ld c,a
+rt_snd_wobble:
+        ld a,(ix+V_NOTE)
+        add a,c
+        cp 97
+        jr c,rt_snd_wobble_note
+        ld a,96
+rt_snd_wobble_note:
+        call rt_snd_pitch
+        ld a,(ix+V_VIB)
+        or a
+        jr z,rt_snd_pitched
+        ld c,a
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        add a,(ix+V_VPOS)
+        ld (ix+V_VPOS),a
+        rrca
+        rrca
+        and 7                   ; where in its round of eight: up to the top, back, down, back
+        ld b,a
+        and 3
+        jr z,rt_snd_pitched     ; in the middle
+        push bc
+        ld d,h
+        ld e,l
+        ld a,c
+        cpl
+        and 3
+        add a,5                 ; wider by one is a shift less: 8 for the narrowest, 5 for the widest
+        ld b,a
+rt_snd_wobble_wide:
+        srl d
+        rr e
+        djnz rt_snd_wobble_wide
+        pop bc
+        ld a,b
+        and 3
+        cp 2
+        jr z,rt_snd_wobble_full
+        srl d                   ; half way up or down
+        rr e
+rt_snd_wobble_full:
+        bit 2,b
+        jr z,rt_snd_wobble_low
+        or a
+        sbc hl,de               ; the second half of the round: a shorter period, a higher note
+        jr rt_snd_pitched
+rt_snd_wobble_low:
+        add hl,de               ; the first half: lower
+rt_snd_pitched:
+        ld a,h
+        and 15
+        ld (ix+V_PERIOD),l
+        ld (ix+V_PERIOD+1),a
+        jr rt_snd_envelope_step
+rt_snd_slides:
         ld e,(ix+V_SLIDE)
         ld d,(ix+V_SLIDE+1)
         ld a,d

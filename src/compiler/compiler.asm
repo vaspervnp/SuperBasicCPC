@@ -195,6 +195,9 @@ cc_clear:
         ld (c_heap),hl          ; the names go down from there
         xor a
         ld (CP_ERROR),a
+        ld l,a
+        ld h,a
+        ld (CP_FILE),hl
         ld a,(CP_MODE)
         and 2
         ld (c_debug),a
@@ -261,29 +264,70 @@ cc_large:
 
 ; c_lookup: the editor asks, after a program has been compiled and run,
 ; where a variable is. Its name is at XBUF, a length byte first.
+; "proc.name" asks for a parameter or a LOCAL of the procedure proc.
 ; Out: CP_ERROR = 1 if the program has no such name. Else CP_POS = its
 ;      kind (KIND_), CP_END = its address, CP_MODE = its dimensions,
+;      (of an array of strings CP_VARS = the capacity of each),
 ;      CP_LINE and CP_VARS = the first and the second. For a constant
 ;      CP_POS has bit 7 set, and CP_END is its value
 c_lookup:
-        ld hl,XBUF
-        ld a,(hl)
-        or a
-        jr z,clu_none
-        cp MAX_NAME+2
-        jr nc,clu_none
-        ld b,a
-        inc hl
-        call c_set_name
         xor a
-        ld (c_scope),a          ; a name of the program's
+        ld (c_scope),a          ; a name of the program's, unless a procedure is named
         ; The names lie above the program. If what it took as it ran has
         ; reached them, they are no longer to be believed.
         ld hl,(c_heap)
         ld de,(rt_heap)
         or a
         sbc hl,de
-        jr c,clu_none
+        jp c,clu_none
+        ld hl,XBUF
+        ld a,(hl)
+        or a
+        jp z,clu_none
+        cp MAX_NAME+2
+        jp nc,clu_none
+        ld b,a
+        inc hl
+        ; "proc.name" is a parameter or a LOCAL of that procedure.
+        ld d,h
+        ld e,l                  ; DE = where it starts
+        ld c,b
+clu_dot:
+        ld a,(hl)
+        cp '.'
+        jr z,clu_own
+        inc hl
+        djnz clu_dot
+        ex de,hl
+        ld b,c
+        jr clu_name
+clu_own:
+        ld a,c
+        sub b                   ; the length of the procedure's name
+        jp z,clu_none
+        push hl                 ; the dot, and B = what there is from it on
+        push bc
+        ld b,a
+        ex de,hl
+        call c_set_name
+        call c_symbol_find
+        pop bc
+        pop de
+        jp c,clu_none
+        inc hl
+        ld a,(hl)               ; S_KIND
+        cp KIND_PROC
+        jr nz,clu_none
+        inc hl
+        inc hl
+        ld a,(hl)               ; S_VALUE: its number
+        ld (c_scope),a
+        ex de,hl
+        inc hl
+        dec b
+        jr z,clu_none
+clu_name:
+        call c_set_name
         call c_symbol_find
         jr c,clu_none
         push hl
@@ -313,9 +357,13 @@ clu_variable:
         jr nz,clu_found
         inc b
         dec b
-        jr nz,clu_none          ; an array of strings is not shown
+        jr nz,clu_strings
         ld de,0                 ; a string's capacity is not a dimension
         ld (CP_LINE),de
+        jr clu_found
+clu_strings:                    ; an array of strings: its one dimension, and the capacity of each
+        ld d,0
+        ld (CP_VARS),de         ; (E is the low byte of S_SECOND)
 clu_found:
         ld (CP_POS),a
         ld (CP_END),hl
@@ -491,6 +539,9 @@ cnl_open:
 cnl_file:
         dec a
         jr nz,cnl_close
+        ld hl,(c_inc_line)
+        inc hl
+        ld (c_inc_line),hl
         ld hl,KEPT
         ld d,a
 cnl_char:
@@ -540,6 +591,9 @@ cnl_close:
         call CAS_IN_CLOSE
         xor a
         ld (c_inc),a
+        ld l,a
+        ld h,a
+        ld (c_inc_line),hl
         jp c_next_line
 ; A = the first character from HL on that is not a space.
 cnl_blank:
@@ -668,6 +722,8 @@ cea_place:
         ld (CP_POS),a
         ld hl,(c_line)
         ld (CP_LINE),hl
+        ld hl,(c_inc_line)      ; 0 outside a file
+        ld (CP_FILE),hl
         ld sp,(c_sp)
         ret
 
@@ -686,6 +742,7 @@ c_line:         defs 2          ; the number of the line being compiled, from 1
 c_last_line:    defs 2          ; the last line that is not empty
 c_flip:         defs 1          ; FLIP is used
 c_inc:          defs 1          ; 1: the lines come from a file that was included; 2: it has ended
+c_inc_line:     defs 2          ; the line of that file that is being compiled, from 1; 0 outside one
 c_inc_room:     defs 2          ; the 2K AMSDOS has for such a file, once there was one
 c_text_at:      defs 2          ; the place in the text of the next line
 c_here:         defs 2          ; where the next byte of code goes

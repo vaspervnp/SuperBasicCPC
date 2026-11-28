@@ -35,11 +35,46 @@ sc_init:
         push af
         ld hl,ROM_MATRICES+32*8
         ld de,sc_font
-        ld bc,224*8
+        ld bc,96*8
         ldir
         pop af
         call KL_ROM_RESTORE
-        ; fall through
+        jr sc_mode
+
+; HL = the eight bytes of the matrix of character A. They do not cross a
+; page. The characters up to 127 are kept here, since they are nearly all
+; that is ever drawn; one above that is fetched from the ROM each time.
+; Destroys: AF
+sc_matrix:
+        sub 32
+        jr nc,sc_matrix_shown
+        ld a,127-32             ; a control character shows as a block
+sc_matrix_shown:
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        cp 96
+        jr nc,sc_matrix_rom
+        ld a,h
+        add a,sc_font/256
+        ld h,a
+        ret
+sc_matrix_rom:
+        push bc
+        push de
+        ld bc,ROM_MATRICES+32*8
+        add hl,bc
+        call KL_L_ROM_ENABLE
+        ld de,sc_shape
+        ld bc,8
+        ldir
+        call KL_ROM_RESTORE
+        pop de
+        pop bc
+        ld hl,sc_shape
+        ret
 
 ; sc_mode: the mode sc_wide asks for and the editor's colours, on a
 ; cleared screen.
@@ -151,18 +186,7 @@ sc_chars_one:
         ld a,(hl)
         inc hl
         push hl
-        sub 32
-        jr nc,sc_chars_matrix
-        ld a,127-32             ; a control character shows as a block
-sc_chars_matrix:
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld a,h
-        add a,sc_font/256
-        ld h,a                  ; the font starts on a page, so INC L will do below
+        call sc_matrix          ; (it does not cross a page, so INC L will do below)
         push de
         ld a,d
         or #C0
@@ -388,18 +412,7 @@ sc_wide_one:
         ld a,(hl)
         inc hl
         push hl
-        sub 32
-        jr nc,sc_wide_matrix
-        ld a,127-32
-sc_wide_matrix:
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld a,h
-        add a,sc_font/256
-        ld h,a
+        call sc_matrix
         push de
         ld a,d
         or #C0

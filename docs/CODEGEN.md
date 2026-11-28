@@ -23,7 +23,7 @@ plain Z80, CALL and jump table entry included.
 | Addresses | Contents |
 |---|---|
 | `&0100` | The jump table of the runtime, then the runtime |
-| `&1E20` | 160 bytes for the sound: six voices, eight envelopes, what the chip was last given |
+| `&1DFC` | 196 bytes for the sound: six voices, eight envelopes, what the chip was last given |
 | `&1EC0` | 64 bytes for the eight timers of `every` and `after` |
 | `&1F00` | 256 bytes where the runtime puts what `left$`, `right$` and `mid$` give, and through which `bank` copies |
 | `&2000` | The screen address of each of the 200 lines, two bytes each |
@@ -189,7 +189,7 @@ registers the table names as results.
 | `&01FC` | `SB_SCROLL` | `HL` characters across, `DE` rows down | | 236; the firmware's `SCR SET OFFSET` is called at the next frame flyback |
 | `&01FF` | `SB_PRESHIFT` | `HL` a masked picture, `DE` where its set goes | | |
 | `&0202` | `SB_FLIP` | | | the firmware's `SCR SET BASE` |
-| `&0205` | `SB_BANK` | `arg0` the bank read, `arg1` its address; `HL` the bank written, `DE` its address, `BC` bytes | | 42 a byte, with the interrupts off 256 bytes at a time |
+| `&0205` | `SB_BANK` | `arg0` the bank read, `arg1` its address; `HL` the bank written, `DE` its address, `BC` bytes | | 44 a byte, 256 bytes at a time through the runtime's own memory |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -879,7 +879,7 @@ takes about a quarter more. `x`, `y`, `z`, `i`, `j` are integers, `b` a byte,
 | `x = y * 10` | 84 |
 | `x = y * z`, `z` being 37 | 476 |
 | `x = y / 8` | 100 |
-| `x = y / z`, `y` being 1234 and `z` 7 | 1086 |
+| `x = y / z`, `y` being 1234 and `z` 7 | 703 |
 
 The game library in mode 0, the pictures being wholly on the screen:
 
@@ -894,6 +894,8 @@ The game library in mode 0, the pictures being wholly on the screen:
 | `tile 6, 9, 1`, the same size | 2,627 |
 | `sprite 1, a, x, y` | 489 |
 | `c = collide(0, 1)` | 948 |
+| `c = key(KEY_Z)` | 386 |
+| `c = joy(0)` | 363 |
 | `print`, each character, in mode 0 | 4,836 |
 | the same in mode 1 | 2,589 |
 | the same in mode 2 | 2,046 |
@@ -924,8 +926,11 @@ for one of 8 lines.
 A frame at 50 Hz is 79,872 T-states of a CPC. The loops of
 [BENCHMARKS.md](BENCHMARKS.md) take 1.28 times as long in Caprice32 as the
 T-states counted here come to, so a frame holds about 62,400 of these: the
-last two columns. The firmware is outside these figures. Measured in
-Caprice32: `key` takes about 800 T-states of the CPC, `joy` about 560. The
+last two columns. The firmware is outside these figures. `key` and `joy`
+asked the firmware until after M8, and that took about 800 T-states of the
+CPC for `key` and 560 for `joy`, measured in Caprice32; they now read a
+line of the keyboard themselves, and the whole statement is in the table
+above. The
 firmware printed a character in mode 1 in about 12,000, which is why the
 first game draws its score with tiles; the runtime's own printer (section
 11) takes 3,300 of the CPC's T-states for one, and 800 characters fill a
@@ -1108,6 +1113,11 @@ alike. The second screen is `&4000`–`&7FFF`, so:
 The runtime keeps one byte, 0 or `&80`, which goes into the high byte of
 every screen address it takes from its table of lines: `&C000` or `&4000`.
 `SB_FLIP` changes it and has the firmware's `SCR SET BASE` show the other.
+The first `SB_FLIP` after a `mode` (or the start) copies the 16K of the
+screen to the second one, 344,000 T-states once, so that both start the
+same. With two screens `SB_CLS` fills the one that is drawn on itself,
+with the byte the firmware's `SCR INK ENCODE` gives for the paper; the
+firmware would clear the one it shows.
 Going down a line, a screen address has left its block of 2K when the
 three bits `&38` of its high byte are all 0, which is so for both screens.
 

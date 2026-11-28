@@ -108,6 +108,31 @@ def unpack(data, pairs):
     return result
 
 
+EDITOR_CARDS = 2                # the first cards are of the editor's keys, not of the language
+NO_CARD = 15
+
+
+def where(the_cards):
+    """For f1 at a word: the card each keyword is told on, by its token
+    from #80 on; NO_CARD for a token that is no keyword, or is on none.
+    A line that starts with the word counts before one that only has it,
+    and a card of the language before a card of the editor."""
+    import re
+    import sbtokens
+    tokens = sbtokens.KEYWORDS
+    cards_of = [NO_CARD] * (max(tokens.values()) - 0x7F)
+    order = list(range(EDITOR_CARDS, len(the_cards))) + list(range(min(EDITOR_CARDS, len(the_cards))))
+    for name, token in tokens.items():
+        word = r'(?<![a-z$])' + re.escape(name) + r'(?![a-z$])'
+        for pattern in (r'^ ?' + re.escape(name) + r'(?![a-z$])', word):
+            found = [number for number in order
+                     if any(re.search(pattern, line) for line in the_cards[number])]
+            if found:
+                cards_of[token - 0x80] = found[0]
+                break
+    return cards_of
+
+
 def depth(pairs):
     """How deep a pair goes into the table."""
     deep = {}
@@ -135,6 +160,13 @@ def main():
     print('hp_text:')
     for i in range(0, len(data), 16):
         print('        defb ' + ','.join(str(b) for b in data[i:i + 16]))
+    cards_of = where(the_cards)
+    cards_of += [NO_CARD] * (len(cards_of) % 2)
+    halves = [cards_of[i] | cards_of[i + 1] << 4 for i in range(0, len(cards_of), 2)]
+    print('; the card of each keyword, half a byte each: the token from #80 on')
+    print('hp_where:')
+    for i in range(0, len(halves), 16):
+        print('        defb ' + ','.join('#%02X' % b for b in halves[i:i + 16]))
 
 
 if __name__ == '__main__':

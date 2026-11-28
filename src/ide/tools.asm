@@ -678,8 +678,94 @@ nv_entry:
 
 HP_WIDE         equ 40
 
+; f1 starts at the card of the keyword the cursor is in, or stands just
+; after: tools/sbhelp.py has written which card that is (hp_where).
 hp_help:
+        ld a,(e_len)
+        ld c,a
+        ld a,(e_col)
+        ld b,a                  ; B = the column, C = the length of the line
+        ld e,a
+        ld d,0
+        ld hl,e_buf
+        add hl,de
+        cp c
+        jr nc,hpw_before        ; the cursor is past the end of the line
+        ld a,(hl)
+        call tk_is_letter
+        jr c,hpw_back
+hpw_before:
+        ld a,b
+        or a
+        jr z,hp_none
+        dec hl
+        dec b
+        ld a,(hl)
+        cp '$'
+        jr z,hpw_back
+        call tk_is_letter
+        jr nc,hp_none
+hpw_back:                       ; to the first letter of the word
+        ld a,b
+        or a
+        jr z,hpw_word
+        dec hl
+        ld a,(hl)
+        call tk_is_letter
+        dec b
+        jr c,hpw_back
+        inc b
+        inc hl
+hpw_word:
+        push hl
+        ld e,0                  ; its length: letters, and a $ after them
+hpw_count:
+        ld a,b
+        add a,e
+        cp c
+        jr nc,hpw_counted
+        ld a,(hl)
+        inc hl
+        inc e
+        call tk_is_letter
+        jr c,hpw_count
+        cp '$'
+        jr z,hpw_counted
+        dec e
+hpw_counted:
+        pop hl
+        ld a,e
+        or a
+        jr z,hp_none
+        call kw_find
+        jr nc,hp_none
+        sub #80
+        ld b,a
+        srl a
+        ld e,a
+        ld d,0
+        ld hl,hp_where
+        add hl,de
+        ld a,(hl)
+        bit 0,b
+        jr z,hpw_card
+        rrca
+        rrca
+        rrca
+        rrca
+hpw_card:
+        and 15
+        cp HP_CARDS
+        jr c,hp_from
+hp_none:
         xor a
+hp_from:
+        ld b,a
+        ld a,(sc_width)         ; two cards to a screen: the one on the left has an even number
+        cp 2*HP_WIDE
+        ld a,b
+        jr c,hp_show
+        and #FE
 hp_show:
         ld (hp_first),a
         ld e,0

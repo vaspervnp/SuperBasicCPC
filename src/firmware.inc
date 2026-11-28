@@ -33,6 +33,7 @@ KL_ROM_WALK       equ #BCCB
 KL_INIT_BACK      equ #BCCE
 SCR_SET_OFFSET    equ #BC05     ; HL = where the screen starts in its memory
 SCR_SET_BASE      equ #BC08     ; A = the high byte of where screen memory is: #C0 or #40
+SCR_INK_ENCODE    equ #BC2C
 SCR_GET_LOCATION  equ #BC0B     ; HL = where it starts now
 KL_NEW_FRAME_FLY  equ #BCD7
 KL_L_ROM_ENABLE   equ #B906     ; A = the state of the ROMs before

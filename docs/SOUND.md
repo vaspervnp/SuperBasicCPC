@@ -77,13 +77,30 @@ A stream is bytes: the notes of one voice, and what changes between them.
 | `&A0`, *n* | Noise: bits 0 to 4 its period, 1 to 31 (0: none); bit 7 set: the noise alone, no tone. |
 | `&A2`, *low*, *high* | A slide: so much is added to the period every frame of a note, from its second frame on. 0: none. |
 | `&A3`, *n* | The tempo: `n` frames to a step. |
+| `&A4`, *xy* | An arpeggio: every frame of a note the pitch is the note, then `x` semitones above it, then `y` above it, round and round. 0: none. |
+| `&A5`, *sw* | A vibrato: the pitch goes round the note, `s` (1 to 15) thirty-seconds of the round every frame, and as wide as a 256th of the note's period (`w` 0), a 128th, a 64th or a 32nd (`w` 3). 0: none. |
+| `&A6`, *shape*, *low*, *high* | The chip's own envelope gives the volume of the notes that follow: its shape (0 to 15) and its period. It starts again with each note. A volume (`&80`…`&8F`) ends it. |
 | `&FE` | From the start of the stream again. |
 | `&FF` | The end: the voice has nothing more to play. |
 
 A *length* is in steps, 1 to 255. A stream starts with 6 frames to a step,
-volume 12, the plain envelope, no noise and no slide. The chip has one
-noise generator: two voices that want noise get the period of the one on
-the higher channel.
+volume 12, the plain envelope, no noise, no slide, no arpeggio and no
+vibrato. The chip has one noise generator: two voices that want noise get
+the period of the one on the higher channel. It has one envelope of its
+own too: two voices that use it share its shape and its period.
+
+With an arpeggio or a vibrato the period is worked out from the note at
+every frame, so a slide is not heard in such a note. A vibrato starts
+downwards and is back at the note after a round: 32 over its speed
+frames (speed 4: eight frames, six times a second). The round has eight
+places: the note, half the width down, the width, half, the note, and the
+same upwards.
+
+The chip's envelope is what gives the buzzing basses of the machine
+(shapes 8, 10, 12 and 14 go round for ever, with a period of the note's
+over 16 or near it) and a drum that dies away by itself (shapes 0 and 9).
+The software envelope of the voice goes on underneath and says only when
+the note has ended.
 
 The period of a note is 62500 over its pitch, to the nearest whole number:
 the twelve of the lowest octave are in the runtime (1911, 1804, 1703, 1607,
@@ -144,6 +161,9 @@ a: t1 v15 s10 o6 c8.
 | `n5` `n0` | Noise of that period with the tone; none. |
 | `x5` | Noise alone: a drum. |
 | `s-4` `s0` | A slide; none. |
+| `p47` `p0` | An arpeggio: two digits, `0` to `f`, the semitones above the note in the second and the third frame; none. `p47` is a major chord, `p37` a minor one, `pc0` the note and its octave. |
+| `w42` `w0` | A vibrato: how fast, `1` to `f`, and how wide, 1 to 4; none. |
+| `h10,400` | The chip's own envelope: its shape, 0 to 15, and its period, 1 to 65535. Until the next `v`. |
 | `t6` | The tempo, from here on in this channel. |
 | `\|` | Nothing: for the eye. |
 
@@ -199,9 +219,13 @@ recorded sounds, so only a part of a module can be taken:
   `--sample` options. A note is written at the longest length that fits
   before the next thing in its channel, and the rest of the time is
   silence: how long a note sounds is the envelope's business.
+- **Taken in part:** an arpeggio (`0xy`) and a vibrato (`4xy`) that
+  stand on the row of a note are that note's, for as long as it lasts
+  (`p` and `w` above). The vibrato is as fast as the module's; its width
+  is one of the chip's four, the nearest. On a row with no note they are
+  left out: a stream can change nothing in the middle of a note.
 - **Left out:** the fourth channel, the samples themselves, and every
-  other effect: arpeggio, slides, vibrato, the volume slide, the fine
-  tunings. A module with more channels (`6CHN`, `8CHN`) is read, three of
+  other effect: slides, the volume slide, the fine tunings. A module with more channels (`6CHN`, `8CHN`) is read, three of
   its channels at a time; other formats (`.XM`, `.S3M`, `.IT`) are not.
 
 It was tried on modules the tests put together byte by byte
@@ -222,6 +246,13 @@ them (four registers a frame changed in the tune measured).
 | A tune of three channels with envelopes | 5,158 | 6,878 | 9,934 |
 | The same with an effect over it | 5,783 | 7,453 | 10,455 |
 
+(Those are as they were measured when the sound was written. The
+arpeggio, the vibrato and the chip's envelope added about 7% for a tune
+that uses none of them: the first tune of the second game took 4,387 at
+least, 5,897 on average and 10,567 at most before them, and 4,701, 6,329
+and 11,452 after. With nothing playing the interrupt's routine now takes
+86, since it also asks whether `scroll` or `bank` has work for it.)
+
 The first figure is all the interrupt does when nothing sounds: it asks
 whether a `scroll` is to be told to the display chip (29 of the 57, since
 the second game) and whether anything plays. The others are of the sound
@@ -232,7 +263,8 @@ in which three notes start an eighth. Before M7 a tone was written to the
 chip by `sound` itself and counted down by `frame`: that cost nothing when
 nothing sounded, as now, and about 400 a frame otherwise.
 
-The runtime grew by 872 bytes for the sound, to 5,177.
+The runtime grew by 872 bytes for the sound, to 5,177, and by 224 more
+for the arpeggio, the vibrato and the chip's envelope.
 
 ## How it is done
 
@@ -246,7 +278,7 @@ and plays the sound), and puts the ROMs back as they were
 (`KL ROM RESTORE`).
 
 The statements never touch the chip. With the interrupts off, they change
-a voice (17 bytes: its stream, its note, where its envelope is), and the
+a voice (22 bytes: its stream, its note, where its envelope is), and the
 next frame plays it. Only the interrupt writes to the chip, and only the
 registers that are not as it last left them.
 
@@ -257,7 +289,12 @@ registers that are not as it last left them.
   is not known. Those tunes were written by the rules of harmony, not by
   ear.
 - **A tracker's player.** The runtime plays its own streams; of a module
-  `sbmod.py` takes the notes, and nothing of its samples or effects.
+  `sbmod.py` takes the notes, and of its effects an arpeggio and a vibrato
+  on the row of a note. Nothing of its samples.
 - The player is not fast: nine hundredths of a frame for three channels.
-- No vibrato, no arpeggio, no hardware envelopes of the chip.
+- Nothing can change in the middle of a note: a vibrato that starts late
+  in a long note, or a volume that fades by the tune's own hand, is
+  written as more notes.
+- The arpeggio, the vibrato and the chip's envelope were only seen as
+  numbers going to the chip, like the rest.
 - What the firmware's `MC SOUND REGISTER` takes was not measured.

@@ -756,8 +756,82 @@ ed_clear_joined:
         ld (t_lines),hl
         jp vw_below
 
-; CTRL-D: the cursor's line goes.
+; CTRL-Z: the cursor's line as it was when the cursor came to it, if it
+; was changed since; else the line CTRL-D took last comes back where it
+; was. No more than that is kept.
+ed_undo:
+        ld a,(e_dirty)
+        or a
+        jr z,ed_undo_drop
+        ld hl,KEPT
+        call ed_undo_line
+        xor a
+        call vw_tail
+        jp ed_column
+ed_undo_drop:
+        ld a,(u_have)
+        or a
+        ld hl,msg_no_undo
+        jr z,ed_undo_say
+        call t_free
+        ld de,ROOM_LEAST
+        or a
+        sbc hl,de
+        ld hl,msg_no_room
+        jr c,ed_undo_say
+        ld de,(u_at)
+        ld hl,(t_lines)
+        or a
+        sbc hl,de               ; carry: it was the last line, and will be again
+        push af
+        jr nc,ed_undo_there
+        ld de,(t_lines)
+ed_undo_there:
+        ex de,hl
+        call ed_jump            ; to the line that is where it was
+        call ed_close
+        pop af
+        jr nc,ed_undo_put
+        call t_pop_after        ; after the last line, not before it
+        call t_push_before
+        ld hl,(t_line)
+        inc hl
+        ld (t_line),hl
+ed_undo_put:
+        ld hl,(t_lines)
+        inc hl
+        ld (t_lines),hl
+        ld hl,U_LINE
+        call ed_undo_line
+        xor a
+        ld (u_have),a
+        inc a
+        ld (e_changed),a
+        call ed_column
+        jp vw_all
+ed_undo_say:
+        ld (v_message),hl
+        ret
+; The stored line at HL becomes the open one.
+ed_undo_line:
+        ld de,XBUF
+        ld a,(hl)
+        ld c,a
+        ld b,0
+        ldir
+        jp ed_open_this
+
+; CTRL-D: the cursor's line goes. It is kept, as it was when the cursor
+; came to it, for CTRL-Z.
 ed_drop:
+        ld hl,KEPT
+        ld de,U_LINE
+        ld a,(hl)
+        ld c,a
+        ld b,0
+        ldir
+        ld hl,(t_line)
+        ld (u_at),hl
         ld a,1
         ld (e_changed),a
         xor a
@@ -775,6 +849,8 @@ ed_drop:
         jp vw_follow
 ed_drop_one:
         ld (t_lines),hl
+        ld a,1
+        ld (u_have),a
         ld hl,(t_tail)
         ld a,h
         cp TEXT_SIZE/256
@@ -841,6 +917,7 @@ ed_keys:
         defb #09 : defw ed_tab
         defb #FC : defw ed_escape
         defb 'D'-64 : defw ed_drop
+        defb 'Z'-64 : defw ed_undo
         defb 'O'-64 : defw ed_over
         defb #E0 : defw bl_copy_key
         defb 'X'-64 : defw bl_cut
@@ -866,4 +943,5 @@ ed_keys:
 msg_bad_char:   defb 44,' This character may only be in a string or a'
 msg_too_long:   defb 15,' Line too long.'
 msg_no_room:    defb 14,' Memory full. '
+msg_no_undo:    defb 17,' Nothing to undo.'
 msg_later:      defb 26,' Building comes next: M6. '

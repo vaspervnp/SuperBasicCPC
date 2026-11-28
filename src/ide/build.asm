@@ -18,6 +18,7 @@ bd_compile:
         push af
         xor a
         ld (bd_ran),a
+        ld (u_have),a           ; the compiler's names go where that line is kept
         call ed_close
         pop bc
         jr nc,bd_closed
@@ -62,6 +63,16 @@ bd_error_copy:
         inc hl
         or a
         jr nz,bd_error_copy
+        ld hl,(CP_FILE)         ; in a file that was included: which of its lines
+        ld a,h
+        or l
+        jr z,bd_error_said
+        push hl
+        ld hl,msg_file_line
+        call vw_copy
+        pop hl
+        call vw_number_out
+bd_error_said:
         call bd_length
         ld a,(CP_ERROR)
         cp 21                   ; a file: AMSDOS has written on the screen
@@ -380,8 +391,16 @@ bd_watch_ask:
         cp 3
         jr z,bd_watch_at
         cp 4
-        jr z,bd_watch_at
+        jr z,bd_watch_strings
         add hl,hl
+        jr bd_watch_at
+bd_watch_strings:               ; of an array of strings each takes its capacity and a byte
+        ld a,(CP_MODE)
+        or a
+        jr z,bd_watch_at
+        ld de,(CP_VARS)
+        inc de
+        call SB_MUL16
 bd_watch_at:
         ld de,(CP_END)
         add hl,de
@@ -544,6 +563,7 @@ msg_compiling:  defb 13,' Compiling...'
 msg_fine:       defb 12,' No errors: '
 msg_built:      defb 8,' Built: '
 msg_bytes:      defb 6,' bytes'
+msg_file_line:  defb 12,': file line '
 msg_build:      defb 11,' Build as: '
 msg_value:      defb 11,' Value of: '
 msg_is:         defb 3,' = '

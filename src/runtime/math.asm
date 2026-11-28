@@ -76,8 +76,9 @@ rt_div16_zero:
 ; (a / b) * b + (a mod b) = a.
 ; Dividing by zero gives an unspecified result, or, in a program that the
 ; editor runs, the error 51.
-; A divisor below 256 takes a shorter way, and a dividend below 256 as
-; well half the steps.
+; Sixteen steps only when the quotient needs them: a divisor below 256
+; that goes into the high byte of the dividend. Otherwise the quotient is
+; below 256 and eight steps make it.
 ; Destroys: AF, BC
 rt_div16:
         ld a,d
@@ -97,12 +98,14 @@ rt_div16:
         jr nz,rt_div16_wide
 
         ; Divisor in E: the remainder fits A.
+        ld a,h
+        cp e
         ld b,16
-        or h                    ; (A is 0)
-        jr nz,rt_div16_byte
-        ld h,l                  ; dividend below 256: its top half is not there
-        ld l,a
+        jr nc,rt_div16_byte     ; the divisor goes into the high byte: sixteen steps
+        ld h,l                  ; it does not: the high byte is the remainder so far,
+        ld l,0                  ; and eight steps bring in the low one
         ld b,8
+        jr rt_div16_byte_loop
 rt_div16_byte:
         xor a
 rt_div16_byte_loop:
@@ -120,14 +123,15 @@ rt_div16_byte_next:
         ld d,0                  ; DE = remainder, HL = quotient
         jr rt_div16_signs
 
+; A divisor over 255: the quotient is below 256, so the high byte of the
+; dividend is where the remainder starts, and eight steps bring in the low.
 rt_div16_wide:
-        ld a,h
-        ld c,l                  ; dividend in A:C, quotient built in its place
-        ld hl,0                 ; remainder
-        ld b,16
+        ld a,l                  ; the low byte: its bits leave at the top, the quotient's enter below
+        ld l,h
+        ld h,0                  ; remainder
+        ld b,8
 rt_div16_loop:
-        sla c
-        rla
+        add a,a
         adc hl,hl               ; never carries: the remainder is below 32768
         sbc hl,de
         jr nc,rt_div16_one
@@ -135,12 +139,12 @@ rt_div16_loop:
         djnz rt_div16_loop
         jr rt_div16_done
 rt_div16_one:
-        inc c
+        inc a
         djnz rt_div16_loop
 rt_div16_done:
         ex de,hl                ; DE = remainder
-        ld h,a
-        ld l,c                  ; HL = quotient
+        ld l,a
+        ld h,b                  ; HL = quotient (B is 0)
 rt_div16_signs:
         pop af
         call m,rt_neg_de

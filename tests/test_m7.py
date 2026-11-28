@@ -148,7 +148,9 @@ class TwoScreens(GfxCase):
             self.assertEqual(Screen.of(m, mode).differences(first), [], mode)
             m.call('SB_FLIP')
             self.assertEqual(m.fw_base, 0xC0)                   # what was drawn is shown,
-            self.drawn(m, second, rng)                          # and the other is drawn on
+            second = first.copy()                               # the other starts as a copy of it,
+            self.assertEqual(Screen.of(m, mode, base=0x4000).differences(second), [], mode)
+            self.drawn(m, second, rng)                          # and is drawn on
             self.assertEqual(Screen.of(m, mode, base=0x4000).differences(second), [], mode)
             self.assertEqual(Screen.of(m, mode).differences(first), [], mode)
             m.call('SB_FLIP')
@@ -173,12 +175,42 @@ class TwoScreens(GfxCase):
         m.call('SB_SPRITES')
         first.blit(picture, 40, 50, 'mask')
         m.call('SB_FLIP')
+        second = first.copy()
         m.args(0)
         m.call('SB_SPRITE', hl=self.PICTURE, de=60, bc=90)
         m.call('SB_SPRITES')
         second.blit(picture, 60, 90, 'mask')
         self.assertEqual(Screen.of(m, 0, base=0x4000).differences(second), [])
         self.assertEqual(Screen.of(m, 0).differences(first), [])
+
+    def test_cls_clears_the_screen_that_is_drawn_on(self):
+        """The firmware would clear the one that is shown."""
+        from common import glyph
+        for mode, paper in ((0, 5), (1, 2), (2, 1), (1, 0)):
+            m = Machine(mode)
+            rng = random.Random(mode)
+            first = m.noise(rng)
+            m.call('SB_PEN', hl=1)
+            m.call('SB_PAPER', hl=paper)
+            m.call('SB_FLIP')
+            m.call('SB_PLOT', hl=9, de=9, bc=1)
+            del m.calls[:]
+            m.call('SB_CLS')
+            blank = Screen(mode)
+            blank.fill(0, 0, blank.width, 200, paper)
+            self.assertEqual(Screen.of(m, mode, base=0x4000).differences(blank), [], mode)
+            self.assertEqual(Screen.of(m, mode).differences(first), [], mode)
+            self.assertNotIn('TXT_CLEAR_WINDOW', [name for name, *_ in m.calls])
+            m.call('SB_FLIP')
+            m.call('SB_CLS')                                    # and the other, when it is its turn
+            self.assertEqual(Screen.of(m, mode).differences(blank), [], mode)
+            m.call('SB_PRINT_CHR', a=65)                        # the text starts at the top left again
+            blank.text('A', 0, 0, 1, paper, glyph)
+            self.assertEqual(Screen.of(m, mode).differences(blank), [], mode)
+            m.call('SB_MODE', hl=mode)                          # one screen again: the firmware clears it
+            del m.calls[:]
+            m.call('SB_CLS')
+            self.assertIn('TXT_CLEAR_WINDOW', [name for name, *_ in m.calls])
 
     def test_mode_and_the_end_go_back_to_the_one_screen(self):
         m = Machine(1)
@@ -219,10 +251,12 @@ class TwoScreens(GfxCase):
 
 class Banked(Runtime):
     """A CPC with more memory: what the port #7Fxx is given says which 16K
-    is seen from #4000 to #7FFF."""
+    is seen from #4000 to #7FFF. Without an expansion only three bits of
+    it count, as on a 6128 by itself: bank 5 is bank 1 again."""
 
-    def __init__(self):
+    def __init__(self, expansion=True):
         super().__init__()
+        self.expansion = expansion
         self.window = 0xC0
         self.banks = {}                                 # what the port was given -> 16K
         self.cpu.set_output_callback(self.out)
@@ -231,6 +265,8 @@ class Banked(Runtime):
     def out(self, address, value):
         if address >> 8 == 0x7F and value & 0xC0 == 0xC0:
             self.outs.append(value)
+            if not self.expansion:
+                value &= 0xC7
             self.banks[self.window] = bytearray(self.peek(0x4000, 0x4000))
             self.window = value
             self.poke(0x4000, self.banks.setdefault(value, bytearray(0x4000)))
@@ -293,6 +329,24 @@ class Banks(unittest.TestCase):
         m.copy(3, 0x5000, 4, 0x7000, 700)                       # and from one bank to another
         self.assertEqual(m.bank(0xC7)[0x3000:0x3000 + 700], data)
 
+    def test_a_copy_stays_in_its_bank(self):
+        """A bank ends at #7FFF: what would go past it would land in the
+        program's own memory, which is not what was asked for."""
+        m = self.m
+        data = self.some(600)
+        m.poke(0x9000, data)
+        m.poke(0x8000, b'own' * 100)
+        m.copy(0, 0x9000, 2, 0x3F00, 600)                       # 256 bytes of room
+        self.assertEqual(m.bank(0xC5)[0x3F00:], data[:256])
+        self.assertEqual(m.peek(0x8000, 300), b'own' * 100)
+        m.poke(0xA000, bytes(600))
+        m.copy(2, 0x3F80, 0, 0xA000, 600)                       # and reading: 128 bytes are there
+        self.assertEqual(m.peek(0xA000, 600), data[128:256] + bytes(472))
+        m.copy(0, 0x9000, 0, 0xA000, 600)                       # the program's own memory has no such end
+        self.assertEqual(m.peek(0xA000, 600), data)
+        m.copy(0, 0x7F00, 0, 0xA000, 600)
+        self.assertEqual(m.peek(0xA100, 300), b'own' * 100)
+
     def test_the_banks_of_an_expansion(self):
         m = self.m
         m.poke(0x9000, b'x')
@@ -302,13 +356,38 @@ class Banks(unittest.TestCase):
             m.copy(0, 0x9000, bank, 0, 1)
             self.assertEqual(m.outs, [0xC0, 0xC0, port, 0xC0], bank)
 
-    def test_the_interrupts_are_off_while_a_bank_is_in(self):
+    def test_the_interrupts_go_on_while_a_bank_is_in(self):
+        """With them off for a whole piece the firmware missed frame
+        flybacks: TIME and the music fell behind."""
         m = self.m
         at = m.address('RT_BANK_COPY')
-        self.assertEqual(m.peek(at), b'\xF3')                   # DI
-        code = m.peek(at, 16)
+        code = m.peek(at, 25)
         self.assertEqual(code[-2:], b'\xFB\xC9')                # EI, RET
-        self.assertNotIn(b'\xFB', code[:-2])
+        copy = code.index(b'\xED\xB0')                          # LDIR
+        self.assertEqual(code[:copy].count(b'\xF3'), 1)
+        self.assertLess(code.index(b'\xFB'), copy)              # on again before the copy
+
+    def test_the_frames_work_is_done_with_the_programs_memory(self):
+        """A frame flyback in the middle of a copy: the tune it plays may
+        lie where the bank is seen."""
+        m = self.m
+        now = 0x2190 + 88                                       # k_now, in the drawing routines' work area
+        m.banks[0xC5] = bytearray(b'\xAA' * 0x4000)
+        seen = []
+        m.poke(0x4000, b'\x55' * 16)
+        m.call('SB_BANK', hl=0, de=0x9000, bc=0)                 # nothing: only to have the machine as it is
+        m.cpu.set_output_callback(m.out)
+        m.out(0x7F00, 0xC5)                                     # as rt_bank_copy leaves it for its LDIR
+        m.poke(now, [0xC5])
+        del m.outs[:]
+        m.call('RT_FLYBACK')
+        self.assertEqual(m.outs, [0xC0, 0xC5])
+        self.assertEqual(m.window, 0xC5)
+        m.out(0x7F00, 0xC0)
+        m.poke(now, [0])
+        del m.outs[:]
+        m.call('RT_FLYBACK')                                    # and without a bank, nothing of it
+        self.assertEqual(m.outs, [])
 
     def test_a_program_the_editor_runs_keeps_off_the_editors_banks(self):
         """Banks 1 to 4 hold the editor, the compiler and the text."""
@@ -329,6 +408,48 @@ class Banks(unittest.TestCase):
         m.copy(0, 0x9000, 5, 0, 1)                              # an expansion is free
         self.assertEqual(m.peek(RT_ERR), b'\x00')
         self.assertEqual(m.bank(0xCC)[:1], b'x')
+        self.assertEqual(m.outs[-1], 0xC0)
+
+    def test_nor_does_it_reach_them_through_an_expansion_that_is_not_there(self):
+        """On a 6128 by itself bank 5 is bank 1 again: found in Caprice32,
+        where a program that wrote to bank 5 took the editor with it."""
+        m = Banked(expansion=False)
+        m.poke(RT_BREAK, [1])
+        m.poke(RT_EXIT, [DONE & 255, DONE >> 8])
+        m.poke(0x0040, [0xFB, 0xAB])
+        m.poke(0x9000, b'x')
+        editor = bytes(self.rng.randrange(256) for _ in range(0x4000))
+        for port in (0xC4, 0xC5, 0xC6, 0xC7):
+            m.banks[port] = bytearray(editor)
+        for bank in (5, 6, 8, 9, 32):
+            m.poke(RT_ERR, [0])
+            m.copy(0, 0x9000, bank, 0, 1)
+            self.assertEqual(m.peek(RT_ERR), bytes([56]), bank)
+            m.poke(RT_ERR, [0])
+            m.copy(bank, 0, 0, 0x9000, 1)
+            self.assertEqual(m.peek(RT_ERR), bytes([56]), bank)
+        self.assertEqual(m.window, 0xC0)
+        for port in (0xC4, 0xC5, 0xC6, 0xC7):
+            self.assertEqual(m.bank(port), editor, port)        # and nothing of it was changed
+        # Built to disc, the same program is let through: the memory is its own.
+        m.poke(RT_BREAK, [0])
+        m.poke(RT_ERR, [0])
+        m.copy(0, 0x9000, 5, 0, 1)
+        self.assertEqual(m.peek(RT_ERR), b'\x00')
+        self.assertEqual(m.bank(0xC4)[:1], b'x')
+
+    def test_an_expansion_is_looked_at_and_left_as_it_was(self):
+        m = self.m
+        m.poke(RT_BREAK, [1])
+        m.poke(RT_EXIT, [DONE & 255, DONE >> 8])
+        m.poke(0x0040, [0xFB, 0xAB])
+        for port in (0xC4, 0xCC):
+            m.banks[port] = bytearray(bytes([port]) * 0x4000)
+        m.poke(0x9000, b'x')
+        m.copy(0, 0x9000, 5, 77, 1)
+        self.assertEqual(m.peek(RT_ERR), b'\x00')
+        self.assertEqual(m.bank(0xC4), bytes([0xC4]) * 0x4000)
+        self.assertEqual(m.bank(0xCC), bytes([0xCC]) * 77 + b'x' + bytes([0xCC]) * (0x4000 - 78))
 
     def test_in_a_program(self):
         source = '''dim byte a(9), b(9)

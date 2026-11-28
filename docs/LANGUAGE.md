@@ -465,6 +465,10 @@ the cell is in it, so that `mapget` tells what is on the screen.
 | `joy(n)` | Joystick 0 or 1, as bits. |
 | `inkey$` | The character of a key that was pressed, or the empty string. |
 
+`key` and `joy` read the keyboard as it is at that moment, a line of it,
+through the sound chip; `inkey$` asks the firmware, which scans the
+keyboard fifty times a second and keeps what was typed.
+
 Keys have the numbers of the CPC firmware, 0 to 79. These are named:
 `KEY_UP` (0), `KEY_RIGHT` (1), `KEY_DOWN` (2), `KEY_LEFT` (8), `KEY_COPY`
 (9), `KEY_RETURN` (18), `KEY_SHIFT` (21), `KEY_CTRL` (23), `KEY_SPACE`
@@ -512,7 +516,10 @@ everything moves at half speed for that turn. Three things to know:
   0: print the figure that changed, not the score, or draw it with `tile`.
 - Spread rare work over turns: draw one digit now and the next one a turn
   later, start a new enemy the turn after the old one died.
-- `collide` and `key` are not free. Ask only when the answer can matter.
+- `collide` is not free: ask only when the answer can matter. `key` and
+  `joy` read a line of the keyboard themselves (they asked the firmware at
+  first, which took twice as long): 500 T-states of the CPC each, 160 of
+  them to a frame.
 
 [examples/starcatch.sb](../examples/starcatch.sb) does all three; it was
 written when a character took a seventh of a frame, and draws its score
@@ -653,8 +660,11 @@ every 100 gosub new_enemy     ' one more every two seconds
 | `music address` | Plays the tune at `address`, round and round, while the program runs. `music 0` stops it. |
 
 A tune and an effect are bytes in the program, written with
-`tools/sbmusic.py` from a text of notes. [SOUND.md](SOUND.md) has the
-whole of it: the voices, the envelopes, the bytes, the tool, the cost.
+`tools/sbmusic.py` from a text of notes. A note may have an arpeggio or a
+vibrato, or take its volume from the chip's own envelope.
+[SOUND.md](SOUND.md) has the whole of it: the voices, the envelopes, the
+bytes, the tool, the cost, and `tools/sbmod.py`, which takes the notes of
+a tracker's module.
 
 ### Files, and where an array is
 
@@ -932,9 +942,10 @@ sprite 0, @set(0), x, y
 | `flip` | Show what was drawn, and draw from now on on the other screen. |
 
 With `flip` a program has two screens and draws on the one that is not
-shown, so that nothing is seen half drawn. The first `flip` shows what is
-there already and gives a second screen to draw on; every later one swaps
-the two. `mode` and the end of the program go back to one screen.
+shown, so that nothing is seen half drawn. The first `flip` after a `mode`
+shows what is there already and gives a second screen that is a copy of
+it; every later one swaps the two. `mode` and the end of the program go
+back to one screen.
 
 ```
 :turn
@@ -953,18 +964,24 @@ What it costs, and what it does not do:
   strings have 7K, and past that it is *Program too large*. Its variables
   and arrays are put above the second screen, from `&8000`, where they
   and the stack have 10K.
-- The second screen is not cleared for the program: at the first `flip`
-  it holds whatever that memory held. Fill it before it is shown.
+- The first `flip` copies the screen to the second one, which takes
+  between five and six frames: draw what stays (a background, a score
+  board) before it, once, and both screens have it.
 - Each screen has what was drawn on it, a turn older than the other: a
   program draws the whole of what changes at every turn, on a screen that
   shows the turn before last. `sprites` does not put back what the sprites
   covered after a `flip`, because what it kept is of the other screen.
-- `cls` and whatever the firmware prints (a character past the end of a
-  line, the roll of the screen) go to the screen that is shown. Clear the
-  hidden one with `fill`.
+- `cls` clears the screen that is drawn on, to the paper. What the
+  firmware prints (a character past the end of a line, the roll of the
+  screen at the last row) goes to the screen that is shown: keep text
+  within its lines.
 - Not with `scroll`: the second screen does not follow the display chip.
-- `bank` puts a bank where the second screen is while it copies; the
-  interrupts are off for that time, so nothing is seen.
+- `bank` puts a bank in the place of the second screen for the moment of
+  each piece it copies; if that screen is the one shown, the picture
+  flickers. Copy when the screen at `&C000` is shown, or between scenes.
+- [examples/drift.sb](../examples/drift.sb) is all of this, with the two
+  sections that follow, in eighty lines: five lights a pixel at a time,
+  1,500 turns in 1,500 frames in Caprice32.
 
 ### The memory beyond 64K
 
@@ -989,15 +1006,16 @@ bank 1, 0, 0, @level(0), 2000   ' and get it back
 - **A program run from the editor may not touch banks 1 to 4**: the
   editor, the compiler and the text are in them. It stops with *Banks 1 to
   4 hold the editor*. Build the program with `f9` and run it from BASIC,
-  or use banks 5 and up of a machine that has them.
-- A copy stays in its bank: `address` and `length` together must not pass
-  16384. Nothing checks it.
-- A bank that the machine does not have is not an error: what is written
-  is lost, or lands in another bank.
+  or use banks 5 and up of a machine that has them. On a machine that has
+  not, bank 5 is bank 1 again, so the editor's program stops there with
+  the same words.
+- A copy stays in its bank: no more is copied than is left of a bank from
+  the address given.
+- Built to disc, a bank that the machine does not have is not an error:
+  what is written lands in one of the four it has.
 - A copy takes a frame for every 1,400 bytes, a whole bank twelve frames.
-  The interrupts are off for a twelfth of a frame at a time while it
-  goes: whether `time` and the music lose a frame through that was not
-  measured. Copy between levels, not in the middle of play.
+  The music and `time` go on through it: in Caprice32 forty copies of 4K
+  took the 115 frames their length comes to, to a bank and between two.
 
 ### A program in several files
 
@@ -1010,15 +1028,16 @@ A line with `include` has nothing else on it; a file that is included has
 no `include` of its own (*Not in this version yet*).
 
 - Every line of the file counts as the line of the `include`: a mistake in
-  the file takes the cursor to that line, and so does a fault while
-  running. Get a file right as a program of its own first.
+  the file takes the cursor to that line, and the status line says which
+  line of the file it is (*Syntax error: file line 12*). A fault while
+  running names the `include` line only.
 - The file is a text as the editor saves it. Labels, constants and
   procedures in it are those of the whole program: a name may not be in
   two files.
 - On the CPC the disc is read once for each pass of the compiler, a
-  character at a time, so `f5` takes longer; how much longer was not
-  timed. AMSDOS takes 2K from the room of the names for it (4.6K of them
-  are left).
+  character at a time: in Caprice32 a file of 5.2K added 13 seconds to
+  `f5` and 6 to `f6`. AMSDOS takes 2K from the room of the names for it
+  (4.6K of them are left).
 - `sbc` on a PC looks for the file beside the program.
 
 ## 8. Grammar

@@ -49,9 +49,15 @@ ERRORS = {
 
 
 class CompileError(Exception):
-    def __init__(self, number, line=0, column=0, detail=''):
+    """file_line: in a file that was included, which of its lines; line is
+    then the line of the INCLUDE."""
+
+    def __init__(self, number, line=0, column=0, detail='', file_line=0, file=''):
         self.number, self.line, self.column, self.detail = number, line, column, detail
+        self.file_line, self.file = file_line, file
         text = ERRORS[number] + (': ' + detail if detail else '')
+        if file_line:
+            text += ' (line %d of %s)' % (file_line, file)
         super().__init__('line %d, column %d: %s' % (line, column, text))
 
 
@@ -526,15 +532,16 @@ class Compiler:
             pieces = data.replace(b'\n', b'').split(b'\r')
             if pieces and not pieces[-1]:
                 pieces.pop()
-            for piece in pieces:
+            for inside, piece in enumerate(pieces, 1):
                 if len(piece) > 255:
-                    raise CompileError(3, number, 1)
+                    raise CompileError(3, number, 1, file_line=inside, file=name)
                 try:
                     out.append(sbtokens.tokenize(piece.decode('latin-1')))
                 except sbtokens.TokenError as error:
-                    raise CompileError(3 if 'long' in str(error) else 2, number, 1) from None
+                    raise CompileError(3 if 'long' in str(error) else 2, number, 1,
+                                       file_line=inside, file=name) from None
                 numbers.append(number)
-                included.append(True)
+                included.append((inside, name))
         return out, numbers, included
 
     # --- driving the two passes
@@ -589,7 +596,8 @@ class Compiler:
         """An error in a line of a file that was included is of the whole
         line of its INCLUDE."""
         if self.included[index]:
-            return CompileError(error.number, self.numbers[index], 1, error.detail)
+            inside, name = self.included[index]
+            return CompileError(error.number, self.numbers[index], 1, error.detail, inside, name)
         return error
 
     def find_procedure(self, index, stored):

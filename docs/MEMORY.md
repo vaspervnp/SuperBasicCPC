@@ -45,8 +45,8 @@ run under BASIC, so both are available to it.
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
 | `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1E1F` | 7.3K | Runtime library (6,793 bytes, 663 free) |
-| `&1E20–&1EBF` | 160 | The sound: voices, envelopes, what the chip was last given |
+| `&0100–&1DFB` | 7.2K | Runtime library (7,250 bytes, 170 free) |
+| `&1DFC–&1EBF` | 196 | The sound: voices, envelopes, what the chip was last given |
 | `&1EC0–&1EFF` | 64 | The timers of `every` and `after` |
 | `&1F00–&1FFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give; what `bank` copies passes through here |
 | `&2000–&218F` | 400 | The screen address of each of the 200 lines |
@@ -62,7 +62,7 @@ run under BASIC, so both are available to it.
 `&0100` is fixed. The program started at `&2000` until the text printer was
 written at the end of M7, and at `&2400` since: every address in this table
 below the program is `PROGRAM_START` less something in the sources, so the
-move was one number. The runtime has 663 bytes to grow into before its
+move was one number. The runtime has 170 bytes to grow into before its
 buffers. A program that uses `flip` has a second screen at `&4000–&7FFF`:
 it must end below that, and its variables start at `&8000`
 ([CODEGEN.md](CODEGEN.md), section 11). The
@@ -84,10 +84,22 @@ A program built to disc has the four pages to itself, and those of a memory
 expansion: `bank` copies between any two of them, or between one and the
 program's own memory. Bank 1 is `&C4`, 4 is `&C7`, 5 is `&CC`, 8 is `&CF`,
 9 is `&D4`, as the expansions of the CPC number them: 64K for each step of
-8 in the value. A program the editor runs is refused banks 1 to 4. The
-copy goes through `&1F00` in pieces of 256 bytes, with the interrupts off
-while a page is in the window, because the runtime's frame routine may want
-the memory under it.
+8 in the value. The copy goes through `&1F00` in pieces of 256 bytes, with
+the interrupts on: the runtime's frame routine, which plays the music from
+the program's own memory, puts that memory back in the window for as long
+as it works and the bank after it. (At first the interrupts were off for
+each piece, 6,900 T-states at a time: long enough for the firmware to miss
+a frame flyback.) No more is copied than is left of a bank from the
+address given: what would go past `&7FFF` would land in the program.
+
+A program the editor runs is refused banks 1 to 4. It is also refused a
+bank of an expansion the machine has not got: the hardware of a 6128 by
+itself looks at three bits of the value, so bank 5 is bank 1 again, and
+that is the editor. The runtime finds out by writing a byte to the bank
+and looking for it in the one of the first four that has the same three
+bits. In Caprice32 with 576K all 32 banks kept what they were given; with
+128K a program run from the editor that asks for bank 5 stops with the
+message, where before this check it wrote over the editor.
 
 ## Rules that follow
 
@@ -113,8 +125,9 @@ the memory under it.
 ## The IDE
 
 While the editor runs it uses base memory too: `&2200`–`&23FF` for stored
-lines on their way, `&2400`–`&2BFF` for AMSDOS's buffer, `&2C00`–`&97FF`
-for the clipboard, and the top of free memory for its stack. The compiler
+lines on their way, `&2400`–`&2BFF` for AMSDOS's buffer, `&2C00`–`&96FF`
+for the clipboard, `&9700`–`&97FF` for the line `CTRL-D` took last, and
+the top of free memory for its stack. The compiler
 takes the 4.6K below the top for its tokens, its trees and its stack, and
 writes the program from `&2400` up. [EDITOR.md](EDITOR.md) and
 [COMPILER.md](COMPILER.md) have the whole of it. Three more things were
@@ -129,9 +142,8 @@ learned in Caprice32 while the editor was written:
 ## Not yet measured
 
 - A real CPC 6128.
-- A machine with more expansion ROMs, or with a memory expansion beyond
-  128K: `bank` with a number above 4 was run only in the tests, where the
-  port is a model.
+- A machine with more expansion ROMs. (A memory expansion was tried in
+  Caprice32 set to 576K: `bank` 1 to 32. No real one.)
 - How deep the firmware's own stack may go.
 - The cost of switching banks for every line the compiler reads, on its own:
   the whole of a pass is 115 lines a second ([COMPILER.md](COMPILER.md)).

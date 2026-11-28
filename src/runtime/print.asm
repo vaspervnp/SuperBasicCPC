@@ -22,6 +22,7 @@ x_stale         equ RT_GFX+44   ; byte: not 0 if what follows is not for these c
 x_xor           equ RT_GFX+45   ; byte: the pen xor the paper, in every pixel of a byte
 x_base          equ RT_GFX+46   ; byte: the paper in every pixel
 x_rows          equ RT_GFX+47   ; 8 bytes: the rows of the character being drawn
+x_two           equ RT_GFX+91   ; byte: not 0 once FLIP has given the program a second screen
 x_end           equ RT_GFX+55   ; byte: in mode 0, the low byte of where a row of it ends
 x_bytes         equ RT_GFX+61   ; 16 bytes: what the screen gets for four pixels of a row (mode 1) or two (mode 0)
         assert (x_bytes&255)<240 && (x_stale&255)!=0 && (x_rows&255)<248

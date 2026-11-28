@@ -30,6 +30,7 @@ cs_token:
 cs_symbol:
         ld (ix+K_KIND),K_SYM
         ld (ix+K_VALUE),a
+        ld (ix+K_VALUE+1),#FF   ; which level of operator it is: not asked yet
         inc hl
 cs_added:
         ld de,K_SIZE

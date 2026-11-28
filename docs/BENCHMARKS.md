@@ -12,15 +12,15 @@ Times in frames (fiftieths of a second); smaller is better.
 | LOOP | An empty `for` loop, 30,000 turns | 659 | 37 | 18 |
 | ARITH | `a = i * 3 - i / 4 + (i and 15)`, 10,000 times | 2360 | 51 | 46 |
 | MULVAR | Two variables multiplied, 5,000 times | 669 | 44 | 15 |
-| DIVVAR | `c = i / d + i mod d`, 5,000 times | 954 | 178 | 5 |
+| DIVVAR | `c = i / d + i mod d`, 5,000 times | 954 | 160 | 6 |
 | GOSUB | A subroutine that adds one, 10,000 calls | 1053 | 24 | 44 |
 | ARRAY | Fill and add up 1,000 integers, 5 times | 1307 | 31 | 42 |
-| SIEVE | The sieve of Eratosthenes on 8,191 flags | 5194 | 86 | 60 |
-| POKE | The whole screen memory, a byte at a time | 1044 | 23 | 45 |
+| SIEVE | The sieve of Eratosthenes on 8,191 flags | 5194 | 87 | 60 |
+| POKE | The whole screen memory, a byte at a time | 1044 | 22 | 47 |
 | BOUNCE | A point moved and turned at four edges, 5,000 steps | 2088 | 35 | 60 |
-| | **All nine** | **15328** | **509** | **30** |
+| | **All nine** | **15328** | **491** | **31** |
 
-All nine parts take 5 minutes 7 seconds in Locomotive BASIC and 10.2 seconds
+All nine parts take 5 minutes 7 seconds in Locomotive BASIC and 9.8 seconds
 in SuperBasic.
 
 ## What was measured
@@ -60,8 +60,13 @@ And where SuperBasic has an advantage that is part of its design:
 - **Each figure is one run** in an emulator, and a frame is the unit: a part
   that takes 25 frames is known to about 4%.
 - **DIVVAR is the weak one.** A division of two variables runs through a
-  routine of some 700 to 1,400 T-states: there the dividing itself takes the
-  time, not the reading of the program, and compiling gains less. Dividing by
+  routine of some 650 to 1,200 T-states: there the dividing itself takes the
+  time, not the reading of the program, and compiling gains less. (It was
+  700 to 1,500, and DIVVAR 178 frames, until the routine learned to take
+  eight steps where the quotient is below 256: a divisor over 255, or one
+  that does not go into the high byte of what it divides. The benchmark
+  divides numbers up to 5,000 by a small one, which is the case that still
+  takes sixteen.) Dividing by
   a constant power of two is compiled as shifts and does not go there; nor
   does multiplying by any constant up to 255.
 - **LOOP shows the overhead of `for`** on an integer variable: about 25
@@ -72,9 +77,10 @@ And where SuperBasic has an advantage that is part of its design:
   [CODEGEN.md](CODEGEN.md), section 10, has their costs, and
   [MILESTONES.md](../MILESTONES.md), under M3, how the first game's frame is
   spent.
-- The SuperBasic figures are of M8, the Locomotive ones of M2: its program
-  and its machine have not changed. At the end of M2 SuperBasic took 526
-  frames (42, 52, 45, 176, 25, 33, 91, 23, 39). What changed in M8 is how an
+- The SuperBasic figures are of after M8, the Locomotive ones of M2: its
+  program and its machine have not changed. At the end of M2 SuperBasic took
+  526 frames (42, 52, 45, 176, 25, 33, 91, 23, 39), and at the end of M8 509
+  (37, 51, 44, 178, 24, 31, 86, 23, 35). What changed in M8 is how an
   integer is compared with a constant, which every `for` with a constant
   limit does at each turn ([CODEGEN.md](CODEGEN.md), section 8): 17 frames
   less over the nine parts, 3%, and most where the loop is most of the work.
@@ -90,5 +96,5 @@ And where SuperBasic has an advantage that is part of its design:
 
 The benchmark program compiles to 1,106 bytes of code and data, to which
 every SuperBasic program adds the runtime: 1,054 bytes at the end of M2 and
-3,912 with the game library of M3 and the checks of M6, and 6,793 with
-all of M7, in the 7.3K kept for it below the program.
+3,912 with the game library of M3 and the checks of M6, 6,793 with all of
+M7, and 7,250 now, in the 7.2K kept for it below the program.

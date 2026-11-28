@@ -27,6 +27,7 @@ FIRMWARE = {
     'SCR_SET_OFFSET': 0xBC05,
     'SCR_SET_BASE': 0xBC08,
     'SCR_GET_LOCATION': 0xBC0B,
+    'SCR_INK_ENCODE': 0xBC2C,
     'SCR_SET_INK': 0xBC32,
     'SCR_SET_BORDER': 0xBC38,
     'KL_ROM_WALK': 0xBCCB,
@@ -104,6 +105,9 @@ class Runtime(Machine):
         self.poke(0xBE82, bytes([0xCD, 0x06, 0xB9, 0x01, 0x08, 0x00, 0xED, 0xB0, 0xC3, 0x0C, 0xB9]))
         self.keys = set()
         self.joysticks = [0, 0]
+        self.key_line = 0
+        self.cpu.set_output_callback(self.port_out)
+        self.cpu.set_input_callback(self.port_in)
         self.typed = []
         self.sound = []
         self.files = {}                 # the disc: name -> bytes
@@ -113,6 +117,27 @@ class Runtime(Machine):
         self.disc_full = False
         for name, address in FIRMWARE.items():
             self.trap(address, self._recorder(name))
+
+    # The keyboard as KEY and JOY read it: a line at a time, through the
+    # 8255. The line is the low four bits last written to port C (#F6xx);
+    # port A (#F4xx) then reads a 0 for each key of it that is down.
+
+    def port_out(self, address, value):
+        if address >> 8 == 0xF6:
+            self.key_line = value & 15
+
+    def port_in(self, address):
+        if address >> 8 != 0xF4:
+            return 0xFF
+        down = 0
+        for key in self.keys:
+            if key >> 3 == self.key_line:
+                down |= 1 << (key & 7)
+        if self.key_line == 9:
+            down |= self.joysticks[0] & 0x7F
+        if self.key_line == 6:
+            down |= self.joysticks[1] & 0x7F
+        return ~down & 0xFF
 
     def _test_key(self, cpu):
         cpu.f = 0x00 if cpu.a in self.keys else 0x40          # Z unless it is down
@@ -189,6 +214,20 @@ class Runtime(Machine):
 
     def _scr_set_base(self, cpu):
         self.fw_base = cpu.a & 0xC0
+
+    def _scr_ink_encode(self, cpu):
+        """A = an ink: A = a byte with that ink in every pixel."""
+        mode = self.peek(0x0040 + 25)[0] - 1                    # rt_xshift
+        ink, value = cpu.a, 0
+        if mode == 0:
+            for pen_bit, byte_bit in ((0, 7), (1, 3), (2, 5), (3, 1)):
+                if ink >> pen_bit & 1:
+                    value |= 3 << (byte_bit - 1)
+        elif mode == 1:
+            value = (0xF0 if ink & 1 else 0) | (0x0F if ink & 2 else 0)
+        else:
+            value = 0xFF if ink & 1 else 0
+        cpu.a = value
 
     def _scr_get_location(self, cpu):
         cpu.hl, cpu.a = self.fw_offset, 0xC0

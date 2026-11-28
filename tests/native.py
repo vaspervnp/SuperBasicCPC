@@ -22,13 +22,13 @@ TEXT_SIZE = 0x8000
 PAGE = 0x4000
 X_COMPILE = 0x0080 + 34
 CP_GAP, CP_TAIL, CP_TOP, CP_MODE = 0xE0, 0xE2, 0xE4, 0xE6
-CP_ERROR, CP_POS, CP_LINE, CP_END, CP_VARS = 0xE7, 0xE8, 0xE9, 0xEB, 0xED
+CP_ERROR, CP_POS, CP_LINE, CP_END, CP_VARS, CP_FILE = 0xE7, 0xE8, 0xE9, 0xEB, 0xED, 0xEF
 XBUF = PROGRAM_START - 256
 WHOLE_LINE = 0xFF
 
 
 class Result:
-    error = line = column = 0
+    error = line = column = file_line = 0
     code = b''
     variables = 0
     ticks = 0
@@ -70,6 +70,7 @@ class Native(Ide):
         result.error = self.peek(CP_ERROR)[0]
         if result.error:
             result.line = self.word(CP_LINE)
+            result.file_line = self.word(CP_FILE)
             position = self.peek(CP_POS)[0]
             result.column = 1
             if position != WHOLE_LINE and 1 <= result.line <= len(lines):

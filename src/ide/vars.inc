@@ -46,6 +46,8 @@ e_len:          defs 1
 e_col:          defs 1          ; the cursor's column in it, from 0
 e_want:         defs 1          ; the column the cursor keeps to when it moves up and down
 e_dirty:        defs 1          ; the line was changed since it was opened
+u_have:         defs 2          ; not 0 if U_LINE holds a line that CTRL-D took (t_new clears it as a word)
+u_at:           defs 2          ; and the number that line had
 e_show:         defs 1          ; the line just left is to be drawn again
 e_over:         defs 1          ; typing replaces
 e_changed:      defs 1          ; the text was changed since it was saved

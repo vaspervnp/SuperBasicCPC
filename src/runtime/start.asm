@@ -88,6 +88,8 @@ rt_run:
         call rt_clear_bytes
         xor a
         ld (rt_page),a
+        ld (x_two),a
+        ld (k_now),a
         ; the text goes on where the firmware's is, in its colours
         call TXT_GET_CURSOR
         dec h

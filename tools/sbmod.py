@@ -30,9 +30,14 @@ What is taken, and what is not:
   song is followed until it ends or comes to a row it has played;
 - the volume: of the sample, or what C sets, as 0 to 15. A C00 with no
   note is the end of the note;
+- an arpeggio (0xy) and a vibrato (4xy) that stand on the row of a note,
+  for as long as that note lasts. The vibrato is as fast as the module's;
+  how wide it is can only be near it, because the chip's is a part of the
+  note's period: depth 1 is the narrowest of four, 2 and 3 the second, 4
+  to 6 the third, more the widest;
 - nothing else. The samples themselves cannot be played by the chip: a
-  sample is an envelope, or a drum. Arpeggios, slides, vibrato and all the
-  other effects are left out.
+  sample is an envelope, or a drum. An effect on a row with no note,
+  slides, and all the other effects are left out.
 """
 import math
 import os
@@ -153,7 +158,7 @@ def stream(module, rows, channel, letter, octave, sounds):
     """The lines of one channel."""
     # What starts at each row: a note (octave, semitone, sample, volume),
     # 'off', or nothing.
-    starts, sample = [], 0
+    starts, sample, fast, deep = [], 0, 0, 0
     for _, cells in rows:
         period, new, effect, value = cells[channel]
         sample = new or sample
@@ -162,12 +167,20 @@ def stream(module, rows, channel, letter, octave, sounds):
                 volume = value if effect == 0xC else module.samples[new - 1][1]
             else:
                 volume = None           # as it was
-            starts.append((note_of(period, octave), sample, volume))
+            chord = '%02x' % value if effect == 0 and value else '0'
+            wobble = '0'
+            if effect == 4:             # a nibble that is 0 means: as the last vibrato had it
+                fast, deep = value >> 4 or fast, value & 15 or deep
+                if fast and deep:
+                    wide = 1 if deep <= 1 else 2 if deep <= 3 else 3 if deep <= 6 else 4
+                    wobble = '%x%d' % (max(1, fast // 2), wide)
+            starts.append((note_of(period, octave), sample, volume, chord, wobble))
         elif effect == 0xC and value == 0:
             starts.append('off')
         else:
             starts.append(None)
-    out, line, state = [], [], dict(tempo=rows[0][0], octave=None, sound=None, volume=None, drum=False)
+    out, line, state = [], [], dict(tempo=rows[0][0], octave=None, sound=None, volume=None, drum=False,
+                                    chord='0', wobble='0')
 
     def length(row, sounding):
         """The rows from this one to the next thing in the channel."""
@@ -191,7 +204,7 @@ def stream(module, rows, channel, letter, octave, sounds):
         if start in (None, 'off'):
             what = 'r'
         else:
-            (at, semitone), sample, volume = start
+            (at, semitone), sample, volume, chord, wobble = start
             if not 1 <= at <= 8:
                 raise ModError('a note outside the eight octaves: give --octave another number')
             kind, value = sounds.get(sample, ('@', 1))
@@ -208,6 +221,12 @@ def stream(module, rows, channel, letter, octave, sounds):
             if volume is not None and volume * 15 // 64 != state['volume']:
                 state['volume'] = volume * 15 // 64
                 line.append('v%d' % state['volume'])
+            if chord != state['chord']:
+                state['chord'] = chord
+                line.append('p' + chord)
+            if wobble != state['wobble']:
+                state['wobble'] = wobble
+                line.append('w' + wobble)
             if at != state['octave']:
                 state['octave'] = at
                 line.append('o%d' % at)
