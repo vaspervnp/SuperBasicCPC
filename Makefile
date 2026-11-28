@@ -7,6 +7,13 @@
 #   make run-ide  boot it in Caprice32; make shot-ide for a screenshot
 #   make release  build/superbasic.dsk, the disc that is given out: the
 #                 editor's disc with the three games built and the benchmark
+#   make tracker  build/sbtrack.dsk, the second disc: the tracker (RUN"TRACKER),
+#                 a tune made with it, and a program that plays the tune
+#   make sprites  build/sbsprite.dsk, the third disc: the sprite and map
+#                 editor (RUN"SPRITES), pictures and a map made with it,
+#                 and a program that shows them
+#   make hear     that disc's tune played in Caprice32, its sound recorded:
+#                 build/demo_tune.wav to listen to, and the notes measured
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
 #                 emulator; the documents that are checked against the code
 #   make test-packed  the same, every program started from the file f9 writes of it
@@ -34,8 +41,9 @@ SHOTS   := $(abspath $(BUILD))/shots
 SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
-.PHONY: all run shot test test-packed costs tokens probe bench clean ide run-ide shot-ide trouble release run-release
-all: $(DSK) ide release
+.PHONY: all run shot test test-packed costs tokens probe bench clean ide run-ide shot-ide trouble release run-release \
+	tracker run-tracker hear sprites run-sprites
+all: $(DSK) ide release tracker sprites
 
 # $(call asm,source,binary,symbols[,more options])
 define asm
@@ -223,19 +231,93 @@ release: $(RELEASE)
 run-release: $(RELEASE)
 	$(CAP32) -a 'cat\n' $(abspath $(RELEASE))
 
+# build/sbtrack.dsk, the second disc: the tracker, written in SuperBasic
+# (tracker/tracker.sb, docs/TRACKER.md). RUN"TRACKER starts it. DEMO.MUS is
+# a tune as it saves them, PLAYMUS a program that plays one (RUN"PLAYMUS),
+# and the two texts are there for the editor. The rest of the disc is for
+# tunes: 59 more files, as a disc's directory holds 64.
+
+TRACKER      := $(BUILD)/sbtrack.dsk
+TRACKER_DISC := $(BUILD)/tracker/disc
+
+$(TRACKER): tracker/tracker.sb tracker/playmus.sb tracker/demo.txt tools/sbmus.py \
+		$(RUNTIME) $(SBC_SRC) tools/dsk_ext.py tools/sbtext.py
+	@rm -rf $(TRACKER_DISC) $@ && mkdir -p $(TRACKER_DISC)
+	$(SBC) tracker/tracker.sb -o $(TRACKER_DISC)/TRACKER.BIN
+	$(SBC) tracker/playmus.sb -o $(TRACKER_DISC)/PLAYMUS.BIN
+	$(PYTHON) tools/sbmus.py tracker/demo.txt $(TRACKER_DISC)/DEMO.MUS
+	@$(PYTHON) tools/sbtext.py tracker/tracker.sb $(TRACKER_DISC)/TRACKER.SB
+	@$(PYTHON) tools/sbtext.py tracker/playmus.sb $(TRACKER_DISC)/PLAYMUS.SB
+	$(IDSK) $@ -n > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/TRACKER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/PLAYMUS.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/DEMO.MUS -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/TRACKER.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/PLAYMUS.SB -t 1 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+tracker: $(TRACKER)
+
+run-tracker: $(TRACKER)
+	$(CAP32) -a 'run"tracker\n' $(abspath $(TRACKER))
+
+# build/sbsprite.dsk, the third disc: the sprite and map editor, written in
+# SuperBasic (sprites/sprites.sb, docs/SPRITES.md). RUN"SPRITES starts it.
+# DEMO is six pictures as it saves them, as sprites and as tiles, and a
+# map of the tiles; SHOW a program that draws the map and walks a sprite
+# over it (RUN"SHOW). The two texts are there for the editor.
+
+SPRITES      := $(BUILD)/sbsprite.dsk
+SPRITES_DISC := $(BUILD)/sprites/disc
+
+$(SPRITES): sprites/sprites.sb sprites/show.sb sprites/demo.txt sprites/demomap.txt tools/sbspr.py \
+		$(RUNTIME) $(SBC_SRC) tools/dsk_ext.py tools/sbtext.py
+	@rm -rf $(SPRITES_DISC) $@ && mkdir -p $(SPRITES_DISC)
+	$(SBC) sprites/sprites.sb -o $(SPRITES_DISC)/SPRITES.BIN
+	$(SBC) sprites/show.sb -o $(SPRITES_DISC)/SHOW.BIN
+	$(PYTHON) tools/sbspr.py sprites/demo.txt $(SPRITES_DISC)/DEMO.SPR
+	$(PYTHON) tools/sbspr.py sprites/demo.txt $(SPRITES_DISC)/DEMO.TIL
+	$(PYTHON) tools/sbspr.py sprites/demomap.txt $(SPRITES_DISC)/DEMO.MAP
+	@$(PYTHON) tools/sbtext.py sprites/sprites.sb $(SPRITES_DISC)/SPRITES.SB
+	@$(PYTHON) tools/sbtext.py sprites/show.sb $(SPRITES_DISC)/SHOW.SB
+	$(IDSK) $@ -n > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SPRITES.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SHOW.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.SPR -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.TIL -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.MAP -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SPRITES.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SHOW.SB -t 1 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+sprites: $(SPRITES)
+
+run-sprites: $(SPRITES)
+	$(CAP32) -a 'run"sprites\n' $(abspath $(SPRITES))
+
+# The tune as Caprice32 plays it, for ears, and its notes measured against
+# the text it was made of (tools/sbhear.py). Half a minute, at a CPC's speed.
+hear: $(TRACKER)
+	$(PYTHON) tools/sbhear.py $(TRACKER) --tune tracker/demo.txt --wav $(BUILD)/demo_tune.wav
+
+# The three routines of the tracker that reach the disc: tracker.sb has
+# their bytes, and a test holds the two to each other.
+$(BUILD)/tracker/disc.bin: tracker/disc.asm src/firmware.inc
+	$(call asm,tracker/disc.asm,$@,$(BUILD)/tracker/disc.sym)
+
 # What the editor does when the disc says no (docs/MANUAL.md, section 10).
 trouble: $(IDE_DSK)
 	$(PYTHON) tools/trouble.py
 
 # --- tests in a Z80 emulator ------------------------------------------------
 
-test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE)
+test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(BUILD)/tracker/disc.bin
 	$(PYTHON) -m unittest discover -s tests
 
 # The same, with every program that a test runs started from the file f9
 # would write of it: the parts of the runtime that file has not got are
 # HALTs, so a program that needed one of them stops, and its test fails.
-test-packed: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE)
+test-packed: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(BUILD)/tracker/disc.bin
 	SB_PACKED=1 $(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)

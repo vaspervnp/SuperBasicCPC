@@ -1,0 +1,28 @@
+' PLAYMUS - a tune that the tracker saved, played by a program.
+'
+' The file goes into an array, and MUSIC is given the address of the
+' array: that is all. From then on the tune plays by itself, round and
+' round, while the program does what it likes.
+'
+' The tracker never saves a file of more than 8192 bytes. A program that
+' has its tune ready when it is written needs no LOAD at all:
+'     music @tune
+'     ...
+'     :tune
+'       incbin "DEMO.MUS"
+
+dim byte tune(8191)
+
+mode 1 : border 1 : ink 0, 1 : ink 1, 24 : ink 2, 20
+pen 1 : print "PLAYMUS" : print
+
+load "DEMO.MUS", @tune(0)             ' the name of any tune of the tracker's
+music @tune(0)
+
+pen 2 : print "DEMO.MUS is playing. A key ends it."
+:wait
+  frame
+  locate 1, 6 : pen 1 : print "frames "; time; "  ";
+  if inkey$ = "" then goto wait
+music 0
+end

@@ -737,8 +737,73 @@ They were asked for next. Nothing here was run on a real CPC either.
       whole. A text of more than 26K as an `include`. Leaving out half of
       a part: a program that plays one note carries all of the sound.
 
+## After that — a tracker on a second disc
+
+Music made on the CPC itself, by people who do not write music, for
+SuperBasic programs to play ([docs/TRACKER.md](docs/TRACKER.md)).
+
+- [x] **A tune can be a file.** A word of a tune that is below `&2400` is
+      a distance from the tune's first byte, so a tune can lie anywhere:
+      `load "TUNE.MUS", @room(0) : music @room(0)`. And a stream can set
+      an envelope (`&A7`), so a tune brings its sounds with it. The
+      runtime is 71 bytes longer for the two: 7,320, and the three games
+      on the disc 9,502, 11,740 and 17,372.
+- [x] **The tracker.** `RUN"TRACKER` on `build/sbtrack.dsk`
+      (`make tracker`). Three voices, sixteen steps to a bar, up to 32
+      bars, eight sounds of which two are drums. The letter keys are the
+      notes of one of six scales and no others; `ESC` `M` makes a melody
+      for a bar, a bass line or a drum beat; the tune is drawn as dots
+      beside its notes. It is 716 lines of SuperBasic
+      ([tracker/tracker.sb](tracker/tracker.sb)) and 222 bytes of Z80 for
+      the disc, since `load` and `save` cannot say that the disc refused.
+- [x] **The file, both ways.** `tools/sbmus.py` writes and reads the same
+      file on a PC, to the same bytes, and a tune as text. The tests hold
+      the tracker to it: what it saves, what it loads, and that what it
+      plays is what `music` plays of the file, frame for frame.
+- [x] **Somebody can hear it.** `tools/sbhear.py` (`make hear`) has
+      Caprice32's sound written to a file while a program plays the
+      disc's tune: a WAV to listen to, and the pitch of every note of two
+      voices measured against the tune's text, 43 of 43. Until now the
+      sound had only been numbers going to the chip.
+- [ ] **Still not.** It ran in the Z80 emulator of the tests and in
+      Caprice32, where `ESC` and the cursor keys cannot be typed from
+      outside: the menu was opened there by a build with one line
+      changed. Nobody has yet sat at it and made a tune, or said whether
+      the eight sounds are good ones. Nothing ran on a real CPC.
+
+## After that — a sprite and map editor on a third disc
+
+The pictures of a game drawn on the CPC itself, and its map laid out of
+them, as files that `sprite`, `blit`, `tileset` and `drawmap` take as
+they are ([docs/SPRITES.md](docs/SPRITES.md)). Nothing in the runtime or
+the compilers changed for it.
+
+- [x] **The editor.** `RUN"SPRITES` on `build/sbsprite.dsk`
+      (`make sprites`). A sheet of up to 64 pictures of one size, in mode
+      0 or mode 1: dots on a large grid, sixteen pens and their colours,
+      fill, mirror, upside down, roll, copy and paste, one step of undo,
+      and the pictures shown one after the other. It is 831 lines of
+      SuperBasic ([sprites/sprites.sb](sprites/sprites.sb)), with the
+      tracker's three routines for the disc.
+- [x] **Three files of a sheet.** `.SPR` masked pictures, `.PIC` plain
+      ones, `.TIL` the rows alone: what `pixelsm` and `pixels` write in a
+      program, one picture after the other, and after them the mode, the
+      sizes and the colour of every pen.
+- [x] **The map.** `TAB`: cells the size of a picture, each with the
+      number of one; up to 2,000 cells, and a map wider than the screen
+      moves under the cursor. `.MAP` is a byte for each cell.
+- [x] **On a PC, and in a program.** `tools/sbspr.py` writes and reads
+      the four files to the same bytes, and the tests hold the editor to
+      it. `RUN"SHOW` on the disc loads a sheet both ways and a map, sets
+      the colours from the file, draws the map and walks a sprite.
+- [ ] **Still not.** It ran in the Z80 emulator of the tests and in
+      Caprice32, where the cursor keys, `ESC` and `TAB` cannot be typed
+      from outside: there, letters stood for them in a build with a few
+      lines more. Nobody has drawn a picture in it by hand, nothing was
+      timed, and nothing ran on a real CPC.
+
 Room after it: the editor's page has 197 bytes left, the compiler's 324,
-the runtime 171.
+the runtime 100.
 
 ---
 

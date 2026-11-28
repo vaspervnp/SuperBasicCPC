@@ -1,0 +1,832 @@
+' SuperBasic Sprites: pictures and maps drawn on the CPC itself, for
+' SuperBasic programs.
+'
+' A sheet is up to 64 pictures of one size, in mode 0 or mode 1. They are
+' drawn a pixel at a time on a grid, and saved as a program wants them:
+'     NAME.SPR  masked pictures  (sprite, blitm, preshift; pen 0 is the hole)
+'     NAME.PIC  plain pictures   (blit, blitx)
+'     NAME.TIL  rows alone       (tileset)
+' TAB goes to the map, where the pictures are the tiles: NAME.MAP is a byte
+' for each cell, as drawmap takes it.
+' docs/SPRITES.md tells how it is used and what the files are;
+' tools/sbspr.py is those files again in Python, and the tests hold the two
+' to each other.
+'
+' Build it with tools/sbc.py (make sprites), or with f9, and RUN"SPRITES.
+
+const STORE = 4096              ' the room for the pictures, each with its two sizes
+const OUTMAX = 8224             ' the room for a file: the pictures masked, and 25 bytes
+const CELLS = 2000              ' the cells of the largest map
+const MOST = 64                 ' pictures in a sheet
+const GY = 12                   ' the grid's first line
+const RXB = 54                  ' the screen byte where the picture is shown as it is
+const RY = 16
+const PALY = 50                 ' the first line of the pens
+const VIEW = 176                ' the lines of the screen the map has
+const MSGROW = 25
+
+dim byte pic(STORE), out(OUTMAX), room(2047), pb(47), mp(CELLS)
+dim byte ub(193), cb(193)       ' a picture as it was; a picture that was copied
+dim byte en(15), dc(255), kp(255), ik(15)
+dim st(767)
+dim name$ * 8, mname$ * 8, a$ * 12, m$ * 40, sp$ * 20, n$ * 12, e$ * 4
+byte good, gone, run, uok, cok, where, chg, mchg
+
+gosub setup
+gosub screen
+say "H shows the keys"
+
+:main
+  k$ = inkey$
+  if k$ = "" then goto main
+  k = asc(k$)
+  if k >= 97 and k <= 122 then k = k - 32
+  if k = 252 then gosub menu : goto main
+  if k = 9 then where = 1 - where : gosub screen : goto main
+  if k = 72 then gosub keys_page : goto main
+  if where then gosub map_key else gosub pic_key
+  goto main
+
+' --- the pixels of a picture
+
+' -> g, the pen of a pixel of the picture that is shown.
+proc pget(qx, qy)
+  g = dc((pic(base + 2 + qy * w + qx / ppb) << (qx mod ppb)) and 255)
+endproc
+
+proc pput(qx, qy, qp)
+  local qa, qi
+  qa = base + 2 + qy * w + qx / ppb
+  qi = qx mod ppb
+  pic(qa) = (pic(qa) and (255 - (fm >> qi))) or (en(qp) >> qi)
+endproc
+
+' The picture as it is now, kept for U.
+proc snap
+  local i
+  for i = 0 to fs - 1 : ub(i) = pic(base + i) : next
+  uok = 1
+endproc
+
+' The cursor of the grid: a box round a pixel, in a pen.
+proc box(qx, qy, qp)
+  local x0, y0
+  x0 = gx + qx * 6 - 1 : y0 = GY + qy * 6 - 1
+  line x0, y0, x0 + 6, y0, qp
+  line x0, y0 + 6, x0 + 6, y0 + 6, qp
+  line x0, y0, x0, y0 + 6, qp
+  line x0 + 6, y0, x0 + 6, y0 + 6, qp
+endproc
+
+' The box round one of the pens.
+proc swbox(qi, qp)
+  local x0, y0, x1
+  x0 = (RXB + (qi / 8) * 7) * ppb - 1 : y0 = PALY + (qi mod 8) * 11 - 2
+  x1 = x0 + 4 * ppb + 1
+  line x0, y0, x1, y0, qp
+  line x0, y0 + 11, x1, y0 + 11, qp
+  line x0, y0, x0, y0 + 11, qp
+  line x1, y0, x1, y0 + 11, qp
+endproc
+
+proc say(t$)
+  paper 0 : pen 1
+  locate 1, MSGROW : print t$; left$(sp$, max(0, 16 - len(t$)));
+endproc
+
+' A name or a number is typed: a$ has it, good says it is there, gone that
+' ESC was pressed.
+proc ask(t$)
+  local k, x
+  x = len(t$) + 1
+  gone = 0
+  say t$
+  :.show
+  paper 0 : pen 1
+  locate x, MSGROW : print a$; "_ ";
+  :.wait
+  k$ = inkey$
+  if k$ = "" then goto .wait
+  k = asc(k$)
+  if k = 252 then good = 0 : gone = 1 : say "" : return
+  if k = 13 then
+    good = 1 : if a$ = "" then good = 0
+    say ""
+    return
+  endif
+  if k = 127 and len(a$) then a$ = left$(a$, len(a$) - 1) : goto .show
+  if k >= 97 and k <= 122 then k = k - 32
+  if ((k >= 65 and k <= 90) or (k >= 48 and k <= 57)) and len(a$) < 8 then a$ = a$ + chr$(k)
+  goto .show
+endproc
+
+proc sure(t$)
+  say t$
+  :.wait
+  k$ = inkey$
+  if k$ = "" then goto .wait
+  good = 0
+  if k$ = "y" or k$ = "Y" then good = 1
+  say ""
+endproc
+
+' --- the pictures: what is on the screen
+
+:screen
+  paper 0 : pen 1 : cls
+  if where then goto map_screen
+  locate 1, 1 : print "SPRITES mode "; md;
+  locate 1, 24 : print "H keys  ESC menu";
+  for i = 0 to pens - 1
+    fill (RXB + (i / 8) * 7) * ppb, PALY + (i mod 8) * 11, 4 * ppb, 8, i
+  next
+  swbox pn, 1
+  gosub show
+  return
+
+' The picture: large on the grid, and as it is beside it.
+:show
+  fill 0, GY - 2, 51 * ppb, 148, 0
+  x = gx - 2 : y = GY - 2
+  line x, y, gx + wp * 6, y, 1
+  line x, GY + h * 6, gx + wp * 6, GY + h * 6, 1
+  line x, y, x, GY + h * 6, 1
+  line gx + wp * 6, y, gx + wp * 6, GY + h * 6, 1
+  for y = 0 to h - 1
+    a = base + 2 + y * w
+    for bx = 0 to w - 1
+      v = pic(a + bx)
+      if v then
+        for i = 0 to ppb - 1
+          g = dc((v << i) and 255)
+          if g then fill gx + (bx * ppb + i) * 6, GY + y * 6, 5, 5, g
+        next
+      endif
+    next
+  next
+  blit @pic(base), RXB * ppb, RY
+  box cx, cy, 1
+  gosub status
+  return
+
+:status
+  paper 0 : pen 1
+  locate 1, 21 : print "Pic "; cur + 1; "/"; cnt; " Pen "; pn; "   ";
+  locate 1, 23 : print name$;
+  if chg then print "*"; else print " ";
+  print left$(sp$, 8 - len(name$));
+:place
+  paper 0 : pen 1
+  locate 1, 22 : print "x "; cx; " y "; cy; " ink "; ik(pn); "   ";
+  return
+
+' --- the pictures: the keys
+
+:pic_key
+  if k >= 240 and k <= 243 then
+    box cx, cy, 0
+    if k = 240 and cy > 0 then cy = cy - 1
+    if k = 241 and cy < h - 1 then cy = cy + 1
+    if k = 242 and cx > 0 then cx = cx - 1
+    if k = 243 and cx < wp - 1 then cx = cx + 1
+    box cx, cy, 1
+    goto place
+  endif
+  if k = 32 then dp = pn : goto dot
+  if k = 127 or k = 16 then dp = 0 : goto dot
+  if k = 224 then pget cx, cy : np = g : goto new_pen
+  if k = 90 then np = (pn + pens - 1) mod pens : goto new_pen
+  if k = 88 then np = (pn + 1) mod pens : goto new_pen
+  if k >= 48 and k <= 57 and k - 48 < pens then np = k - 48 : goto new_pen
+  if k = 73 then ik(pn) = (ik(pn) + 1) mod 27 : goto new_ink
+  if k = 79 then ik(pn) = (ik(pn) + 26) mod 27 : goto new_ink
+  if k = 78 then goto next_pic
+  if k = 66 and cur > 0 then cur = cur - 1 : goto other_pic
+  if k = 70 then goto flood
+  if k = 77 then goto mirror
+  if k = 86 then goto upside
+  if k >= 248 and k <= 251 then goto roll
+  if k = 67 then goto copy_pic
+  if k = 80 then goto paste_pic
+  if k = 69 then goto empty_pic
+  if k = 85 then goto undo
+  if k = 13 then goto animate
+  return
+
+' A pixel gets a pen.
+:dot
+  if run = 0 then snap : run = 1
+  pput cx, cy, dp
+  fill gx + cx * 6, GY + cy * 6, 5, 5, dp
+  blit @pic(base), RXB * ppb, RY
+  if chg = 0 then chg = 1 : gosub status
+  return
+
+:new_pen
+  swbox pn, 0
+  pn = np
+  swbox pn, 1
+  goto status
+
+:new_ink
+  ink pn, ik(pn)
+  if pn = 0 then border ik(0)
+  chg = 1
+  goto status
+
+:next_pic
+  if cur < cnt - 1 then cur = cur + 1 : goto other_pic
+  if cnt >= MOST or (cnt + 1) * fs > STORE then say "No room for more" : return
+  cur = cnt : cnt = cnt + 1 : base = cur * fs
+  pic(base) = w : pic(base + 1) = h
+  for i = base + 2 to base + fs - 1 : pic(i) = 0 : next
+  chg = 1
+  say "New picture"
+:other_pic
+  base = cur * fs
+  run = 0 : uok = 0
+  goto show
+
+' What changes the whole picture: it is kept first, and drawn again after.
+:changed_pic
+  chg = 1 : run = 0
+  goto show
+
+' Every pixel that touches the cursor's and has its pen gets the pen chosen.
+:flood
+  pget cx, cy : t = g
+  if t = pn then return
+  snap
+  pput cx, cy, pn
+  st(0) = cy * wp + cx : tos = 1
+  while tos
+    tos = tos - 1
+    x = st(tos) mod wp : y = st(tos) / wp
+    if x > 0 then fx = x - 1 : fy = y : gosub flood_try
+    if x < wp - 1 then fx = x + 1 : fy = y : gosub flood_try
+    if y > 0 then fx = x : fy = y - 1 : gosub flood_try
+    if y < h - 1 then fx = x : fy = y + 1 : gosub flood_try
+  wend
+  goto changed_pic
+:flood_try
+  pget fx, fy
+  if g = t and tos < 767 then pput fx, fy, pn : st(tos) = fy * wp + fx : tos = tos + 1
+  return
+
+' Left for right.
+:mirror
+  snap
+  for y = 0 to h - 1
+    for x = 0 to wp / 2 - 1
+      pget x, y : t = g
+      pget wp - 1 - x, y
+      pput x, y, g
+      pput wp - 1 - x, y, t
+    next
+  next
+  goto changed_pic
+
+' Top for bottom.
+:upside
+  snap
+  for y = 0 to h / 2 - 1
+    a = base + 2 + y * w : b = base + 2 + (h - 1 - y) * w
+    for i = 0 to w - 1
+      t = pic(a + i) : pic(a + i) = pic(b + i) : pic(b + i) = t
+    next
+  next
+  goto changed_pic
+
+' The picture goes round by a pixel: CTRL and a cursor key.
+:roll
+  snap
+  if k = 248 or k = 249 then
+    d = 1 : if k = 249 then d = h - 1
+    for y = 0 to h - 1
+      a = base + 2 + y * w : b = 2 + ((y + d) mod h) * w
+      for i = 0 to w - 1 : pic(a + i) = ub(b + i) : next
+    next
+  else
+    d = 1 : if k = 251 then d = wp - 1
+    for y = 0 to h - 1
+      for x = 0 to wp - 1
+        fx = (x + d) mod wp
+        pput x, y, dc((ub(2 + y * w + fx / ppb) << (fx mod ppb)) and 255)
+      next
+    next
+  endif
+  goto changed_pic
+
+:copy_pic
+  for i = 0 to fs - 1 : cb(i) = pic(base + i) : next
+  cok = 1
+  say "Copied: P pastes"
+  return
+
+:paste_pic
+  if cok = 0 then say "C copies first" : return
+  snap
+  for i = 0 to fs - 1 : pic(base + i) = cb(i) : next
+  goto changed_pic
+
+:empty_pic
+  snap
+  for i = base + 2 to base + fs - 1 : pic(i) = 0 : next
+  goto changed_pic
+
+' The picture as it was before the last thing done to it, and back again.
+:undo
+  if uok = 0 then say "Nothing to undo" : return
+  for i = 0 to fs - 1
+    t = pic(base + i) : pic(base + i) = ub(i) : ub(i) = t
+  next
+  goto changed_pic
+
+' The pictures one after the other where the picture is shown: a sprite
+' that moves its legs is seen to move them.
+:animate
+  say "Any key stops"
+  i = 0
+  :animate_next
+  blit @pic(i * fs), RXB * ppb, RY
+  pause 8
+  i = (i + 1) mod cnt
+  if inkey$ = "" then goto animate_next
+  blit @pic(base), RXB * ppb, RY
+  say ""
+  return
+
+' --- the map
+
+:map_screen
+  if tl >= cnt then tl = 0
+  for r = oy to min(mrows, oy + vrows) - 1
+    for c = ox to min(mcols, ox + vcols) - 1
+      mcell c, r
+    next
+  next
+  ' Where the map ends, if that is on the screen.
+  x = (mcols - ox) * w * ppb : y = (mrows - oy) * h
+  if x < 80 * ppb then line x, 0, x, min(VIEW, y) - 1, 1
+  if y < VIEW then line 0, y, min(80 * ppb, x + 1) - 1, y, 1
+  mbox 1
+:map_status
+  paper 0 : pen 1
+  locate 1, 23 : print mname$;
+  if mchg then print "* "; else print "  ";
+  print mcols; "x"; mrows; "   ";
+:map_place
+  paper 0 : pen 1
+  locate 1, 24 : print "at "; mx; ","; my; " tile "; tl; "  ";
+  fill 68 * ppb, VIEW, 8 * ppb, 24, 0
+  blit @pic(tl * fs), 68 * ppb, VIEW
+  return
+
+' A cell of the map, where it is on the screen.
+proc mcell(qc, qr)
+  local t, x0, y0
+  t = mp(qr * mcols + qc)
+  x0 = (qc - ox) * w * ppb : y0 = (qr - oy) * h
+  if t < cnt then blit @pic(t * fs), x0, y0 else fill x0, y0, w * ppb, h, 0
+endproc
+
+' The cursor of the map: a box on a cell.
+proc mbox(qp)
+  local x0, y0, x1, y1
+  x0 = (mx - ox) * w * ppb : y0 = (my - oy) * h
+  x1 = x0 + w * ppb - 1 : y1 = y0 + h - 1
+  line x0, y0, x1, y0, qp
+  line x0, y1, x1, y1, qp
+  line x0, y0, x0, y1, qp
+  line x1, y0, x1, y1, qp
+endproc
+
+:map_key
+  if k >= 240 and k <= 243 then
+    mcell mx, my
+    if k = 240 and my > 0 then my = my - 1
+    if k = 241 and my < mrows - 1 then my = my + 1
+    if k = 242 and mx > 0 then mx = mx - 1
+    if k = 243 and mx < mcols - 1 then mx = mx + 1
+    ' Past the edge of what is shown, the map moves half a screen.
+    if mx < ox or mx >= ox + vcols or my < oy or my >= oy + vrows then
+      if mx < ox or mx >= ox + vcols then ox = max(0, min(mcols - vcols, mx - vcols / 2))
+      if my < oy or my >= oy + vrows then oy = max(0, min(mrows - vrows, my - vrows / 2))
+      paper 0 : cls
+      goto map_screen
+    endif
+    mbox 1
+    goto map_place
+  endif
+  if k = 32 then t = tl : goto map_put
+  if k = 127 or k = 16 then t = 0 : goto map_put
+  if k = 224 then tl = mp(my * mcols + mx) : if tl >= cnt then tl = 0
+  if k = 90 then tl = (tl + cnt - 1) mod cnt
+  if k = 88 then tl = (tl + 1) mod cnt
+  if k = 224 or k = 90 or k = 88 then goto map_place
+  return
+
+:map_put
+  i = my * mcols + mx
+  if mp(i) = t then return
+  mp(i) = t
+  mcell mx, my
+  mbox 1
+  if mchg = 0 then mchg = 1 : goto map_status
+  return
+
+' --- the menu
+
+:menu
+  paper 0 : pen 1 : cls
+  if where then
+    locate 1, 1 : print "THE MAP";
+    locate 1, 3 : print "S Save the map";
+    locate 1, 4 : print "L Load a map";
+    locate 1, 5 : print "D Disc";
+    locate 1, 6 : print "N New map";
+  else
+    locate 1, 1 : print "THE PICTURES";
+    locate 1, 3 : print "S Save as sprites";
+    locate 1, 4 : print "T Save as tiles";
+    locate 1, 5 : print "P Save as pictures";
+    locate 1, 6 : print "L Load";
+    locate 1, 7 : print "D Disc";
+    locate 1, 8 : print "N New sheet";
+    locate 1, 9 : print "X Drop the last one";
+  endif
+  locate 1, 11 : print "ESC Back";
+  m$ = ""
+  :menu_key
+  k$ = inkey$
+  if k$ = "" then goto menu_key
+  k = asc(k$)
+  if k >= 97 and k <= 122 then k = k - 32
+  if where then
+    if k = 83 then gosub save_map
+    if k = 76 then gosub load_map
+    if k = 78 then gosub new_map
+  else
+    if k = 83 then kind = 0 : gosub save_sheet
+    if k = 84 then kind = 1 : gosub save_sheet
+    if k = 80 then kind = 2 : gosub save_sheet
+    if k = 76 then gosub load_sheet
+    if k = 78 then gosub new_sheet
+    if k = 88 then gosub drop_last
+  endif
+  if k = 68 then gosub catalogue
+  gosub screen
+  say m$
+  return
+
+:keys_page
+  paper 0 : pen 1 : cls
+  restore key_lines
+  if where then restore map_lines
+  r = 1
+  :keys_next
+  read m$
+  if m$ <> "" then locate 1, r : print m$; : r = r + 1 : goto keys_next
+  while inkey$ = "" : wend
+  goto screen
+
+:key_lines
+data "arrows  move"
+data "SPACE   a dot"
+data "DEL     rub out"
+data "COPY    take its pen"
+data "Z X     the pen"
+data "0-9     pen 0 to 9"
+data "I O     its colour"
+data "N B     next, back"
+data "F       fill"
+data "M       mirror"
+data "V       upside down"
+data "CTRL+arrows  roll"
+data "C P     copy, paste"
+data "E       empty"
+data "U       undo"
+data "RETURN  animate"
+data "TAB     the map"
+data "ESC     menu", ""
+:map_lines
+data "arrows  move"
+data "SPACE   put the tile"
+data "DEL     tile 0"
+data "COPY    take its tile"
+data "Z X     the tile"
+data "TAB     the pictures"
+data "ESC     menu", ""
+
+' --- the disc
+
+' What the disc routines are told: n$ is the name, op how long the file is.
+:disc_block
+  pb(1) = len(n$)
+  for i = 1 to len(n$) : pb(9 + i) = asc(mid$(n$, i, 1)) : next
+  dpoke @pb(2), op
+  dpoke @pb(4), @room(0)
+  dpoke @pb(6), @out(0)
+  dpoke @pb(8), OUTMAX
+  return
+
+' The file a$ and e$ name is read, if it is there: pb(0) says, ln is its length.
+:try_load
+  n$ = a$ + e$ : op = 0
+  gosub disc_block
+  call @disc_load
+  ln = dpeek(@pb(2))
+  return
+
+:catalogue
+  mode md
+  n$ = "" : op = 0
+  gosub disc_block
+  ' The line that is written under the catalogue goes where a name does.
+  m$ = chr$(13) + chr$(10) + "Press a key"
+  pb(1) = len(m$)
+  for i = 1 to len(m$) : pb(9 + i) = asc(mid$(m$, i, 1)) : next
+  call @disc_catalogue
+  while inkey$ = "" : wend
+  m$ = ""
+  return
+
+' The pictures as a file: kind 0 masked, 1 the rows alone, 2 plain.
+:save_sheet
+  a$ = name$
+  ask "Name: "
+  if good = 0 then return
+  name$ = a$
+  say "Saving..."
+  op = 0
+  for f = 0 to cnt - 1
+    a = f * fs
+    if kind <> 1 then out(op) = w : out(op + 1) = h : op = op + 2
+    for i = a + 2 to a + fs - 1
+      if kind = 0 then out(op) = kp(pic(i)) : op = op + 1
+      out(op) = pic(i) : op = op + 1
+    next
+  next
+  out(op) = 83 : out(op + 1) = 66 : out(op + 2) = 80 : out(op + 3) = 1
+  out(op + 4) = kind : out(op + 5) = md : out(op + 6) = w : out(op + 7) = h : out(op + 8) = cnt
+  for i = 0 to 15 : out(op + 9 + i) = ik(i) : next
+  op = op + 25
+  e$ = ".SPR"
+  if kind = 1 then e$ = ".TIL"
+  if kind = 2 then e$ = ".PIC"
+  n$ = name$ + e$
+  gosub disc_block
+  call @disc_save
+  if pb(0) then m$ = "Disc refused" : return
+  chg = 0
+  m$ = "Saved " + name$
+  return
+
+:load_sheet
+  if chg then sure "Lose changes? Y"
+  if chg and good = 0 then return
+  a$ = ""
+  ask "Name: "
+  if good = 0 then return
+  say "Loading..."
+  e$ = ".SPR" : gosub try_load
+  if pb(0) = 1 then e$ = ".PIC" : gosub try_load
+  if pb(0) = 1 then e$ = ".TIL" : gosub try_load
+  if pb(0) = 1 then m$ = "No such file" : return
+  if pb(0) = 3 then m$ = "Disc not read" : return
+  if pb(0) = 0 then gosub check_sheet : if good = 0 then pb(0) = 2
+  if pb(0) = 2 then m$ = "Not pictures" : return
+  ' The file is one of the editor's: its pictures take the place of these.
+  if lm <> md then md = lm : mode md : gosub tables
+  w = lw : h = lh : cnt = lc
+  gosub sized
+  p = 0
+  for f = 0 to cnt - 1
+    a = f * fs
+    pic(a) = w : pic(a + 1) = h
+    if lk <> 1 then p = p + 2
+    for i = a + 2 to a + fs - 1
+      if lk = 0 then p = p + 1
+      pic(i) = out(p) : p = p + 1
+    next
+  next
+  for i = 0 to 15 : ik(i) = out(t + 9 + i) : next
+  gosub inks_on
+  name$ = a$
+  m$ = "Loaded " + a$
+  return
+
+' Is what was read a file of pictures? good says; lk, lm, lw, lh and lc
+' are its kind, its mode, the sizes of a picture and how many there are.
+:check_sheet
+  good = 0
+  if ln < 25 then return
+  t = ln - 25
+  if out(t) <> 83 or out(t + 1) <> 66 or out(t + 2) <> 80 or out(t + 3) <> 1 then return
+  lk = out(t + 4) : lm = out(t + 5) : lw = out(t + 6) : lh = out(t + 7) : lc = out(t + 8)
+  if lk > 2 or lm > 1 or lw < 1 or lw > 8 or lh < 1 or lh > 24 or lc < 1 or lc > MOST then return
+  if lc * (2 + lw * lh) > STORE then return
+  ls = lw * lh
+  if lk = 0 then ls = ls * 2
+  if lk <> 1 then ls = ls + 2
+  if lc * ls <> t then return
+  for i = 0 to 15
+    if out(t + 9 + i) > 26 then return
+  next
+  if lk <> 1 then
+    for f = 0 to lc - 1
+      if out(f * ls) <> lw or out(f * ls + 1) <> lh then return
+    next
+  endif
+  good = 1
+  return
+
+:new_sheet
+  if chg then sure "Lose changes? Y"
+  if chg and good = 0 then return
+  a$ = "" : ask "Mode 0 or 1: "
+  if gone then return
+  nm = md : if good then nm = val(a$)
+  if nm > 1 then nm = md
+  a$ = "" : ask "Pixels wide: "
+  if gone then return
+  i = 4 : if nm = 0 then i = 2
+  nw = w : if good then nw = (val(a$) + i - 1) / i
+  nw = max(1, min(8, nw))
+  a$ = "" : ask "Lines high: "
+  if gone then return
+  nh = h : if good then nh = val(a$)
+  nh = max(1, min(24, nh))
+  if nm <> md then md = nm : mode md : gosub tables
+  w = nw : h = nh
+  gosub fresh
+  name$ = "SHEET"
+  return
+
+:drop_last
+  if cnt = 1 then return
+  sure "Drop last? Y"
+  if good = 0 then return
+  cnt = cnt - 1 : chg = 1
+  if cur >= cnt then cur = cnt - 1 : base = cur * fs : run = 0 : uok = 0
+  if tl >= cnt then tl = 0
+  return
+
+:save_map
+  a$ = mname$
+  ask "Name: "
+  if good = 0 then return
+  mname$ = a$
+  say "Saving..."
+  op = mcols * mrows
+  for i = 0 to op - 1 : out(i) = mp(i) : next
+  out(op) = 83 : out(op + 1) = 66 : out(op + 2) = 65 : out(op + 3) = 1
+  out(op + 4) = mcols : out(op + 5) = mrows
+  op = op + 6
+  n$ = mname$ + ".MAP"
+  gosub disc_block
+  call @disc_save
+  if pb(0) then m$ = "Disc refused" : return
+  mchg = 0
+  m$ = "Saved " + mname$
+  return
+
+:load_map
+  if mchg then sure "Lose changes? Y"
+  if mchg and good = 0 then return
+  a$ = ""
+  ask "Name: "
+  if good = 0 then return
+  say "Loading..."
+  e$ = ".MAP" : gosub try_load
+  if pb(0) = 1 then m$ = "No such file" : return
+  if pb(0) = 3 then m$ = "Disc not read" : return
+  good = 0
+  t = ln - 6
+  if pb(0) = 0 and ln > 6 then
+    if out(t) = 83 and out(t + 1) = 66 and out(t + 2) = 65 and out(t + 3) = 1 then
+      lw = out(t + 4) : lh = out(t + 5)
+      if lw > 0 and lh > 0 then
+        if lh <= CELLS / lw then
+          if lw * lh = t then good = 1
+        endif
+      endif
+    endif
+  endif
+  if good = 0 then m$ = "Not a map" : return
+  mcols = lw : mrows = lh
+  for i = 0 to t - 1 : mp(i) = out(i) : next
+  mx = 0 : my = 0 : ox = 0 : oy = 0 : mchg = 0
+  mname$ = a$
+  m$ = "Loaded " + a$
+  return
+
+:new_map
+  if mchg then sure "Lose changes? Y"
+  if mchg and good = 0 then return
+  a$ = "" : ask "Columns: "
+  if gone then return
+  nw = mcols : if good then nw = val(a$)
+  a$ = "" : ask "Rows: "
+  if gone then return
+  nh = mrows : if good then nh = val(a$)
+  nw = max(1, min(255, nw)) : nh = max(1, min(255, nh))
+  if nh > CELLS / nw then m$ = "2000 cells most" : return
+  mcols = nw : mrows = nh
+  mname$ = "MAP"
+:empty_map
+  for i = 0 to mcols * mrows - 1 : mp(i) = 0 : next
+  mx = 0 : my = 0 : ox = 0 : oy = 0 : mchg = 0
+  return
+
+' --- starting
+
+' What goes with the mode: how many pixels a screen byte has, how many
+' pens there are, and three tables: for a pen the bits of the leftmost
+' pixel of a byte, for a byte the pen of its leftmost pixel, and for a byte
+' the bits of its pixels that have pen 0 (the holes of a masked picture).
+:tables
+  ppb = 2 : pens = 16 : fm = &AA
+  if md then ppb = 4 : pens = 4 : fm = &88
+  gx = ppb
+  for i = 0 to 15
+    en(i) = ((i and 1) << 7) or ((i and 2) << 2)
+    if md = 0 then en(i) = en(i) or ((i and 4) << 3) or ((i and 8) >> 2)
+  next
+  for i = 0 to 255
+    dc(i) = ((i >> 7) and 1) or (((i >> 3) and 1) << 1)
+    if md = 0 then dc(i) = dc(i) or (((i >> 5) and 1) << 2) or (((i >> 1) and 1) << 3)
+  next
+  for i = 0 to 255
+    v = 0
+    for p = 0 to ppb - 1
+      if dc((i << p) and 255) = 0 then v = v or (fm >> p)
+    next
+    kp(i) = v
+  next
+:inks_on
+  for i = 0 to 15 : ink i, ik(i) : next
+  border ik(0)
+  return
+
+' One empty picture of the size w by h.
+:fresh
+  cnt = 1
+  gosub sized
+  pic(0) = w : pic(1) = h
+  for i = 2 to fs - 1 : pic(i) = 0 : next
+  return
+
+' What goes with the size of a picture.
+:sized
+  fs = 2 + w * h : wp = w * ppb
+  cur = 0 : base = 0 : cx = 0 : cy = 0
+  if pn >= pens or pn = 0 then pn = 1
+  chg = 0 : uok = 0 : cok = 0 : run = 0
+  vcols = 80 / w : vrows = VIEW / h
+  ox = 0 : oy = 0 : mx = 0 : my = 0 : tl = 0
+  return
+
+:setup
+  sp$ = "                    "
+  restore inks
+  for i = 0 to 15 : read ik(i) : next
+  dpoke @disc_load + 4, @pb(0)
+  dpoke @disc_save + 4, @pb(0)
+  dpoke @disc_catalogue + 4, @pb(0)
+  md = 0 : w = 8 : h = 16 : pn = 1
+  mode md
+  gosub tables
+  gosub fresh
+  name$ = "SHEET"
+  mcols = 20 : mrows = 12 : mname$ = "MAP"
+  goto empty_map
+
+:inks
+data 0, 26, 6, 24, 18, 2, 20, 8, 15, 13, 3, 9, 1, 25, 16, 23
+
+' The three routines that reach the disc: tracker/disc.asm, as bytes.
+:disc_load
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &E5, &E1, &11, &0A, &00
+  bytes &19, &DD, &46, &01, &DD, &5E, &04, &DD, &56, &05, &DD, &E5
+  bytes &CD, &77, &BC, &DD, &E1, &1E, &01, &30, &3C, &1E, &02, &FE
+  bytes &02, &20, &2D, &DD, &71, &02, &DD, &70, &03, &DD, &6E, &08
+  bytes &DD, &66, &09, &B7, &ED, &42, &38, &1C, &DD, &6E, &06, &DD
+  bytes &66, &07, &DD, &E5, &CD, &83, &BC, &DD, &E1, &1E, &03, &30
+  bytes &0B, &DD, &E5, &CD, &7A, &BC, &DD, &E1, &1E, &00, &18, &09
+  bytes &D5, &DD, &E5, &CD, &7D, &BC, &DD, &E1, &D1, &DD, &73, &00
+  bytes &DD, &E1, &C9
+:disc_save
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &E5, &E1, &11, &0A, &00
+  bytes &19, &DD, &46, &01, &DD, &5E, &04, &DD, &56, &05, &DD, &E5
+  bytes &CD, &8C, &BC, &DD, &E1, &3E, &01, &30, &2E, &DD, &6E, &06
+  bytes &DD, &66, &07, &DD, &5E, &02, &DD, &56, &03, &01, &00, &00
+  bytes &3E, &02, &DD, &E5, &CD, &98, &BC, &DD, &E1, &30, &0B, &DD
+  bytes &E5, &CD, &8F, &BC, &DD, &E1, &3E, &00, &38, &09, &DD, &E5
+  bytes &CD, &92, &BC, &DD, &E1, &3E, &03, &DD, &77, &00, &DD, &E1
+  bytes &C9
+:disc_catalogue
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &5E, &04, &DD, &56, &05
+  bytes &DD, &E5, &CD, &9B, &BC, &DD, &E1, &DD, &46, &01, &04, &18
+  bytes &08, &DD, &7E, &0A, &DD, &23, &CD, &5A, &BB, &10, &F6, &DD
+  bytes &E1, &C9

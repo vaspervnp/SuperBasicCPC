@@ -1,0 +1,38 @@
+' SHOW - the pictures and the map of the sprite editor's disc, in a program.
+'
+' Three files that the editor saved are loaded into arrays, and the
+' statements that draw are given the arrays: TILESET the tiles, DRAWMAP
+' the map, SPRITE one of the masked pictures.
+'
+' A picture here is 8 screen bytes by 16 lines (16 pixels of mode 0 by 16
+' lines), and DEMO has six of them. So a tile is 8 * 16 = 128 bytes, a
+' masked picture 2 + 2 * 128 = 258, and each file has 25 bytes more, of
+' which the last sixteen are the colours of the pens.
+
+const TILE_SIZE = 128
+const MASKED_SIZE = 258
+const PICTURES = 6
+
+dim byte tiles(792)             ' DEMO.TIL: 6 * 128 + 25
+dim byte hero(1572)             ' DEMO.SPR: 6 * 258 + 25
+dim byte land(115)              ' DEMO.MAP: 10 * 11 + 6
+
+mode 0 : border 0
+load "DEMO.TIL", @tiles(0)
+load "DEMO.SPR", @hero(0)
+load "DEMO.MAP", @land(0)
+for p = 0 to 15 : ink p, tiles(PICTURES * TILE_SIZE + 9 + p) : next
+
+tileset @tiles(0), 8, 16
+drawmap @land(0), 10, 11
+pen 1 : locate 1, 24 : print "A key ends it";
+
+' Pictures 4 and 5 are one who walks: a sprite, now the one, now the other.
+x = 0 : d = 2
+:again
+  frame : sprites
+  x = x + d
+  if x <= 0 or x >= 144 then d = -d
+  sprite 0, @hero(0) + (4 + (time / 8 and 1)) * MASKED_SIZE, x, 144
+  if inkey$ = "" then goto again
+end

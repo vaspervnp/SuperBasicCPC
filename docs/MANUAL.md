@@ -19,6 +19,11 @@ interpreter: `f5` turns the program into Z80 machine code and runs it, and
 `f9` writes it to the disc as a file that starts from BASIC with no
 SuperBasic in sight.
 
+A second disc has a tracker: a program for making tunes on the CPC, which
+a SuperBasic program then plays ([TRACKER.md](TRACKER.md)). A third has an
+editor for the pictures of a game and for its map
+([SPRITES.md](SPRITES.md)).
+
 It is not Locomotive BASIC, and does not run its programs. There is no
 direct mode: nothing is typed and obeyed at once. Numbers are whole numbers,
 or fixed-point ones in sixteenths: there is no floating point.
@@ -157,7 +162,7 @@ uses. `.BIN` is added to a name with no ending. The status line then says
 how long the file is. A program that only prints has 3.4K of runtime with
 it; sprites and pictures add 1.7K, sound 1.2K, tiles, fixed-point numbers,
 the keyboard, files and `bank` a few hundred bytes each. The first game is
-9,431 bytes on the disc, the third 17,301: each 2K less than when the
+9,502 bytes on the disc, the third 17,372: each 2K less than when the
 whole runtime and the room it works in were written with every program.
 
 ```

@@ -1,0 +1,716 @@
+' SuperBasic Tracker: tunes made on the CPC itself, for SuperBasic programs.
+'
+' Three voices, sixteen steps to a bar, up to 32 bars. A step of a voice is
+' empty (what sounds goes on), a note with one of eight sounds, or a stop.
+' The letter keys are notes of the scale that is chosen, and of no other:
+' whatever is typed fits. What is saved is a file that a program plays with
+'     load "TUNE.MUS", @room(0) : music @room(0)
+' docs/TRACKER.md tells how it is used, and what the file is; tools/sbmus.py
+' is that file again in Python, and the tests hold the two to each other.
+'
+' Build it with tools/sbc.py (make tracker), or with f9, and RUN"TRACKER.
+
+const MAXBARS = 32
+const MAXSTEPS = 512
+const OUTMAX = 8192             ' the room for a file
+const STOP = 255
+const KICK = 6
+const DRUM = 25                 ' the note a drum is stored with
+const GRIDROW = 4               ' the screen row of the first step
+const BASS = 4
+const MSGROW = 25
+const DOTS_AT = 232                ' where the picture of the tune starts, in pixels
+
+dim byte gn(2, MAXSTEPS), gs(2, MAXSTEPS)       ' the notes, and the sound of each
+dim byte bn(2, 15), bs(2, 15)                   ' a bar that was copied
+dim byte out(OUTMAX), room(2047), pb(47)        ' a file; 2K for AMSDOS; what the disc routines are told
+dim byte pv(15)                                 ' the note that is heard as it is typed
+dim byte km(255)                                ' for each key: 0, or its row and place
+dim byte sv(7), sno(7), sar(7), svi(7), ea(7), ed(7), es(7), er(7)
+dim ssl(7), st(4), mp(5)
+dim sn$(7) * 7, sa$(7) * 7, cn$(5) * 6, nn$(11) * 2, nk$(11) * 2, rp$(3) * 16
+dim byte sc(5, 11), scl(5)
+dim fname$ * 8, a$ * 12, m$ * 40, sp$ * 40, n$ * 12
+byte copied, playing, over, good, dry
+
+gosub setup
+gosub fresh
+gosub screen
+say "ESC, then M: a melody made for you"
+
+:main
+  k$ = inkey$
+  if playing then gosub tick
+  if k$ = "" then goto main
+  k = asc(k$)
+  if playing then gosub halt : goto main       ' the key that stops the tune does nothing else
+  if k >= 65 and k <= 90 then k = k + 32
+  if km(k) then gosub typed : goto main
+  if k = 240 then move -1 : goto main
+  if k = 241 then move 1 : goto main
+  if k = 242 or k = 243 or k = 9 then gosub across : goto main
+  if k = 244 then turn bar - 1 : goto main
+  if k = 245 then turn bar + 1 : goto main
+  if k = 248 then turn 0 : goto main
+  if k = 249 then turn bars - 1 : goto main
+  if k = 32 then place STOP : goto main
+  if k = 127 or k = 16 then place 0 : goto main
+  if k >= 49 and k <= 56 then snd = k - 49 : gosub status : hear 37 : goto main
+  if k = 44 and oct > 2 then oct = oct - 1 : gosub status
+  if k = 46 and oct < 6 then oct = oct + 1 : gosub status
+  if k = 45 and speed < 20 then speed = speed + 1 : changed = 1 : gosub status
+  if k = 61 and speed > 1 then speed = speed - 1 : changed = 1 : gosub status
+  if k = 13 then play top
+  if k = 224 then play 0
+  if k = 252 then gosub menu
+  goto main
+
+' --- what is typed
+
+' A letter: the note it stands for goes where the cursor is, and is heard.
+:typed
+  if snd >= KICK then
+    note = DRUM
+  else
+    i = (km(k) and 15) - 1
+    n = scl(scale)
+    note = 12 * (oct + (km(k) >> 4) - 2) + root + sc(scale, i mod n) + 12 * (i / n) + 1
+    if note < 1 or note > 96 then return
+  endif
+  hear note
+  place note
+  return
+
+' The note n, a stop or nothing goes where the cursor is, which moves on.
+proc place(n)
+  if gn(cc, cr) <> n or gs(cc, cr) <> snd then changed = 1
+  gn(cc, cr) = n : gs(cc, cr) = snd
+  cell cc, cr, 0
+  dots cr
+  if cr < steps - 1 then cr = cr + 1
+  if cr >= top + 16 then turn bar + 1 else cell cc, cr, 1
+endproc
+
+' The cursor goes a step up or down, to the next bar if it must.
+proc move(d)
+  local r
+  r = cr + d
+  if r < 0 or r >= steps then return
+  cell cc, cr, 0
+  cr = r
+  if cr < top or cr >= top + 16 then turn cr / 16 else cell cc, cr, 1
+endproc
+
+' The cursor goes to the voice beside it.
+:across
+  cell cc, cr, 0
+  if k = 242 then cc = cc + 2 else cc = cc + 1
+  cc = cc mod 3
+  cell cc, cr, 1
+  return
+
+' Bar b is shown, with the cursor at the step of it that it was at.
+proc turn(b)
+  if b < 0 or b >= bars then cell cc, cr, 1 : return
+  cr = b * 16 + (cr and 15)
+  bar = b : top = b * 16
+  gosub page
+  gosub status
+endproc
+
+' --- the screen
+
+:screen
+  mode 1
+  border 1 : ink 0, 1 : ink 1, 26 : ink 2, 24 : ink 3, 20
+  paper 0 : pen 2
+  locate 1, 1 : print "TRACKER";
+  pen 1 : locate 4, 3 : print "Voice 1";
+  pen 2 : locate 12, 3 : print "Voice 2";
+  pen 3 : locate 20, 3 : print "Voice 3";
+  pen 1 : locate 30, 3 : print "low    high";
+  locate 1, 20 : print " A  S  D  F  G  H  J  K  L   keys";
+  for i = 0 to 15
+    if i and 3 then pen 1 else pen 2
+    locate 1, GRIDROW + i
+    if i < 9 then print "0";
+    print i + 1;
+  next
+  gosub help
+  gosub status
+  gosub page
+  return
+
+:help
+  pen 1 : paper 0
+  locate 1, 22 : print "Q-P higher  Z-M lower  SPACE stop     ";
+  locate 1, 23 : print "DEL rub out  1-8 sound  , . octave    ";
+  locate 1, 24 : print "- = speed  RETURN/COPY play  ESC menu ";
+  return
+
+' What the tune is called, where the cursor is, and what a key will give.
+:status
+  paper 0 : pen 3
+  locate 10, 1 : print "Scale "; cn$(scale); " in "; nk$(root); "   ";
+  pen 1
+  locate 31, 1 : print left$(sp$, 9 - len(fname$)); fname$;
+  if changed then print "*"; else print " ";
+  locate 1, 2 : print "Bar "; bar + 1; " of "; bars; "  Speed "; speed; "  Octave "; oct; "  ";
+  pen 2 : print snd + 1; " "; sn$(snd); left$(sp$, 8 - len(sn$(snd)));
+  ' Under the middle row of keys, the note each gives.
+  locate 1, 21
+  if snd >= KICK then print " any letter is a hit of the drum  "; : return
+  for i = 0 to 8
+    print " "; nk$((root + sc(scale, i mod scl(scale))) mod 12);
+  next
+  print "   notes";
+  return
+
+' The sixteen steps of the bar that is shown.
+:page
+  fill 24, (GRIDROW - 1) * 8, 320 - 24, 128, 0
+  for r = top to top + 15
+    q = 0
+    for c = 0 to 2
+      if gn(c, r) then cell c, r, 0 : q = 1
+    next
+    if q then dots r
+  next
+  cell cc, cr, 1
+  return
+
+' Step r of voice c, as the cursor's if hl says so.
+proc cell(c, r, hl)
+  local n, s
+  locate 4 + c * 8, GRIDROW + r - top
+  if hl then paper c + 1 : pen 0 else paper 0 : pen c + 1
+  n = gn(c, r) : s = gs(c, r)
+  if n = 0 then
+    print "       ";
+  elseif n = STOP then
+    print "===    ";
+  elseif s >= KICK then
+    print sa$(s);
+  else
+    print nn$((n - 1) mod 12); (n - 1) / 12 + 1; " "; sa$(s);
+  endif
+  paper 0
+endproc
+
+' The picture of step r: a mark for the note of each voice, low notes at
+' the left and high ones at the right.
+proc dots(r)
+  local c, n, x, y
+  y = (GRIDROW - 1 + r - top) * 8
+  fill DOTS_AT, y, 88, 8, 0
+  for c = 0 to 2
+    n = gn(c, r)
+    if n > 0 and n < STOP and gs(c, r) < KICK then
+      x = max(0, min(42, n - 20)) * 2
+      fill DOTS_AT + x, y + 1, 4, 6, c + 1
+    endif
+  next
+endproc
+
+' A line of words at the bottom, until the next one.
+proc say(t$)
+  paper 0 : pen 2
+  locate 1, MSGROW : print t$; left$(sp$, 39 - len(t$));
+endproc
+
+' --- hearing
+
+' The eight bytes that give a voice the sound s, whatever it had: at pv(0).
+' p = the next byte after them.
+:sound_in
+  pv(0) = &90 + s : pv(1) = &80 + sv(s)
+  pv(2) = &A0 : pv(3) = sno(s)
+  pv(4) = &A2 : pv(5) = ssl(s) and 255 : pv(6) = ssl(s) >> 8
+  pv(7) = &A4 : pv(8) = sar(s)
+  pv(9) = &A5 : pv(10) = svi(s)
+  return
+
+' The note n is heard, in the sound that is chosen, on the cursor's voice.
+proc hear(n)
+  s = snd
+  if s >= KICK then n = DRUM
+  gosub sound_in
+  pv(11) = n : pv(12) = 4 : pv(13) = &FF
+  sfx cc + 1, @pv(0)
+endproc
+
+' The tune plays from the step first on, round and round.
+proc play(first)
+  build first
+  if over then say "The tune is too long to play" : return
+  playing = 1 : pfirst = first : prow = first : shown = -1
+  say "Playing. Any key stops"
+  frame
+  music @out(0)
+  tlast = time
+endproc
+
+' While it plays: the mark beside the step that sounds.
+:tick
+  while time - tlast >= speed
+    tlast = tlast + speed
+    prow = prow + 1
+    if prow >= steps then prow = pfirst
+  wend
+  if prow = shown then return
+  if shown >= top and shown < top + 16 then locate 3, GRIDROW + shown - top : print " ";
+  shown = prow
+  if prow < top or prow >= top + 16 then
+    cr = prow / 16 * 16 + (cr and 15)
+    bar = prow / 16 : top = bar * 16
+    gosub page
+    gosub status
+  endif
+  pen 2 : paper 0 : locate 3, GRIDROW + prow - top : print ">";
+  return
+
+:halt
+  music 0
+  playing = 0
+  if shown >= top and shown < top + 16 then locate 3, GRIDROW + shown - top : print " ";
+  say ""
+  return
+
+' --- the file
+
+' A byte of the file.
+proc put(v)
+  if op < OUTMAX then out(op) = v : op = op + 1 else over = 1
+endproc
+
+' A length of l steps after what was just put: 255 at most at a time, and
+' silence for what is more.
+:put_length
+  if l > 255 then put 255 : l = l - 255 else put l : l = 0
+  while l > 0
+    put 0
+    if l > 255 then put 255 : l = l - 255 else put l : l = 0
+  wend
+  return
+
+' The file of the tune, from the step first on, at out(0): op bytes.
+proc build(first)
+  local c, r, e, n, s, i, now
+  op = 6 : over = 0
+  for c = 0 to 2
+    dpoke @out(c * 2), op
+    put &A3 : put speed
+    if c = 0 then
+      for s = 1 to 7
+        put &A7 : put s : put ea(s) : put ed(s) : put es(s) : put er(s)
+      next
+    endif
+    ' A voice that goes round finds everything as its last note left it:
+    ' the first sound says all it has.
+    for i = 0 to 4 : st(i) = -1 : next
+    now = -1
+    r = first
+    while r < steps
+      e = r + 1
+      while e < steps and gn(c, e) = 0 : e = e + 1 : wend
+      n = gn(c, r) : l = e - r
+      if n > 0 and n < STOP then
+        s = gs(c, r)
+        if s <> now then
+          now = s
+          put &90 + s
+          if sv(s) <> st(0) then st(0) = sv(s) : put &80 + sv(s)
+          if sno(s) <> st(1) then st(1) = sno(s) : put &A0 : put sno(s)
+          if ssl(s) <> st(2) then st(2) = ssl(s) : put &A2 : put ssl(s) and 255 : put ssl(s) >> 8
+          if sar(s) <> st(3) then st(3) = sar(s) : put &A4 : put sar(s)
+          if svi(s) <> st(4) then st(4) = svi(s) : put &A5 : put svi(s)
+        endif
+        put n
+      else
+        put 0
+      endif
+      gosub put_length
+      r = e
+    wend
+    put &FE
+  next
+  put 83 : put 66 : put 77 : put 1 : put scale : put root
+endproc
+
+' The file at out(0), ln bytes of it, becomes the tune - or, if dry is
+' set, is only looked at. good = 0 if it is not a tune.
+:parse
+  good = 1 : most = 0
+  if ln < 6 then good = 0 : return
+  for c = 0 to 2
+    p = dpeek(@out(c * 2))
+    if p then
+      if p < 6 or p >= ln then good = 0 : return
+      r = 0 : s = 0 : q = 1
+      :parse_next
+      d = out(p)
+      if d < &FE and p < ln then
+        p = p + 1
+        if d <= 96 then
+          if r >= MAXSTEPS or p >= ln then good = 0 : return
+          if dry = 0 then
+            if d then gn(c, r) = d : gs(c, r) = s
+            if d = 0 and q = 0 then gn(c, r) = STOP
+          endif
+          q = 0 : if d = 0 then q = 1
+          r = r + out(p) : p = p + 1
+        elseif d >= &90 and d <= &97 then
+          s = d - &90
+        elseif d = &A3 then
+          if c = 0 and dry = 0 then speed = out(p)
+          p = p + 1
+        elseif d = &A0 or d = &A4 or d = &A5 then
+          p = p + 1
+        elseif d = &A2 then
+          p = p + 2
+        elseif d = &A6 then
+          p = p + 3
+        elseif d = &A7 then
+          p = p + 5
+        elseif d < &80 or d > &8F then
+          good = 0 : return
+        endif
+        goto parse_next
+      endif
+      if r > MAXSTEPS then good = 0 : return
+      if r > most then most = r
+    endif
+  next
+  if dry then return
+  bars = max(1, (most + 15) / 16)
+  steps = bars * 16
+  speed = max(1, min(20, speed))
+  p = p + 1
+  if p + 5 < ln and out(p) = 83 and out(p + 1) = 66 and out(p + 2) = 77 then
+    scale = min(5, out(p + 4)) : root = out(p + 5) mod 12
+  endif
+  return
+
+' What the disc routines are told: the name, and where things are.
+:disc_block
+  n$ = fname$ + ".MUS"
+  pb(1) = len(n$)
+  for i = 1 to len(n$) : pb(9 + i) = asc(mid$(n$, i, 1)) : next
+  dpoke @pb(2), op
+  dpoke @pb(4), @room(0)
+  dpoke @pb(6), @out(0)
+  dpoke @pb(8), OUTMAX
+  return
+
+:save_it
+  a$ = fname$
+  ask "Save as: "
+  if good = 0 then return
+  fname$ = a$
+  build 0
+  if over then say "The tune is too long to save" : return
+  say "Saving..."
+  gosub disc_block
+  call @disc_save
+  gosub screen
+  if pb(0) then say "Not saved: the disc refused" : return
+  changed = 0 : gosub status
+  say "Saved as " + fname$ + ".MUS"
+  return
+
+:load_it
+  if changed then sure "The tune has changes. Lose them? Y"
+  if changed and good = 0 then return
+  a$ = ""
+  ask "Load which tune? "
+  if good = 0 then return
+  n$ = a$
+  say "Loading..."
+  m$ = fname$ : fname$ = a$
+  gosub disc_block
+  fname$ = m$
+  call @disc_load
+  ln = dpeek(@pb(2))
+  if pb(0) = 0 then dry = 1 : gosub parse : if good = 0 then pb(0) = 2
+  if pb(0) = 0 then
+    gosub empty
+    dry = 0 : gosub parse
+    fname$ = a$ : changed = 0
+    bar = 0 : top = 0 : cr = 0 : cc = 0
+  endif
+  gosub screen
+  if pb(0) = 1 then say "No such tune on the disc"
+  if pb(0) = 2 then say "That is not a tune"
+  if pb(0) = 3 then say "The disc could not be read"
+  if pb(0) = 0 then say "Loaded"
+  return
+
+:catalogue
+  mode 1
+  gosub disc_block
+  m$ = chr$(13) + chr$(10) + "Tunes end in .MUS. Now press a key."
+  pb(1) = len(m$)
+  for i = 1 to len(m$) : pb(9 + i) = asc(mid$(m$, i, 1)) : next
+  call @disc_catalogue
+  while inkey$ = "" : wend
+  gosub screen
+  return
+
+' --- the menu
+
+:menu
+  pen 3 : paper 0
+  locate 1, 22 : print "S Save  L Load  D Disc  N New tune    ";
+  locate 1, 23 : print "C Scale  K Key  B Bars  X Empty bar   ";
+  locate 1, 24 : print "M Melody  R Drums  Y Copy bar  P Paste";
+  say "Choose a letter, or ESC"
+  :menu_key
+  k$ = inkey$
+  if k$ = "" then goto menu_key
+  randomize                             ' when the key came is what M and R make of it
+  k = asc(k$)
+  if k >= 97 then k = k - 32
+  gosub help
+  say ""
+  if k = 83 then gosub save_it
+  if k = 76 then gosub load_it
+  if k = 68 then gosub catalogue
+  if k = 78 then gosub new_tune
+  if k = 67 then scale = (scale + 1) mod 6 : changed = 1 : gosub status : say "Letters now play the scale " + cn$(scale)
+  if k = 75 then root = (root + 1) mod 12 : changed = 1 : gosub status : say "The scale now starts on " + nk$(root)
+  if k = 66 then gosub set_bars
+  if k = 88 then gosub empty_bar
+  if k = 77 then gosub melody
+  if k = 82 then gosub rhythm
+  if k = 89 then gosub copy_bar
+  if k = 80 then gosub paste_bar
+  return
+
+:new_tune
+  if changed then sure "The tune has changes. Lose them? Y"
+  if changed and good = 0 then return
+  gosub fresh
+  gosub screen
+  return
+
+:set_bars
+  a$ = ""
+  ask "How many bars (1 to 32): "
+  if good = 0 then return
+  n = val(a$)
+  if n < 1 or n > MAXBARS then say "From 1 to 32" : return
+  bars = n : steps = bars * 16 : changed = 1
+  if bar >= bars then cr = cr and 15 : turn 0 else gosub status
+  return
+
+:empty_bar
+  for i = top to top + 15 : gn(cc, i) = 0 : next
+  changed = 1
+  gosub page
+  return
+
+:copy_bar
+  for c = 0 to 2
+    for i = 0 to 15 : bn(c, i) = gn(c, top + i) : bs(c, i) = gs(c, top + i) : next
+  next
+  copied = 1
+  say "This bar is copied: P pastes it"
+  return
+
+:paste_bar
+  if copied = 0 then say "Y copies a bar first" : return
+  for c = 0 to 2
+    for i = 0 to 15 : gn(c, top + i) = bn(c, i) : gs(c, top + i) = bs(c, i) : next
+  next
+  changed = 1
+  gosub page
+  return
+
+' A melody for this bar of this voice: steps of one of six rhythms, notes
+' that wander up and down the scale from its first note and come home.
+' With the bass chosen it is a bass line, with a drum a beat.
+:melody
+  if snd >= KICK then goto rhythm
+  if snd = BASS then goto bass_line
+  w = mp(rnd(6)) : n = scl(scale)
+  d = n : e = 0
+  for i = 0 to 15
+    gn(cc, top + i) = 0
+    if (w >> (15 - i)) and 1 then
+      if i then d = max(0, min(2 * n, d + rnd(5) - 2))
+      gn(cc, top + i) = 12 * (oct - 1) + root + sc(scale, d mod n) + 12 * (d / n) + 1
+      gs(cc, top + i) = snd
+      e = top + i
+    endif
+  next
+  ' The last note is the scale's first, the nearest one.
+  d = (d + n / 2) / n * n
+  gn(cc, e) = 12 * (oct - 1) + root + 12 * (d / n) + 1
+  changed = 1
+  gosub page
+  say "M again for another. RETURN plays it"
+  return
+
+' A bass line: the scale's first note on the beats, two octaves down, and
+' the note seven semitones above it here and there.
+:bass_line
+  beat = (beat + 1) mod 3
+  for i = 0 to 15
+    gn(cc, top + i) = 0
+    if (i and 3) = 0 or (beat = 2 and i = 14) then
+      d = 0
+      if (beat and i = 8) or i = 14 then d = 7
+      gn(cc, top + i) = 12 * max(1, oct - 3) + root + d + 1
+      gs(cc, top + i) = snd
+    endif
+  next
+  changed = 1
+  gosub page
+  say "M again for another bass"
+  return
+
+' A beat for this bar of this voice: the next of four.
+:rhythm
+  beat = (beat + 1) mod 4
+  for i = 0 to 15
+    d = asc(mid$(rp$(beat), i + 1, 1))
+    gn(cc, top + i) = 0
+    if d <> 46 then gn(cc, top + i) = DRUM : gs(cc, top + i) = KICK
+    if d = 83 then gs(cc, top + i) = KICK + 1
+  next
+  changed = 1
+  gosub page
+  say "R again for another beat"
+  return
+
+' --- asking
+
+' A name or a number is asked for, with a$ offered. good = 0 if ESC ended it.
+proc ask(t$)
+  local k, x
+  x = len(t$) + 1
+  say t$
+  :.show
+  paper 0 : pen 1
+  locate x, MSGROW : print a$; "_ ";
+  :.wait
+  k$ = inkey$
+  if k$ = "" then goto .wait
+  k = asc(k$)
+  if k = 252 then good = 0 : say "" : return
+  if k = 13 then
+    good = 1 : if a$ = "" then good = 0
+    say ""
+    return
+  endif
+  if k = 127 and len(a$) then a$ = left$(a$, len(a$) - 1) : goto .show
+  if k >= 97 and k <= 122 then k = k - 32
+  if ((k >= 65 and k <= 90) or (k >= 48 and k <= 57)) and len(a$) < 8 then a$ = a$ + chr$(k)
+  goto .show
+endproc
+
+' A question that only Y says yes to. good = 1 if it was said.
+proc sure(t$)
+  say t$
+  :.wait
+  k$ = inkey$
+  if k$ = "" then goto .wait
+  good = 0
+  if k$ = "y" or k$ = "Y" then good = 1
+  say ""
+endproc
+
+' --- starting
+
+' No notes at all.
+:empty
+  for c = 0 to 2
+    for i = 0 to MAXSTEPS : gn(c, i) = 0 : gs(c, i) = 0 : next
+  next
+  return
+
+' A new tune: four empty bars.
+:fresh
+  gosub empty
+  bars = 4 : steps = 64 : speed = 6 : scale = 0 : root = 0
+  oct = 4 : snd = 1 : bar = 0 : top = 0 : cr = 0 : cc = 0
+  changed = 0 : fname$ = "TUNE"
+  return
+
+:setup
+  sp$ = "                                        "
+  restore sounds
+  for i = 0 to 7
+    read sn$(i), sa$(i), ea(i), ed(i), es(i), er(i), sv(i), sno(i), ssl(i), sar(i), svi(i)
+  next
+  for i = 1 to 7 : env i, ea(i), ed(i), es(i), er(i) : next
+  for i = 0 to 5
+    read cn$(i), scl(i)
+    for c = 0 to scl(i) - 1 : read sc(i, c) : next
+  next
+  for i = 0 to 11 : read nn$(i) : next
+  for i = 0 to 11 : read nk$(i) : next
+  for i = 0 to 5 : read mp(i) : next
+  for i = 0 to 3 : read rp$(i) : next
+  ' The keys: three rows, each an octave above the one below it.
+  for c = 0 to 2
+    read n$
+    for i = 1 to len(n$) : km(asc(mid$(n$, i, 1))) = c * 16 + i : next
+  next
+  dpoke @disc_load + 4, @pb(0)
+  dpoke @disc_save + 4, @pb(0)
+  dpoke @disc_catalogue + 4, @pb(0)
+  return
+
+' A sound: its name, what a step shows of it, its envelope (attack, decay,
+' sustain, release), its volume, noise, slide, arpeggio and vibrato.
+:sounds
+data "Beep", "Bep", 0, 0, 0, 0, 11, 0, 0, 0, 0
+data "Piano", "Pia", 0, 10, 5, 8, 13, 0, 0, 0, 0
+data "Organ", "Org", 2, 0, 15, 4, 11, 0, 0, 0, 0
+data "Flute", "Flu", 5, 3, 12, 10, 12, 0, 0, 0, &42
+data "Bass", "Bas", 0, 6, 9, 4, 15, 0, 0, 0, 0
+data "Sparkle", "Spk", 0, 8, 7, 10, 11, 0, 0, &C0, 0
+data "Kick", "Kick   ", 0, 6, 0, 0, 15, 0, 60, 0, 0
+data "Snare", "Snar   ", 0, 5, 0, 0, 13, &87, 0, 0, 0
+' A scale: its name, how many notes, and how far each is above the first.
+data "Easy", 5, 0, 2, 4, 7, 9
+data "Happy", 7, 0, 2, 4, 5, 7, 9, 11
+data "Sad", 7, 0, 2, 3, 5, 7, 8, 10
+data "Blues", 5, 0, 3, 5, 7, 10
+data "Desert", 7, 0, 1, 4, 5, 7, 8, 10
+data "All", 12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
+data "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
+data "C ", "C#", "D ", "D#", "E ", "F ", "F#", "G ", "G#", "A ", "A#", "B "
+' The rhythms of a melody: a bit for each step, the first on the left.
+data &8888, &AAAA, &8A8A, &A888, &8AA8, &88A8
+' The beats: K a kick, S the snare.
+data "K...S...K...S...", "K...S...K.K.S...", "K..KS...K..KS.K.", "K.K.S..KK.K.S.S."
+' The letter keys, from the lowest row up.
+data "zxcvbnm", "asdfghjkl", "qwertyuiop"
+
+' The three routines that reach the disc: tracker/disc.asm, as bytes.
+:disc_load
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &E5, &E1, &11, &0A, &00
+  bytes &19, &DD, &46, &01, &DD, &5E, &04, &DD, &56, &05, &DD, &E5
+  bytes &CD, &77, &BC, &DD, &E1, &1E, &01, &30, &3C, &1E, &02, &FE
+  bytes &02, &20, &2D, &DD, &71, &02, &DD, &70, &03, &DD, &6E, &08
+  bytes &DD, &66, &09, &B7, &ED, &42, &38, &1C, &DD, &6E, &06, &DD
+  bytes &66, &07, &DD, &E5, &CD, &83, &BC, &DD, &E1, &1E, &03, &30
+  bytes &0B, &DD, &E5, &CD, &7A, &BC, &DD, &E1, &1E, &00, &18, &09
+  bytes &D5, &DD, &E5, &CD, &7D, &BC, &DD, &E1, &D1, &DD, &73, &00
+  bytes &DD, &E1, &C9
+:disc_save
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &E5, &E1, &11, &0A, &00
+  bytes &19, &DD, &46, &01, &DD, &5E, &04, &DD, &56, &05, &DD, &E5
+  bytes &CD, &8C, &BC, &DD, &E1, &3E, &01, &30, &2E, &DD, &6E, &06
+  bytes &DD, &66, &07, &DD, &5E, &02, &DD, &56, &03, &01, &00, &00
+  bytes &3E, &02, &DD, &E5, &CD, &98, &BC, &DD, &E1, &30, &0B, &DD
+  bytes &E5, &CD, &8F, &BC, &DD, &E1, &3E, &00, &38, &09, &DD, &E5
+  bytes &CD, &92, &BC, &DD, &E1, &3E, &03, &DD, &77, &00, &DD, &E1
+  bytes &C9
+:disc_catalogue
+  bytes &DD, &E5, &DD, &21, &00, &00, &DD, &5E, &04, &DD, &56, &05
+  bytes &DD, &E5, &CD, &9B, &BC, &DD, &E1, &DD, &46, &01, &04, &18
+  bytes &08, &DD, &7E, &0A, &DD, &23, &CD, &5A, &BB, &10, &F6, &DD
+  bytes &E1, &C9

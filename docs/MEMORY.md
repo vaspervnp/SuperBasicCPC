@@ -45,7 +45,7 @@ run under BASIC, so both are available to it.
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
 | `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (17 bytes) and five bytes of the editor's. A program built to disc has none of the IDE's there: what moves its pieces into place as it starts runs at `&0080` ([CODEGEN.md](CODEGEN.md), section 1) |
-| `&0100–&1DFB` | 7.2K | Runtime library (7,249 bytes, 171 free) |
+| `&0100–&1DFB` | 7.2K | Runtime library (7,320 bytes, 100 free) |
 | `&1DFC–&1EBF` | 196 | The sound: voices, envelopes, what the chip was last given |
 | `&1EC0–&1EFF` | 64 | The timers of `every` and `after` |
 | `&1F00–&1FFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give; what `bank` copies passes through here |
@@ -62,7 +62,7 @@ run under BASIC, so both are available to it.
 `&0100` is fixed. The program started at `&2000` until the text printer was
 written at the end of M7, and at `&2400` since: every address in this table
 below the program is `PROGRAM_START` less something in the sources, so the
-move was one number. The runtime has 171 bytes to grow into before its
+move was one number. The runtime has 100 bytes to grow into before its
 buffers. A program that uses `flip` has a second screen at `&4000–&7FFF`:
 it must end below that, and its variables start at `&8000`
 ([CODEGEN.md](CODEGEN.md), section 11). The

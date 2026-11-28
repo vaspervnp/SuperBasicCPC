@@ -48,6 +48,8 @@ Z80 code.
 | [docs/REFERENCE.md](docs/REFERENCE.md) | Every statement, function and operator, in the order of the alphabet, with examples |
 | [docs/LANGUAGE.md](docs/LANGUAGE.md) | The language exactly, with its grammar and its errors |
 | [docs/SOUND.md](docs/SOUND.md) | Envelopes, effects, music, and how a tune is written |
+| [docs/TRACKER.md](docs/TRACKER.md) | The second disc: a tracker on the CPC itself, for tunes that programs play |
+| [docs/SPRITES.md](docs/SPRITES.md) | The third disc: an editor for sprites, tiles and maps on the CPC itself |
 | [docs/EDITOR.md](docs/EDITOR.md), [docs/COMPILER.md](docs/COMPILER.md), [docs/CODEGEN.md](docs/CODEGEN.md), [docs/MEMORY.md](docs/MEMORY.md), [docs/TOKENS.md](docs/TOKENS.md) | How it is made, and what things cost |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | How fast it is, against Locomotive BASIC |
 
@@ -93,6 +95,8 @@ make run                                # boot it in Caprice32
 make run PROGRAM=examples/m1demo.sb     # the same with another program
 make run-ide                            # the editor: build/sbide.dsk, RUN"SB
 make release                            # build/superbasic.dsk: the editor, the examples, the three games built
+make tracker                            # build/sbtrack.dsk, the second disc: RUN"TRACKER makes tunes
+make sprites                            # build/sbsprite.dsk, the third: RUN"SPRITES draws sprites and maps
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -134,6 +138,28 @@ with `f5` it stops at its first `bank`, because that memory is the
 editor's while the editor is there.
 
 ![Drift in Caprice32](docs/img/drift.png)
+
+The second disc is for music. `RUN"TRACKER` on `build/sbtrack.dsk` is a
+tracker written in SuperBasic ([tracker/tracker.sb](tracker/tracker.sb)),
+made for people who have never written a note: the letter keys play one
+scale and nothing else, `ESC` `M` makes up a melody, a bass line or a drum
+beat, and what it saves a program plays with
+`load "TUNE.MUS", @tune(0) : music @tune(0)`.
+[docs/TRACKER.md](docs/TRACKER.md) has the two minutes it takes to make a
+first tune. `make hear` records the disc's tune out of Caprice32 as
+`build/demo_tune.wav`.
+
+![The tracker in Caprice32](docs/img/tracker.png)
+
+The third disc is for pictures. `RUN"SPRITES` on `build/sbsprite.dsk` is
+an editor written in SuperBasic ([sprites/sprites.sb](sprites/sprites.sb)):
+pictures are drawn a pixel at a time, in mode 0 or mode 1, and saved as
+`sprite`, `blit` or `tileset` want them; `TAB` goes to a map of them,
+saved as `drawmap` wants it. `RUN"SHOW` on the same disc is a program of
+a page that loads the three files and walks a sprite over the map.
+[docs/SPRITES.md](docs/SPRITES.md) has it all.
+
+![The sprite editor in Caprice32](docs/img/sprites.png)
 
 ## Goals
 
@@ -390,6 +416,8 @@ SuperBasic is written on a PC and tested in an emulator.
 | Pillow | `tools/sbpic.py`, which turns an image into a picture; its tests are skipped without it. Also `tools/sbvideo.py` |
 | ffmpeg | `tools/sbvideo.py` only: a video of a program as it runs in the emulator of the tests |
 | `tools/sbmusic.py`, `tools/sbmod.py` | A text of notes to the bytes of a tune; the notes of a tracker's module to that text ([docs/SOUND.md](docs/SOUND.md)) |
+| `tools/sbspr.py` | The files of the sprite and map editor, written from text and read back ([docs/SPRITES.md](docs/SPRITES.md)) |
+| `tools/sbmus.py`, `tools/sbhear.py` | A tune of the CPC tracker's as a file and as text; the sound of Caprice32 recorded and its notes measured ([docs/TRACKER.md](docs/TRACKER.md)) |
 | Caprice32 (snap) | Running the disc; headless runs with screenshots |
 
 ```
@@ -404,6 +432,13 @@ make release  build/superbasic.dsk, the disc that is given out: the
               editor's disc with the three games built (RUN"STARCAT,
               RUN"GLIMMER, RUN"STYPE) and the benchmark; make run-release
               boots it
+make tracker  build/sbtrack.dsk, the second disc: the tracker, a tune
+              and a program that plays it; make run-tracker boots it
+make hear     that tune played in Caprice32, recorded as
+              build/demo_tune.wav, and its notes measured
+make sprites  build/sbsprite.dsk, the third disc: the sprite and map
+              editor, pictures, a map and a program that shows them;
+              make run-sprites boots it
 make trouble  the editor on discs that are full or cannot be read, in
               Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler

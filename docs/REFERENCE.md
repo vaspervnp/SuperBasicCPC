@@ -347,7 +347,13 @@ end
 
 The bytes of a tune are written by `tools/sbmusic.py` from a text of notes,
 and `tools/sbmod.py` writes that text from a tracker's module:
-[SOUND.md](SOUND.md).
+[SOUND.md](SOUND.md). Or the tune is made on the CPC, with the tracker of
+the second disc, and is a file ([TRACKER.md](TRACKER.md)):
+
+```basic
+dim byte tune(8191)
+load "DEMO.MUS", @tune(0) : music @tune(0)
+```
 
 ### Memory and files
 

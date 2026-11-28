@@ -103,6 +103,27 @@ class Sound(unittest.TestCase):
         low = [dict(frame).get(2) for frame in play(text)]
         self.assertEqual(low, [239, 119, None, None, 239, 119, None, None])
 
+    def test_a_tune_whose_words_count_from_its_first_byte(self):
+        """As a file has them (the tracker's: docs/TRACKER.md). A word below
+        where a program can be is not an address: it is added to the tune's."""
+        there = ('music @tune\n' + frames(8) + 'end\n:tune words @a, 0, @c\n'
+                 ':a bytes &A3, 2, 37, 1, 39, 1, 254\n:c bytes 13, 40, 255')
+        here = ('music @tune\n' + frames(8) + 'end\n:tune words 6, 0, 13\n'
+                '  bytes &A3, 2, 37, 1, 39, 1, 254\n  bytes 13, 40, 255')
+        self.assertEqual(play(here), play(there))
+        self.assertEqual(play(here)[0], [(0, 239), (4, 956 & 255), (5, 956 >> 8), (7, 0x3A), (8, 12), (10, 12)])
+
+    def test_an_envelope_that_a_stream_sets(self):
+        """&A7 n, attack, decay, sustain, release is ENV, said by the tune."""
+        by_env = 'env 1, 2, 4, 8, 3\nsfx 1, @one\n' + frames(16) + 'end\n:one bytes &91, &8F, 46, 2, 0, 1, 255'
+        by_stream = 'sfx 1, @one\n' + frames(16) + 'end\n:one bytes &A7, 1, 2, 4, 8, 3, &91, &8F, 46, 2, 0, 1, 255'
+        self.assertEqual(play(by_stream), play(by_env))
+        volumes = [dict(frame).get(8) for frame in play(by_stream)]
+        self.assertEqual(volumes, [7, 15, 13, 11, 9, 8, None, None, None, None, None, None, 5, 2, 0, None])
+        # An envelope that is not one of the seven is left out, and the notes after it are played.
+        wrong = 'sfx 1, @one\n' + frames(2) + 'end\n:one bytes &A7, 9, 1, 1, 1, 1, &A7, 0, 1, 1, 1, 1, &8C, 37, 1, 255'
+        self.assertEqual(play(wrong)[0], [(0, 239), (7, 0x3E), (8, 12)])
+
     def test_streams_that_are_wrong_do_not_hang(self):
         play('sfx 1, @a : sfx 2, @b : sfx 3, @c : music @d\n' + frames(3)
              + 'end\n:a bytes 254\n:b bytes &8F, &8F, 254\n:c bytes 120\n:d words @a, @a, @a')

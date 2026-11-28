@@ -55,8 +55,8 @@ than they belong, and is entered at a few bytes that put them right:
 
 Every piece moves up or stays, and the last moves first, so none is
 written over before it has moved. A program is 2K to 5.5K shorter on the
-disc for it: the benchmark 4,501 bytes from 10,066, the first game 9,431
-from 11,422, the third 17,301 from 19,553.
+disc for it: the benchmark 4,501 bytes from 10,066, the first game 9,502
+from 11,422, the third 17,372 from 19,553.
 
 **The parts.** The runtime is its jump table and seventeen source files,
 one after the other in memory. `tools/sbparts.py` reads the sources: a

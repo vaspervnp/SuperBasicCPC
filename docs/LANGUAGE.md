@@ -401,7 +401,9 @@ pixel, the pen as a hexadecimal digit (`0` to `F`), and `.` or a space for
 pen 0. A row is a whole number of screen bytes. `pixelsm` writes the rows
 of a **masked** picture, in which `.` and space are holes that the screen
 shows through; a masked picture is twice the size in memory.
-[tools/sbpic.py](../tools/sbpic.py) writes these lines from an image file.
+[tools/sbpic.py](../tools/sbpic.py) writes these lines from an image file,
+and the sprite editor of the third disc draws pictures on the CPC and
+saves them as files for `load` or `incbin` ([SPRITES.md](SPRITES.md)).
 
 | Statement | |
 |---|---|
@@ -453,8 +455,8 @@ other; tile `n` is `n` × `w` × `h` bytes after the label. The screen is
 cells the size of a tile, cell (0, 0) at the top left. A cell that is not
 wholly on the screen is not drawn.
 
-A map is one byte for each cell, row after row: `bytes` after a label, or
-an `incbin`. After `drawmap`, `tile` also writes the tile into the map when
+A map is one byte for each cell, row after row: `bytes` after a label, an
+`incbin`, or a file of the map editor's ([SPRITES.md](SPRITES.md)). After `drawmap`, `tile` also writes the tile into the map when
 the cell is in it, so that `mapget` tells what is on the screen.
 
 ### Keyboard and joysticks
@@ -657,7 +659,7 @@ every 100 gosub new_enemy     ' one more every two seconds
 |---|---|
 | `env n, attack, decay, sustain, release` | Sets envelope `n` (1 to 7): frames up to the full volume, frames down to the level `sustain` (0 to 15), and frames from that to silence when the note ends. |
 | `sfx channel, address` | Channel 1, 2 or 3 plays the sound effect at `address`, over the music. `sfx channel, 0` stops it. |
-| `music address` | Plays the tune at `address`, round and round, while the program runs. `music 0` stops it. |
+| `music address` | Plays the tune at `address`, round and round, while the program runs. `music 0` stops it. The tune can be a file of the tracker's, put somewhere with `load`: [TRACKER.md](TRACKER.md). |
 
 A tune and an effect are bytes in the program, written with
 `tools/sbmusic.py` from a text of notes. A note may have an arpeggio or a

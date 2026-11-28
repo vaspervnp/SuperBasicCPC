@@ -80,6 +80,7 @@ A stream is bytes: the notes of one voice, and what changes between them.
 | `&A4`, *xy* | An arpeggio: every frame of a note the pitch is the note, then `x` semitones above it, then `y` above it, round and round. 0: none. |
 | `&A5`, *sw* | A vibrato: the pitch goes round the note, `s` (1 to 15) thirty-seconds of the round every frame, and as wide as a 256th of the note's period (`w` 0), a 128th, a 64th or a 32nd (`w` 3). 0: none. |
 | `&A6`, *shape*, *low*, *high* | The chip's own envelope gives the volume of the notes that follow: its shape (0 to 15) and its period. It starts again with each note. A volume (`&80`…`&8F`) ends it. |
+| `&A7`, *n*, *attack*, *decay*, *sustain*, *release* | Sets envelope `n` (1 to 7), as `env` does: a tune that brings its own sounds with it. |
 | `&FE` | From the start of the stream again. |
 | `&FF` | The end: the voice has nothing more to play. |
 
@@ -120,6 +121,12 @@ and 3, 0 for a channel with nothing to play:
 A stream that never comes to a note (a `&FE` straight after the start, a
 byte that means nothing) is given up after sixteen bytes: it cannot hold
 the machine.
+
+A word of a tune that is below `&2400`, where no program can be, is not an
+address but a distance from the tune's own first byte. A tune written that
+way can lie anywhere, so it can be a file: `load "TUNE.MUS", @room(0)`,
+then `music @room(0)`. The tracker saves such files
+([TRACKER.md](TRACKER.md)).
 
 ## Writing a tune: tools/sbmusic.py
 
@@ -171,6 +178,13 @@ There are no triplets and no notes shorter than a sixteenth; a note longer
 than a whole one is written as two, and sounds as two. This is the
 project's own way of writing music; the notes of a tune made in a tracker
 can be turned into it.
+
+## A tune made on the CPC: the tracker
+
+The second disc has a tracker that runs on the CPC, for people who do not
+write music, and a tune it saves is played by a program as it is.
+[TRACKER.md](TRACKER.md) has all of it: how it is used, the file, and
+`tools/sbmus.py`, which reads and writes that file on a PC.
 
 ## A tune from a tracker: tools/sbmod.py
 
@@ -284,10 +298,12 @@ registers that are not as it last left them.
 
 ## Not done
 
-- **Nobody has heard it.** The numbers that go to the chip are right; how
-  the envelopes, the example tune and the tunes of the second game sound
-  is not known. Those tunes were written by the rules of harmony, not by
-  ear.
+- **Nobody has listened to it.** The numbers that go to the chip are
+  right, and one tune has been recorded out of Caprice32 and its notes
+  measured at their pitch ([tools/sbhear.py](../tools/sbhear.py),
+  `make hear`: [TRACKER.md](TRACKER.md)). How the envelopes, the example
+  tune and the tunes of the games sound to an ear is still not known:
+  they were written by the rules of harmony.
 - **A tracker's player.** The runtime plays its own streams; of a module
   `sbmod.py` takes the notes, and of its effects an arpeggio and a vibrato
   on the row of a note. Nothing of its samples.

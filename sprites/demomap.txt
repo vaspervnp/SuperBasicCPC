@@ -1,0 +1,15 @@
+' The map on the sprite editor's disc (DEMO.MAP): ten columns and eleven
+' rows of the tiles of demo.txt, each sixteen pixels by sixteen lines.
+
+map 10 11
+ 0  0  0  0  0  0  0  0  0  0
+ 0  0  0  0  0  0  0  0  0  0
+ 0  0  0  0  0  0  0  0  0  0
+ 3  0  0  0  0  0  0  0  0  0
+ 0  0  0  0  0  0  0  3  0  0
+ 0  0  0  0  0  0  1  1  1  0
+ 0  0  3  0  0  0  0  0  0  0
+ 0  1  1  1  0  0  0  0  0  0
+ 0  0  0  0  0  0  0  0  0  1
+ 0  0  0  0  0  3  0  0  0  1
+ 2  2  2  2  2  2  2  2  2  2

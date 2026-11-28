@@ -75,6 +75,8 @@ SN_ARP          equ #A4         ; and a byte, as V_ARP
 SN_VIB          equ #A5         ; and a byte, as V_VIB
 SN_HARD         equ #A6         ; and three: the shape and the period of the chip's envelope, which
                                 ; gives the volume of the notes that follow until a volume is set
+SN_SET          equ #A7         ; and five: an envelope is set, as ENV does it - its number, attack,
+                                ; decay, sustain and release. A tune in a file brings its own so
 SN_AGAIN        equ #FE         ; from the start again
 SN_END          equ #FF
 
@@ -187,10 +189,14 @@ rt_sfx:
 
 ; rt_music: play the tune at HL: three words, the stream of each channel
 ; (0: none). No tune (0): the music stops.
+; A word below PROGRAM_START is no address a stream of a program can have:
+; it counts from the tune's own first byte. That is a tune as a file has
+; it (LOAD, INCBIN), which does not know where it will lie.
 ; Destroys: AF, BC, DE, HL, IX
 rt_music:
         xor a
         call rt_snd_voice
+        ld (rt_arg0),hl
         ld b,3
 rt_music_channel:
         ld de,0
@@ -201,6 +207,16 @@ rt_music_channel:
         inc hl
         ld d,(hl)
         inc hl
+        ld a,d
+        cp PROGRAM_START/256
+        jr nc,rt_music_stream
+        or e
+        jr z,rt_music_stream
+        push hl
+        ld hl,(rt_arg0)
+        add hl,de
+        ex de,hl
+        pop hl
 rt_music_stream:
         push hl
         ex de,hl
@@ -284,6 +300,39 @@ rt_env_at:
         call rt_snd_rate
         ld (hl),a
         ret
+
+; In a stream: an envelope is set. HL = the five bytes that say how.
+rt_snd_set:
+        ; This is the interrupt: the program may be in the middle of a
+        ; statement that has its own first arguments where ENV has its.
+        push bc
+        ld de,(rt_arg0)
+        push de
+        ld de,(rt_arg1)
+        push de
+        ld a,(hl)
+        inc hl
+        ld (rt_arg0),a
+        ld a,(hl)
+        inc hl
+        ld (rt_arg1),a
+        ld c,(hl)               ; the decay
+        inc hl
+        ld e,(hl)               ; the sustain
+        inc hl
+        ld a,(hl)               ; the release
+        inc hl
+        push hl
+        ld l,c
+        ld c,a
+        call rt_env
+        pop hl
+        pop de
+        ld (rt_arg1),de
+        pop de
+        ld (rt_arg0),de
+        pop bc
+        jp rt_snd_more
 
 ; A = what to add every frame to go E in A frames: one at least. No
 ; frames: 0, which stands for at once.
@@ -522,6 +571,8 @@ rt_snd_event:
         jr z,rt_snd_vib
         cp SN_HARD
         jr z,rt_snd_hard
+        cp SN_SET
+        jp z,rt_snd_set
         cp SN_AGAIN
         jr nz,rt_snd_end
         ld l,(ix+V_START)
