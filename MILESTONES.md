@@ -485,7 +485,17 @@ when one needs them.
 
       Not tried: a write-protected disc, a disc taken out in the middle of
       a save, a full directory, and any real drive
-- [ ] Release disc image with examples
+- [x] Release disc image with examples: `make release` writes
+      `build/superbasic.dsk`, the editor's disc with every example as
+      text, the two games built (`RUN"STARCAT`, `RUN"GLIMMER`) and the
+      benchmark both ways (`BENCH.SB`, `BENCH.BAS`). 17 files, 81K free,
+      within the 40 tracks of a real disc. In Caprice32 the catalogue was
+      read, both games were started from BASIC, Glimmer and the benchmark
+      were loaded in the editor and run with `f5`, and `RUN"BENCH` started in Locomotive BASIC. The
+      tests read the image and compare every file with what the sources
+      make. The image is built, not kept in the
+      repository, and no version number is on it yet: that waits for a
+      real CPC
 - [ ] Optional: a ROM version for ROM boards
 - [ ] Optional: stand-alone binaries checked on a 464/664
 

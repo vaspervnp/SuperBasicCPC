@@ -42,12 +42,22 @@ RUN"SB
 | `STARCAT.SB`, `GLIMMER.SB` | Two whole games |
 | `PROCS.SB`, `SOUND.SB`, `SCROLL.SB`, `M1DEMO.SB` | Small programs that show one thing each |
 | `INCBIN.SB`, `SHAPE.BIN` | A program that takes a file of the disc into itself, and that file |
+| `STARCAT.BIN`, `GLIMMER.BIN` | The two games as `f9` builds them: `RUN"STARCAT` and `RUN"GLIMMER` start them from BASIC, with no editor |
+| `BENCH.SB`, `BENCH.BAS` | The benchmark of [BENCHMARKS.md](BENCHMARKS.md) in SuperBasic, and the same in Locomotive BASIC: `RUN"BENCH` |
 
-To work on a disc of your own, copy the four `.BIN` files to it. They are
-read once, when the editor starts.
+The disc has 81K free: a program can be worked on and built there. To
+work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
+`SBCP.BIN` to it. They are read once, when the editor starts.
 
-`make ide` writes this disc as `build/sbide.dsk`, and `make run-ide` starts
-Caprice32 with it.
+`make release` writes this disc as `build/superbasic.dsk`: an Extended DSK
+image that fits the 40 tracks of a real 3" disc. `make run-release` starts
+Caprice32 with it. (`make ide` writes `build/sbide.dsk`, the same without
+the last two rows; the tests and the screenshots use that one.)
+
+`BENCH.SB` run with `f5` is three times slower in its first part than the
+figures of [BENCHMARKS.md](BENCHMARKS.md): `f5` compiles with the checks,
+which look at `ESC` at every turn of a loop. Build it with `f9` and start
+it from BASIC to see those figures.
 
 ## 3. The editor
 

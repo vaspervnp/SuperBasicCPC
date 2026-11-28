@@ -16,11 +16,12 @@ import os
 import subprocess
 import sys
 
+from dskread import BLOCKS, files, where
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, 'build', 'trouble')
 SHOTS = os.path.join(ROOT, 'build', 'shots', 'trouble')
 SOURCE = os.path.join(ROOT, 'build', 'sbide.dsk')
-BLOCKS = 180                    # of 1K, on a disc of the DATA format
 
 # name, disc, the key held while waiting, how long, the keys
 CASES = (
@@ -45,32 +46,6 @@ TEXTS = (
 
 def run(*command, **more):
     return subprocess.run(command, capture_output=True, text=True, **more)
-
-
-def where(image, track, sector):
-    """-> (where a sector's entry is in its track's list, where its bytes are)."""
-    base = 0x100 + sum(image[0x34 + t] * 256 for t in range(track))
-    at = base + 0x100
-    for index in range(image[base + 0x15]):
-        entry = base + 0x18 + index * 8
-        if image[entry + 2] == sector:
-            return entry, at
-        at += image[entry + 6] | image[entry + 7] << 8
-    raise KeyError(sector)
-
-
-def files(image):
-    """-> {name: its blocks, in order}, of a DATA disc as an Extended DSK."""
-    found = {}
-    for sector in range(4):
-        _, at = where(image, 0, 0xC1 + sector)
-        for entry in range(at, at + 512, 32):
-            x = image[entry:entry + 32]
-            if x[0] < 16:
-                name = bytes(c & 127 for c in x[1:12]).decode()
-                name = name[:8].strip() + '.' + name[8:].strip()
-                found.setdefault(name, []).extend((x[12], block) for block in x[16:32] if block)
-    return {name: [block for _, block in sorted(blocks)] for name, blocks in found.items()}
 
 
 def read(path):

@@ -5,6 +5,8 @@
 #   make ide      build/sbide.dsk: the editor and the compiler, with the
 #                 examples as text
 #   make run-ide  boot it in Caprice32; make shot-ide for a screenshot
+#   make release  build/superbasic.dsk, the disc that is given out: the
+#                 editor's disc with both games built and the benchmark
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
 #                 emulator; the documents that are checked against the code
 #   make costs    T-states of the runtime routines
@@ -31,8 +33,8 @@ SHOTS   := $(abspath $(BUILD))/shots
 SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
-.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide trouble
-all: $(DSK) ide
+.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide trouble release run-release
+all: $(DSK) ide release
 
 # $(call asm,source,binary,symbols[,more options])
 define asm
@@ -177,13 +179,42 @@ shot-ide: $(IDE_DSK) FORCE
 	@$(PYTHON) -I tools/dsk_ext.py --fit $(BUILD)/sbide_keys.dsk
 	$(call shot,$(BUILD)/sbide_keys.dsk,run\"sbt,ide,$(SHOT_KEYS))
 
+# --- the disc that is given out ---------------------------------------------
+#
+# build/superbasic.dsk: the editor's disc, and on it the two games as
+# RUN"STARCAT and RUN"GLIMMER start them, and the benchmark both ways:
+# BENCH.SB for the editor, BENCH.BAS for Locomotive BASIC (RUN"BENCH).
+# It fits a real disc of 40 tracks (--fit), with room left to work on.
+
+RELEASE      := $(BUILD)/superbasic.dsk
+RELEASE_DISC := $(BUILD)/release
+
+$(RELEASE): $(IDE_DSK) examples/starcatch.sb examples/glimmer.sb bench/bench.sb bench/bench.bas \
+		$(RUNTIME) $(SBC_SRC) tools/dsk_ext.py tools/sbtext.py
+	@rm -rf $(RELEASE_DISC) $@ && mkdir -p $(RELEASE_DISC)
+	$(SBC) examples/starcatch.sb -o $(RELEASE_DISC)/STARCAT.BIN
+	$(SBC) examples/glimmer.sb -o $(RELEASE_DISC)/GLIMMER.BIN
+	@$(PYTHON) tools/sbtext.py bench/bench.sb $(RELEASE_DISC)/BENCH.SB
+	@sed 's/$$/\r/' bench/bench.bas > $(RELEASE_DISC)/BENCH.BAS
+	@cp $(IDE_DSK) $@
+	$(IDSK) $@ -i $(RELEASE_DISC)/STARCAT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/GLIMMER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.BAS -t 0 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+release: $(RELEASE)
+
+run-release: $(RELEASE)
+	$(CAP32) -a 'cat\n' $(abspath $(RELEASE))
+
 # What the editor does when the disc says no (docs/MANUAL.md, section 10).
 trouble: $(IDE_DSK)
 	$(PYTHON) tools/trouble.py
 
 # --- tests in a Z80 emulator ------------------------------------------------
 
-test: $(RUNTIME) $(IDE) $(COMPILER)
+test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE)
 	$(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)

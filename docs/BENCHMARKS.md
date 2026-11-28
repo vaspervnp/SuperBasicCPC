@@ -35,6 +35,13 @@ values they worked out along the way (1899 primes among them), and these agree.
 6128, and leaves a screenshot of each result in `build/shots/`. The figures
 above were read from those screenshots.
 
+Both programs are on the disc that is given out, as `BENCH.SB` and
+`BENCH.BAS`. The figures are of the program built without the checks, as
+`f9` and `tools/sbc.py` build it. Run from the editor with `f5`, which
+looks at `ESC` at every turn of a loop and checks every subscript, the
+nine parts took 112, 75, 57, 191, 77, 69, 214, 63 and 56 frames in
+Caprice32: 914 in all, which is still 17 times faster than Locomotive BASIC.
+
 To be fair to Locomotive BASIC:
 
 - its program starts with `DEFINT A-Z`, so every variable is a 16-bit integer,

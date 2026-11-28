@@ -80,6 +80,7 @@ make                                    # the runtime, and build/sb.dsk with the
 make run                                # boot it in Caprice32
 make run PROGRAM=examples/m1demo.sb     # the same with another program
 make run-ide                            # the editor: build/sbide.dsk, RUN"SB
+make release                            # build/superbasic.dsk: the editor, the examples, both games built
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -355,6 +356,9 @@ make ide      build/sbide.dsk: the editor and the compiler, with the
               examples as text files
 make run-ide  boot it in Caprice32; make shot-ide KEYS='...' types keys
               into it and takes a screenshot
+make release  build/superbasic.dsk, the disc that is given out: the
+              editor's disc with both games built (RUN"STARCAT,
+              RUN"GLIMMER) and the benchmark; make run-release boots it
 make trouble  the editor on discs that are full or cannot be read, in
               Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler

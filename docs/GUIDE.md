@@ -13,8 +13,8 @@ was run on a real CPC, and nobody but the author has followed the page yet.
 ## What you need
 
 - A CPC 6128, or an emulator set up as one (128K).
-- The disc `sbide.dsk`. `make ide` writes it to `build/`, and `make run-ide`
-  starts Caprice32 with it.
+- The disc `superbasic.dsk`. `make release` writes it to `build/`, and
+  `make run-release` starts Caprice32 with it.
 
 Put the disc in and type
 

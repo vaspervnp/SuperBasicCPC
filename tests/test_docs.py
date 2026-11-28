@@ -26,10 +26,10 @@ class Documents(unittest.TestCase):
 
     def test_the_manual_lists_the_disc(self):
         with open(os.path.join(ROOT, 'Makefile')) as f:
-            on_disc = set(re.findall(r'\$\(IDE_DISC\)/([A-Z0-9]+\.[A-Z]+)', f.read()))
+            on_disc = set(re.findall(r'\$\((?:IDE|RELEASE)_DISC\)/([A-Z0-9]+\.[A-Z]+)', f.read()))
         with open(os.path.join(ROOT, 'docs', 'MANUAL.md')) as f:
             text = f.read()
-        table = text[text.index('| On the disc |'):text.index('To work on a disc of your own')]
+        table = text[text.index('| On the disc |'):text.index('The disc has ')]
         self.assertEqual(set(re.findall(r'`([A-Z0-9]+\.[A-Z]+)`', table)), on_disc)
 
 
