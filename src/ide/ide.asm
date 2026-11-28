@@ -17,14 +17,32 @@
 
 IDE_END         equ #8000
 
-; Buffers in base memory, outside the window (shared.inc has XBUF and KEPT).
+; Buffers in base memory (shared.inc has XBUF and KEPT).
 FILE_BUFFER     equ PROGRAM_START       ; 2K for AMSDOS while a file is open
-CLIPBOARD       equ PROGRAM_START+#800  ; the lines cut or copied, up to CLIP_END:
-CLIP_END        equ #9700
-U_LINE          equ CLIP_END    ; 256 bytes: the line CTRL-D took last, for CTRL-Z.
-                                ; Above them the compiler keeps its tokens and trees
+; A text that is read or written whole (files.asm) is one piece of memory
+; with the first page of the text in the window: what does not fit that
+; page lies above the window and, when there is no more room there, below
+; it. AMSDOS has its 2K lower down then, where the runtime of a running
+; program has its work areas, and the stored lines on their way.
+WHOLE_BUFFER    equ #1E00
+WHOLE_LOW       equ #2600       ; a whole text starts here or higher,
+WHOLE_HIGH      equ #A600       ; and ends below this: the stack is above
+WHOLE_ABOVE     equ WHOLE_HIGH-#8000
+; Under the window, where only the routines of the system page reach:
+U_BASE          equ #4000       ; what CTRL-Z takes back, up to U_END
+U_END           equ #5000
+u_rec           equ CP_BLOCK+17 ; 5 bytes in the system page, where what is under the window can be
+                                ; copied to: the start of a note - what was done, the line, how
+                                ; many or how long
+        assert u_rec+5<=#0100
+CLIPBOARD       equ U_END       ; the lines cut or copied, up to CLIP_END
+CLIP_END        equ #8000
+        assert WHOLE_BUFFER+#800<=WHOLE_LOW && WINDOW-WHOLE_LOW+WHOLE_ABOVE>=#4000
 
 NV_MOST         equ 128         ; labels the list of labels holds
+n_table         equ RT_LINES    ; for each label, its line's number and place: 512 bytes, in what
+                                ; a running program has for the lines of the screen and for drawing
+        assert RT_LINES+4*NV_MOST<=KEPT
 
         org IDE_START
 
@@ -41,6 +59,7 @@ ide_keyword:    jp ed_asked     ; for the compiler: is a name a keyword? and: st
         include 'ide/text.asm'
         include 'ide/view.asm'
         include 'ide/edit.asm'
+        include 'ide/undo.asm'
         include 'ide/prompt.asm'
         include 'ide/files.asm'
         include 'ide/tools.asm'

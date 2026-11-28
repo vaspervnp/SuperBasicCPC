@@ -35,6 +35,7 @@ bl_cut_marked:
         ld a,1
 bl_take:
         ld (b_cut),a
+        call u_commit
         call ed_close
         ret c
         ld hl,(t_line)
@@ -78,7 +79,8 @@ bl_take_room:
         ld b,0
         ld hl,XBUF
         ld de,(c_end)
-        ldir
+        ld a,RAM_BASE           ; the clipboard goes on under the window, where the editor is:
+        call x_ldir             ; (a plain LDIR wrote over the editor from 5K of lines on)
         ld (c_end),de
         ld hl,(c_lines)
         inc hl
@@ -95,6 +97,10 @@ bl_take_room:
         ld (t_line),hl
         jr bl_take_line
 bl_take_cut:
+        ld de,(t_line)
+        ld a,N_OUT
+        ld hl,XBUF
+        call u_note
         ld hl,(t_lines)
         dec hl
         ld (t_lines),hl
@@ -122,6 +128,10 @@ bl_cut_done:
         or l
         jr nz,bl_cut_before
         call ed_blank_line
+        ld de,1
+        ld b,d
+        ld c,e
+        call u_lines
         ld hl,2
         ld (t_line),hl
 bl_cut_before:
@@ -155,18 +165,25 @@ bl_paste:
         ld (v_message),hl
         ret
 bl_paste_room:
+        call u_commit
         call ed_close
         ret c
+        ld de,(t_line)
+        ld bc,(c_lines)
+        call u_lines
         ld hl,CLIPBOARD
         ld (e_from),hl
         ld hl,(c_lines)
         ld (e_count),hl
 bl_paste_line:
         ld hl,(e_from)
-        ld c,(hl)
+        ld a,RAM_BASE
+        call x_peek
+        ld c,a
         ld b,0
         ld de,XBUF
-        ldir
+        ld a,RAM_BASE
+        call x_ldir
         ld (e_from),hl
         call t_push_before
         ld hl,(t_line)
@@ -183,7 +200,7 @@ bl_paste_line:
         jr nz,bl_paste_line
         ld a,1
         ld (e_changed),a
-        jr bl_show
+        jp bl_show
 
 ; --- finding and replacing
 ;

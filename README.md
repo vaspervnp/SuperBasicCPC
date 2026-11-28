@@ -32,7 +32,10 @@ Z80 code.
 > the first three together. After that came a round of loose ends: notes
 > with an arpeggio, a vibrato or the chip's own envelope, a division and a
 > `key` that take less time, a compiler a little faster, `CTRL-Z` and help
-> at a word in the editor ([MILESTONES.md](MILESTONES.md), at its end).
+> at a word in the editor; and then the three things that round had left:
+> `CTRL-Z` takes back every step, a text loads in a fifth of the time, and a
+> built program carries only the parts of the runtime it uses
+> ([MILESTONES.md](MILESTONES.md), at its end).
 > Nothing has been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
@@ -251,8 +254,12 @@ things take.
 - On a compile or run-time error the cursor goes to the place at fault, with
   the message on the status line. `CTRL-W` then shows what a variable holds,
   a procedure's own among them (`move.dx`).
-- `CTRL-Z` puts a line back as it was, or brings back the line that was
-  just deleted; `f1` on a word of the language opens the help at it.
+- `CTRL-Z` takes back what was done, a step at a press: typing, a split, a
+  join, a deleted line, a block, a replace. `f1` on a word of the language
+  opens the help at it.
+- A text is saved as the editor keeps it, in a file that is read and
+  written in one go: the largest game loads in 5.5 seconds. A name ending
+  in `.TXT` is plain text.
 
 The function keys (numeric keypad `f0`–`f9`):
 
@@ -401,6 +408,8 @@ make trouble  the editor on discs that are full or cannot be read, in
               Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler
               in a Z80 emulator; documents checked against code
+make test-packed  the same, with every program started from the file f9
+              would write of it
 make costs    T-states of runtime routines, compiled statements and sprites
 make bench    the benchmarks against Locomotive BASIC, in Caprice32
 make tokens   write the keyword table of docs/TOKENS.md

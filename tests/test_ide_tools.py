@@ -4,11 +4,12 @@ import re
 import unittest
 
 from common import ROOT
-from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F0, F1, F2, F3, F4, F7, F8, LEFT, LOOK, RETURN,
-                 SHIFT_RIGHT, UP, Ide, ctrl)
+from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F0, F1, F2, F3, F4, F5, F6, F7, F8, LEFT, LOOK, RETURN,
+                 RIGHT, SHIFT_RIGHT, UP, Ide, ctrl)
 
 import sbcompiler
 import sbhelp
+import sbtext
 import sbtokens
 
 STATUS = 24
@@ -68,11 +69,14 @@ class Files(ToolCase):
         lines[99] = kept(lines[99]) + " ' changed"
         lines.append("' the end")
         wanted = ''.join(kept(line) + '\r\n' for line in lines)
-        self.assertEqual(m.files['STARCAT.BK'].decode('latin-1'), wanted)
+        self.assertEqual(m.text_file('STARCAT.BK'), [kept(line) for line in lines])     # as it is stored,
         self.assertEqual(self.text(), [kept(line) for line in lines])
         m.type(DOWN)
         self.assertNotIn('*', self.status())
         self.assertIn('STARCAT.BK', self.status().upper())
+        m.type(F2, DEL, DEL, 'txt', RETURN)                                             # and as plain text
+        self.assertEqual(m.files['STARCAT.TXT'].decode('latin-1'), wanted)
+        self.assertNotIn('STARCAT.TXT', m.headers)
         # What was saved compiles to the program the file it came from does.
         from common import runtime_entries
         from sbcompiler import compile_source
@@ -193,7 +197,7 @@ class Files(ToolCase):
         m.room = None
         m.type(F2, RETURN)
         self.assertIn('Saved', self.status())
-        self.assertEqual(m.files['KEEP.SB'], b'new and longer old\r\n')
+        self.assertEqual(m.text_file('KEEP.SB'), ['new and longer old'])
 
     def test_a_directory_that_is_full(self):
         """The disc takes the text and then cannot close the file."""
@@ -217,6 +221,134 @@ class Files(ToolCase):
         self.assertIn('CATALOGUE A.SB', m.printed())
         self.assertEqual(m.rows(0, 2), ['typed', 'text', ''])
 
+
+
+class Whole(ToolCase):
+    """A text is written as it is stored, in a file with a header, and
+    read back in one go."""
+
+    def example(self, name):
+        with open(os.path.join(ROOT, 'examples', name + '.sb'), encoding='latin-1') as f:
+            return f.read().splitlines()
+
+    def test_the_games_come_back_as_they_were_written(self):
+        for name, opens in (('starcatch', [0x2400]), ('glimmer', [0x2400]),
+                            ('stype', [0x2400, 0x1E00])):       # 31.5K: AMSDOS has its 2K lower for it
+            self.setUp()
+            m = self.m
+            lines = self.example(name)
+            m.put_file('GAME.SB', lines)
+            m.type(F3, 'game.sb', RETURN, LOOK)
+            self.assertEqual(self.text(), [kept(line) for line in lines], name)
+            self.assertEqual(self.where(), (1, 0), name)
+            self.assertIn('Loaded.', m.looks[-1][STATUS], name)
+            self.assertEqual([row.rstrip() for row in m.looks[-1][:24]],
+                             [kept(line)[:80].rstrip() for line in lines[:24]], name)
+            self.assertEqual([room for _, room in m.opened], opens, name)
+            self.assertEqual(m.closed[-1], 'in', name)
+            # Saved from the middle of it, under another name: the same file.
+            m.type(ctrl('G'), '100', RETURN, F2, DEL, DEL, 'x', RETURN, LOOK)
+            self.assertIn('Saved.', m.looks[-1][STATUS], name)
+            self.assertEqual((m.files['GAME.X'], m.loads['GAME.X']), (m.files['GAME.SB'], m.loads['GAME.SB']), name)
+            self.assertEqual(self.where()[0], 100, name)
+            self.assertEqual(self.text(), [kept(line) for line in lines], name)
+
+    def test_how_a_file_lies_in_memory(self):
+        """Up to 16K it is the first page of the text; up to 9.5K more
+        follows that; what is more than that is first in the file, which
+        loads so much lower."""
+        for size, load in ((1000, 0x4000), (0x4000, 0x4000), (0x4001, 0x4000), (0x6600, 0x4000),
+                           (0x6601, 0x3FFF), (0x7DF0, 0x2810)):
+            lines, left = [], size
+            while left:
+                take = left if left <= 60 else 40 if left > 120 else left - 40
+                lines.append("'" + 'x' * (take - 5))            # a line takes its characters and five bytes
+                left -= take
+            self.setUp()
+            m = self.m
+            m.put_file('T.SB', lines)
+            self.assertEqual((len(m.files['T.SB']), m.loads['T.SB']), (size, load))
+            m.type(F3, 't.sb', RETURN)
+            self.assertEqual(self.text(), lines, size)
+            m.type(CTRL_DOWN, F2, DEL, DEL, 'x', RETURN)
+            self.assertEqual((m.files['T.X'], m.loads['T.X']), (m.files['T.SB'], load), size)
+            self.assertEqual(self.text(), lines, size)
+            self.assertEqual(self.where()[0], len(lines), size)
+
+    def test_what_is_not_a_text(self):
+        m = self.m
+        good = sbtext.stored(['one', 'two'])
+        for name, data, load in (('GARBAGE', bytes(range(40, 240)), 0x4000),
+                                 ('SHORT', good[:-1], 0x4000),          # its last byte is missing
+                                 ('LONG', good + b'\x05', 0x4000),
+                                 ('NOLEN', good[:-1] + b'\x09', 0x4000),
+                                 ('EMPTY', b'', 0x4000),
+                                 ('LOW', good, 0x3F00)):                 # bytes below the window, and none above
+            self.setUp()
+            m = self.m
+            self.write('mine')
+            m.type(UP)
+            m.files[name], m.loads[name] = data, load
+            m.headers.add(name)
+            m.type(F3, 'y', name.lower(), RETURN, LOOK)
+            if name == 'LOW':                                   # it is not taken for one: read as plain text
+                self.assertNotIn('Not a text', m.looks[-1][STATUS], name)
+                continue
+            self.assertIn('Not a text', m.looks[-1][STATUS], name)
+            self.assertEqual(self.text(), [''], name)
+            m.type(DOWN)
+            self.assertIn('(no name)', self.status(), name)
+
+    def test_a_binary_file_from_somewhere_else_is_read_as_text(self):
+        m = self.m
+        m.files['CODE.BIN'], m.loads['CODE.BIN'] = b'AB\r\nCD', 0x8000
+        m.headers.add('CODE.BIN')
+        m.type(F3, 'code.bin', RETURN)
+        self.assertEqual(self.text(), ['AB', 'CD'])
+
+    def test_a_disc_that_cannot_be_read(self):
+        m = self.m
+        m.put_file('GAME.SB', ['one', 'two', 'three'])
+        m.bad_after = 5
+        m.printed()
+        m.type(F3, 'game.sb', RETURN, LOOK)
+        self.assertIn('read fail', m.printed())
+        self.assertIn('cannot be read', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), [''])
+        m.bad_after = None
+        m.type(F3, 'game.sb', RETURN)
+        self.assertEqual(self.text(), ['one', 'two', 'three'])
+
+    def test_a_disc_that_fills_up(self):
+        m = self.m
+        self.write('one', 'two', 'three')
+        m.type(UP)
+        m.room = 6
+        m.type(F2, 'x.sb', RETURN, LOOK)
+        self.assertIn('Not saved', m.looks[-1][STATUS])
+        self.assertEqual(m.files, {})
+        self.assertEqual(m.closed[-1], 'out abandoned')
+        self.assertEqual(self.text(), ['one', 'two', 'three'])
+        self.assertEqual(self.where()[0], 2)
+
+    def test_a_machine_with_little_room_above_the_window(self):
+        """Expansion ROMs that take more than 1K: the stack is where a
+        whole text may reach, so texts are written as plain text, and one
+        that needs the room above the window is not read whole."""
+        m = Ide()
+        m.start(top=0xA7F0)
+        self.m = m
+        self.write('one', 'two')
+        m.type(F2, 'x.sb', RETURN)
+        self.assertEqual(m.files['X.SB'], b'one\r\ntwo\r\n')
+        self.assertNotIn('X.SB', m.headers)
+        m.put_file('SMALL.SB', ['a', 'b'])
+        m.type(F3, *[DEL] * 4, 'small.sb', RETURN)
+        self.assertEqual(self.text(), ['a', 'b'])
+        m.put_file('BIG.SB', ["'" + 'x' * 60] * 300)            # 19.5K
+        m.type(F3, *[DEL] * 8, 'big.sb', RETURN, LOOK)
+        self.assertIn('Not a text', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), [''])
 
 
 class Help(ToolCase):
@@ -332,67 +464,170 @@ class Help(ToolCase):
 
 
 class Undo(ToolCase):
-    """CTRL-Z: the cursor's line as it was, or the line CTRL-D took."""
+    """CTRL-Z: what was typed on the cursor's line goes; if nothing was,
+    the last step is taken back, and the one before it, as far as the
+    notes go."""
 
-    def test_a_line_as_it_was_when_the_cursor_came_to_it(self):
+    LINES = ['one', 'two = 2', 'three', 'four']
+
+    def given(self, *keys):
+        """The four lines, then the keys. CTRL-UP leaves the last line, so
+        the text as it is then is a step that can be come back to."""
+        self.write(*self.LINES)
+        self.m.type(CTRL_UP, *keys)
+
+    def back(self, *texts):
+        """Each CTRL-Z gives the next of these texts, and the screen shows it."""
         m = self.m
-        self.write('print 1', 'x = 2', 'goto here')
-        m.type(UP, 'abc', DEL, LEFT, CLR)
-        self.assertNotEqual(self.text()[1], 'x = 2')
-        m.type(ctrl('Z'), LOOK)
-        self.assertEqual(self.text(), ['print 1', 'x = 2', 'goto here'])
-        self.assertEqual(m.looks[-1][1].rstrip(), 'x = 2')      # and that is what the screen shows
+        for number, wanted in enumerate(texts):
+            m.type(ctrl('Z'), LOOK)
+            self.assertEqual(self.text(), wanted, number)
+            self.assertEqual([row.rstrip() for row in m.looks[-1][:len(wanted)]], wanted, number)
+            self.assertNotIn('Nothing to undo.', m.looks[-1][STATUS])
+
+    def test_what_was_typed_on_a_line(self):
+        m = self.m
+        self.given(DOWN, 'abc', DEL, LEFT, CLR)
+        self.assertEqual(self.text()[1], 'atwo = 2')
+        self.back(self.LINES)
         self.assertEqual(self.where()[0], 2)
         m.type('!')
         self.assertEqual(self.text()[1].count('!'), 1)          # the line goes on being edited
-        m.type(ctrl('Z'), ctrl('Z'), LOOK)                      # a second one has nothing to do
-        self.assertEqual(self.text(), ['print 1', 'x = 2', 'goto here'])
-        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
-        m.type('y', DOWN, UP, ctrl('Z'), LOOK)                  # a line that was left is as it was left
-        self.assertEqual(self.text()[1].count('y'), 1)
-        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.back(self.LINES)
+        m.type('y', DOWN, UP, 'z')                              # a line that was left, and typed on again:
+        self.back(['one', 'twyo = 2', 'three', 'four'],         # first what was typed since,
+                  self.LINES)                                   # then what was typed before
 
-    def test_the_line_that_was_deleted_comes_back_where_it_was(self):
+    def test_all_the_way_back_to_nothing(self):
         m = self.m
-        lines = ['one', 'two = 2', 'three', 'four', 'five']
-        for line in (1, 2, 3, 5):                               # the first, two in the middle, the last
+        self.given()
+        self.back(['one', 'two = 2', 'three', ''], ['one', 'two = 2', 'three'],
+                  ['one', 'two = 2', ''], ['one', 'two = 2'], ['one', ''], ['one'], [''])
+        m.type(ctrl('Z'), LOOK)
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), [''])
+        m.type('a new start')
+        self.assertEqual(self.text(), ['a new start'])
+
+    def test_return(self):
+        self.given(DOWN, RIGHT, RIGHT, 'xx', RETURN)
+        self.assertEqual(self.text(), ['one', 'twxx', 'o = 2', 'three', 'four'])
+        self.back(['one', 'twxxo = 2', 'three', 'four'],        # the line is whole again, with what was typed;
+                  self.LINES)                                   # then that goes too
+        self.assertEqual(self.where()[0], 2)
+
+    def test_return_and_what_was_typed_after_it(self):
+        self.given(DOWN, RIGHT, RIGHT, RETURN, 'zz')
+        self.back(['one', 'tw', 'o = 2', 'three', 'four'], self.LINES)
+
+    def test_lines_joined(self):
+        self.given(DOWN, 'q', LEFT, DEL)                        # DEL at the start of a line
+        self.assertEqual(self.text(), ['oneqtwo = 2', 'three', 'four'])
+        self.back(['one', 'qtwo = 2', 'three', 'four'], self.LINES)
+        self.assertEqual(self.where()[0], 2)
+        self.setUp()
+        self.given(DOWN, *[RIGHT] * 7, CLR, 'x')                # CLR at the end of one
+        self.assertEqual(self.text(), ['one', 'two = 2xthree', 'four'])
+        self.back(['one', 'two = 2three', 'four'], self.LINES)
+        self.assertEqual(self.where()[0], 2)
+
+    def test_a_line_deleted(self):
+        for line in (1, 2, 3, 4):                               # the first, two in the middle, the last
             self.setUp()
             m = self.m
-            self.write(*lines)
-            m.type(CTRL_UP, *[DOWN] * (line - 1), ctrl('D'))
-            self.assertEqual(self.text(), lines[:line - 1] + lines[line:], line)
-            m.type(ctrl('Z'), LOOK)
-            self.assertEqual(self.text(), lines, line)
+            self.given(*[DOWN] * (line - 1), ctrl('D'))
+            self.assertEqual(self.text(), self.LINES[:line - 1] + self.LINES[line:], line)
+            self.back(self.LINES)
             self.assertEqual(self.where()[0], line)
-            self.assertEqual([row.rstrip() for row in m.looks[-1][:5]], lines, line)
-            m.type(ctrl('Z'), LOOK)                             # once
-            self.assertEqual(self.text(), lines, line)
-            self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.setUp()
+        self.given(DOWN, 'zzz', ctrl('D'))                      # one that was typed on comes back as it was typed,
+        self.back(['one', 'zzztwo = 2', 'three', 'four'], self.LINES)   # and then as it was before
+        self.setUp()
+        self.write('only')
+        self.m.type(ctrl('D'))                                  # the only line is emptied
+        self.back(['only'])
 
-    def test_from_somewhere_else_and_after_other_changes(self):
+    def test_several_deleted_come_back_one_by_one(self):
         m = self.m
-        self.write('one', 'two', 'three', 'four', 'five', 'six')
-        m.type(CTRL_UP, DOWN, DOWN, ctrl('D'), CTRL_DOWN, 'x', UP, ctrl('Z'))
-        self.assertEqual(self.text(), ['one', 'two', 'three', 'four', 'five', 'sixx'])
-        m.type(CTRL_UP, DOWN, DOWN, ctrl('D'), CTRL_UP, ctrl('D'), ctrl('D'), ctrl('D'), ctrl('Z'))
-        self.assertEqual(self.text(), ['four', 'five', 'sixx'])         # the last one only, where it was: line 1
-        m.type(CTRL_DOWN, ctrl('D'), CTRL_UP, ctrl('D'), ctrl('D'))     # the text is shorter than where it was:
-        self.assertEqual(self.text(), [''])                             # (the only line is emptied,
-        m.type(ctrl('Z'))                                               # and that is a change to a line)
-        self.assertEqual(self.text(), ['five'])
+        self.given(ctrl('D'), DOWN, ctrl('D'), ctrl('D'))
+        self.assertEqual(self.text(), ['two = 2'])
+        self.back(['two = 2', 'four'], ['two = 2', 'three', 'four'], self.LINES)
 
-    def test_a_changed_line_that_is_deleted_comes_back_as_it_was(self):
+    def test_blocks(self):
+        self.given(DOWN, COPY, DOWN, ctrl('X'))
+        self.assertEqual(self.text(), ['one', 'four'])
+        self.back(self.LINES)
+        self.assertEqual(self.where()[0], 2)
+        self.m.type(CTRL_DOWN, ctrl('V'), ctrl('V'))
+        self.assertEqual(self.text(), ['one', 'two = 2', 'three', 'two = 2', 'three', 'two = 2', 'three', 'four'])
+        self.back(['one', 'two = 2', 'three', 'two = 2', 'three', 'four'], self.LINES)
+        self.setUp()
+        self.given(COPY, CTRL_DOWN, ctrl('X'))                  # all of it: an empty line is left
+        self.assertEqual(self.text(), [''])
+        self.back(self.LINES)
+
+    def test_replace_all_is_one_step(self):
+        self.given(F8, 'o', RETURN, ctrl('A'), '0', RETURN, CTRL_UP)
+        self.assertEqual(self.text(), ['0ne', 'tw0 = 2', 'three', 'f0ur'])
+        self.back(['0ne', 'tw0 = 2', 'three', 'four'],          # (the last line it changed was still open:
+                  self.LINES)                                   # leaving it was a step)
+
+    def test_a_long_history_loses_its_oldest_steps_only(self):
+        """4K of notes: when they are full the older half goes, and the
+        newer can still be taken back, step by step."""
         m = self.m
-        self.write('one', 'two', 'three')
-        m.type(UP, 'zzz', ctrl('D'), ctrl('Z'))
-        self.assertEqual(self.text(), ['one', 'two', 'three'])
+        self.write('start')
+        texts = []
+        for number in range(150):                               # 150 lines of 40 characters, typed and left
+            texts.append(self.text())
+            m.type('%03d %s' % (number, 'x' * 36), RETURN)
+        final = self.text()
+        self.assertEqual(len(final), 151)
+        steps = 0
+        while True:
+            m.type(ctrl('Z'), LOOK)
+            if 'Nothing to undo.' in m.looks[-1][STATUS]:
+                break
+            steps += 1
+            self.assertLess(steps, 400)
+        left = self.text()
+        self.assertGreater(steps, 40)                           # at least half the room was in use,
+        self.assertGreater(len(left), 1)                        # and the oldest steps are gone:
+        self.assertEqual(left[:-1], final[:len(left) - 1])      # what is left is the text as it was at some step
+        self.assertIn(left, texts)
+
+    def test_a_step_larger_than_the_notes_cannot_be_taken_back(self):
+        m = self.m
+        lines = ['print "line number %04d of a long block"' % number for number in range(140)]
+        self.write(*lines)
+        m.type(CTRL_UP, COPY, CTRL_DOWN, ctrl('X'))             # 5.6K: it is in the clipboard,
+        self.assertEqual(self.text(), [''])
+        m.type(ctrl('Z'), LOOK)                                 # and CTRL-Z has nothing, not a part of it
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), [''])
+        m.type(ctrl('V'))
+        self.assertEqual(self.text(), [kept(line) for line in lines] + [''])
+        self.back([''])                                         # the paste is a step again
 
     def test_not_after_the_text_was_replaced_or_compiled(self):
-        m = self.m
+        from native import Native
+        m = self.m = Native()                                   # the editor with the compiler in its page
         self.write('one', 'two', 'three')
         m.type(UP, ctrl('D'), ctrl('N'), 'Y', ctrl('Z'), LOOK)
         self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
         self.assertEqual(self.text(), [''])
+        self.write('x = 1', 'y = 2')
+        m.type(F6)                                              # looking for errors writes no program:
+        self.back(['x = 1', ''])                                # the steps are still there
+        m.type('y = 2', F5, ' ', ctrl('Z'), LOOK)               # a program was compiled where the notes were
+        self.assertIn('Nothing to undo.', m.looks[-1][STATUS])
+        self.assertEqual(self.text(), ['x = 1', 'y = 2'])
+
+    def test_a_save_keeps_the_steps(self):
+        m = self.m
+        self.given(DOWN, ctrl('D'))
+        m.type(F2, 'x.sb', RETURN)
+        self.back(self.LINES)
 
 
 class Blocks(ToolCase):
@@ -440,6 +675,30 @@ class Blocks(ToolCase):
         m.type(UP, COPY, UP, ctrl('X'))                 # the last lines but one
         self.assertEqual(self.text(), ['one', 'two', ''])
         self.assertEqual(self.where()[0], 3)
+
+    def test_a_large_block(self):
+        """The clipboard is 12K of base memory under the window, where the
+        editor itself is seen. (It was written to as if it could be seen,
+        and from 5K on a block went over the editor.)"""
+        m = self.m
+        lines = ['print "line number %04d of a long block"' % number for number in range(260)]      # 9.6K
+        self.write(*lines)
+        m.type(CTRL_UP, COPY, CTRL_DOWN, COPY, LOOK)
+        self.assertIn('In the clipboard', m.looks[-1][STATUS])
+        m.type(ctrl('V'))
+        stored = [kept(line) for line in lines]
+        self.assertEqual(self.text(), stored[:-1] + stored + stored[-1:])
+        # More than it holds: what fits is taken, and the rest stays in the text.
+        m.type(ctrl('N'), 'y')
+        self.write(*lines, *lines)
+        m.type(CTRL_UP, COPY, CTRL_DOWN, ctrl('X'), LOOK)
+        self.assertIn('The clipboard is full', m.looks[-1][STATUS])
+        taken = 2 * len(lines) - len(self.text())
+        size = len(sbtokens.tokenize(lines[0]))
+        self.assertTrue((taken - 1) * size < 0x2F00 <= taken * size)       # lines are taken until 256 bytes are left
+        self.assertEqual(self.text(), (stored + stored)[taken:])
+        m.type(ctrl('V'))
+        self.assertEqual(self.text(), stored + stored)
 
     def test_escape_ends_the_marking(self):
         m = self.m

@@ -174,14 +174,32 @@ class CommandLine(unittest.TestCase):
             done = self.sbc(os.path.join(PROGRAMS, 'sieve.sb'), '-o', binary, '--listing', listing)
             self.assertEqual((done.returncode, done.stderr), (0, ''))
             with open(binary, 'rb') as f:
-                image = f.read()
+                built = f.read()
             with open(listing) as f:
                 text = f.read()
-        # The runtime's jump table at #0100, the program at #2400.
+            whole = os.path.join(folder, 'whole.bin')
+            done = self.sbc(os.path.join(PROGRAMS, 'sieve.sb'), '-o', whole, '--whole')
+            self.assertEqual((done.returncode, done.stderr), (0, ''))
+            with open(whole, 'rb') as f:
+                image = f.read()
+        # --whole: the runtime's jump table at #0100, the program at #2400.
         self.assertEqual(image[0], 0xC3)
         self.assertEqual(image[0x2300], 0x21)           # ld hl,variables
         computer = Computer()
         self.assertEqual(computer.run(image[0x2300:])[:-1], ['1899 primes'])
+        # The file f9 writes, with AMSDOS's header: it loads at #0100, is
+        # entered after the program, and is 5K shorter. Started, it has
+        # the program where the other has it.
+        import sbtext
+        self.assertTrue(sbtext.has_header(built))
+        self.assertEqual(built[1:12], b'X       BIN')
+        load, length, entry = (int.from_bytes(built[at:at + 2], 'little') for at in (21, 24, 26))
+        self.assertEqual((load, length), (0x100, len(built) - 128))
+        self.assertLess(length, len(image) - 5000)
+        computer = Computer()
+        computer.load_built(built[128:], entry)
+        self.assertEqual(computer.peek(0x2400, len(image) - 0x2300), image[0x2300:])
+        self.assertEqual(computer.peek(0x100, 0x200), image[:0x200])
         self.assertIn('print count; " primes"', text)
         self.assertIn('call SB_PRINT_INT', text)
 

@@ -270,6 +270,51 @@ incbin 5
         self.assertEqual(reference('include "LONGLINE.SB"')[:3], ('error', 3, 1))
         self.assertEqual(native('include "LONGLINE.SB"')[:3], ('error', 3, 1))
 
+    def test_included_files_as_the_editor_writes_them(self):
+        """The same files as stored lines, in a file with a header: the
+        same programs, and the same errors at the same lines."""
+        import sbtext
+        plain, headers, loads = dict(MACHINE.files), set(MACHINE.headers), dict(MACHINE.loads)
+        try:
+            stored = 0
+            for name, data in plain.items():
+                if name.endswith('.SB'):
+                    try:
+                        lines = sbtext.stored(data.split(b'\x1a')[0].decode('latin-1').splitlines())
+                    except ValueError:
+                        continue                            # a line the editor would not have stored
+                    MACHINE.files[name], MACHINE.loads[name] = sbtext.to_file(lines)
+                    MACHINE.headers.add(name)
+                    stored += 1
+            self.assertGreaterEqual(stored, 4)
+            # The byte that ends a text is one of a stored line: here a length, twice.
+            odd = ["' a line of 26 bytes, ...", 'const ODD = 26', "' and one more after it"]
+            MACHINE.files['ODD.SB'] = '\r\n'.join(odd).encode()
+            want = native('include "ODD.SB"\nprint ODD')
+            self.assertEqual(want[0], 'ok')
+            MACHINE.files['ODD.SB'], MACHINE.loads['ODD.SB'] = sbtext.to_file(sbtext.stored(odd))
+            MACHINE.headers.add('ODD.SB')
+            self.assertEqual(MACHINE.files['ODD.SB'].count(0x1A), 2)
+            self.assertEqual(native('include "ODD.SB"\nprint ODD'), want)
+            for text in self.INCLUDES:
+                with self.subTest(text=text):
+                    self.same(text)
+                    self.assertIsNone(MACHINE.reading)
+            for text, error, line, inside in (('a = 1\n\ninclude "WRONG.SB"\nprint 2', 1, 3, 2),
+                                              ('include "PART.SB"\ninclude "PART.SB"', 10, 2, 3)):
+                outcome = native(text)
+                self.assertEqual((outcome[1], outcome[2], outcome[4]), (error, line, inside), text)
+            # A file that is cut short, and a text of more than 26K (its last lines are first in the file).
+            whole = MACHINE.files['PART.SB']
+            for data, load in ((whole[:-1], 0x4000), (whole[:-3], 0x4000), (whole + b'\x02', 0x4000),
+                               (whole, 0x3F00)):
+                MACHINE.files['PART.SB'], MACHINE.loads['PART.SB'] = data, load
+                outcome = native('a = 1\ninclude "PART.SB"')
+                self.assertEqual(outcome[:3], ('error', 29, 2), (len(data), load))
+                self.assertIsNone(MACHINE.reading)
+        finally:
+            MACHINE.files, MACHINE.headers, MACHINE.loads = plain, headers, loads
+
     NEW = ['flip', 'a = 1\nflip\nprint a', 'dim byte r(99)\npreshift @p, @r(0)\n:p bytes 1, 1, 255, 0',
            'bank 0, 1, 2, 3, 4', 'bank 1, 2, 3', 'preshift 1', 'flip 1', 'x = bank', 'x = flip',
            'x = preshift', 'dim a(3000)\nflip', 'include "PART.SB"\nflip\ntwice 2\nprint total']

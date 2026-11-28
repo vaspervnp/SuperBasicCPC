@@ -3,8 +3,11 @@ the sources make, it starts where it should, and it fits a real disc."""
 import os
 import unittest
 
-from common import ROOT, RUNTIME, runtime_entries
+from common import ROOT, RUNTIME, Computer, runtime_entries
 import dskread
+import sbpack
+import sbtext
+import sbtokens
 from sbcompiler import compile_source
 
 BUILD = os.path.join(ROOT, 'build')
@@ -51,24 +54,42 @@ class Release(unittest.TestCase):
             self.assertEqual((load, entry), (at, at), name)
 
     def test_the_texts(self):
-        """Line by line what the source has, each line ending in CR LF."""
+        """As the editor writes them: the stored lines of what the source
+        has, in a file with a header that the editor reads in one go. (The
+        program for Locomotive BASIC is text, each line ending in CR LF.)"""
         for name, path in TEXTS.items():
-            data, load, _ = dskread.content(self.image, name)
-            self.assertIsNone(load, name)
-            lines = data.rstrip(b'\x1a\x00').split(b'\r\n')
-            self.assertEqual(lines.pop(), b'', name)
-            self.assertEqual(lines, read(path).splitlines(), name)
+            data, load, entry = dskread.content(self.image, name)
+            source = read(path).decode('latin-1').splitlines()
+            if name.endswith('.BAS'):
+                self.assertIsNone(load, name)
+                lines = data.rstrip(b'\x1a\x00').decode('latin-1').split('\r\n')
+                self.assertEqual(lines.pop(), '', name)
+                self.assertEqual(lines, source, name)
+                continue
+            self.assertEqual(entry, 0, name)
+            self.assertEqual(load, sbtext.layout(len(data))[0], name)
+            self.assertEqual(sbtext.lines_of(sbtext.from_file(data, load)),
+                             [sbtokens.detokenize(sbtokens.tokenize(line)) for line in source], name)
+        # The third game is the one too long to lie in order: its last bytes are first.
+        self.assertLess(dskread.content(self.image, 'STYPE.SB')[1], 0x4000)
+        self.assertEqual(dskread.content(self.image, 'GLIMMER.SB')[1], 0x4000)
 
     def test_the_games(self):
-        """The runtime from &0100 and the program from &2400, with none of
-        the checks: what f9 writes."""
+        """What f9 writes: the parts of the runtime the game uses, the
+        program with none of the checks, and what puts them in their
+        places when the file is run (tools/sbpack.py)."""
         runtime = read('build', 'runtime', 'runtime.bin')
+        parts = sbpack.load_parts(os.path.join(BUILD, 'runtime'))
         for name, path in GAMES.items():
             data, load, entry = dskread.content(self.image, name)
-            self.assertEqual((load, entry), (RUNTIME_AT, RUNTIME_AT), name)
-            program = compile_source(read(path).decode(), runtime_entries()).code
-            self.assertEqual(data[:len(runtime)], runtime, name)
-            self.assertEqual(data[PROGRAM - RUNTIME_AT:], bytes(program), name)
+            program = bytes(compile_source(read(path).decode(), runtime_entries()).code)
+            want, start = sbpack.pack(runtime, program, parts)
+            self.assertEqual((load, entry), (RUNTIME_AT, start), name)
+            self.assertEqual(data, want, name)
+            self.assertLess(len(data), PROGRAM - RUNTIME_AT + len(program) - 1700, name)
+            computer = Computer()
+            computer.load_built(data, entry)
+            self.assertEqual(computer.peek(PROGRAM, len(program)), program, name)
 
     def test_the_other_files(self):
         for name, path in OTHERS.items():

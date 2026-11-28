@@ -30,6 +30,7 @@ FIRMWARE = {
     'CAS_IN_CLOSE': 0xBC7A,
     'CAS_IN_ABANDON': 0xBC7D,
     'CAS_IN_CHAR': 0xBC80,
+    'CAS_IN_DIRECT': 0xBC83,
     'CAS_OUT_OPEN': 0xBC8C,
     'CAS_OUT_CLOSE': 0xBC8F,
     'CAS_OUT_ABANDON': 0xBC92,
@@ -76,9 +77,11 @@ class Ide(Runtime):
         self.trap(self.address('RT_FRAME'), self._frame)
         self.files = {}
         self.headers = set()                            # the files that have a header
+        self.loads = {}                                 # and where each says it loads
         self.reading = None
         self.writing = None
         self.closed = []                                # how each file was left
+        self.opened = []                                # each file read: its name, and the 2K it was given
         self.flybacks = 0
         self.glyphs = {glyph(code): code for code in range(32, 256)}
         for name, address in FIRMWARE.items():
@@ -145,15 +148,29 @@ class Ide(Runtime):
 
     def _cas_in_open(self, cpu):
         name = self._name(cpu)
+        room = cpu.de
         if name in self.files:
             self.reading = list(self.files[name])
             cpu.f = 0x01
             if name in self.headers:            # a binary file: its length is known
                 cpu.a, cpu.bc = 0x02, len(self.reading)
+                cpu.de = self.loads.get(name, 0)
             else:
                 cpu.a, cpu.bc = 0x16, 0
+            self.opened.append((name, room))
         else:
             cpu.f = 0x00
+
+    def _cas_in_direct(self, cpu):
+        """The whole of a file with a header, to HL, with what is in the
+        window."""
+        if self.bad_after is not None and self.bad_after < len(self.reading):
+            self.text += list(b'Drive A: read fail')
+            cpu.a, cpu.f = self.READ_FAIL, 0x00
+            return
+        self.cpu.set_memory_block(cpu.hl, bytes(self.reading))
+        self.reading = []
+        cpu.f = 0x01
 
     def _cas_in_char(self, cpu):
         if self.bad_after is not None and self.bad_after <= 0:
@@ -161,7 +178,7 @@ class Ide(Runtime):
             cpu.a, cpu.f = self.READ_FAIL, 0x00
         elif self.reading:
             cpu.a = self.reading.pop(0)
-            cpu.f = 0x01
+            cpu.f = 0x01 if cpu.a != 0x1A else 0x00         # the end of a text: handed over, and passed
             if self.bad_after is not None:
                 self.bad_after -= 1
         else:
@@ -198,6 +215,7 @@ class Ide(Runtime):
             return
         self.writing[1][:] = self.peek(cpu.hl, cpu.de)
         self.headers.add(self.writing[0])
+        self.loads[self.writing[0]] = cpu.hl
         self.entry = cpu.bc
         cpu.f = 0x01
 
@@ -299,6 +317,18 @@ class Ide(Runtime):
                    for place in places for line in range(8))
 
     # --- the editor
+
+    def put_file(self, name, lines):
+        """A text on the disc as the editor writes it: its stored lines,
+        in a file with a header."""
+        import sbtext
+        self.files[name], self.loads[name] = sbtext.to_file(sbtext.stored(lines))
+        self.headers.add(name)
+
+    def text_file(self, name):
+        """The lines of such a file."""
+        import sbtext
+        return sbtext.lines_of(sbtext.from_file(self.files[name], self.loads[name]))
 
     def start(self, top=0xABFB):
         self.call('IDE_COLD', max_ticks=50_000_000, hl=top)

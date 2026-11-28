@@ -18,13 +18,14 @@ bd_compile:
         push af
         xor a
         ld (bd_ran),a
-        ld (u_have),a           ; the compiler's names go where that line is kept
         call ed_close
         pop bc
         jr nc,bd_closed
         or 1                    ; the line cannot be left as it is
         ret
 bd_closed:
+        bit 0,b
+        call z,u_forget         ; the program is written where the notes for CTRL-Z are (f6 writes none)
         ld a,b
         ld (CP_MODE),a
         ld hl,msg_compiling
@@ -225,7 +226,10 @@ ed_warm_say:
         jp ed_loop
 
 ; f9: build the program: compiled with no checks, and written with the
-; runtime as one file that RUN"NAME starts.
+; parts of the runtime it uses as one file that RUN"NAME starts. What
+; lays that file out is in the compiler's page (compiler/pack.asm): it
+; makes the file where the runtime and the program lie, and when the file
+; is written it puts them back.
 bd_build:
         ld hl,msg_build
         ld de,bd_name
@@ -272,15 +276,17 @@ bd_build_named:
         ld hl,bd_name+1
         call CAS_OUT_OPEN
         jr nc,bd_build_failed
-        ld hl,(CP_END)
-        ld de,-RUNTIME_START
-        add hl,de
-        ex de,hl                ; DE = the bytes: the runtime, then the program
-        ld hl,RUNTIME_START
-        ld b,h
-        ld c,l                  ; where it is entered
+        ld a,5
+        call bd_pack            ; the file is made where the runtime and the program lie
+        ld de,(CP_FILE)
         push de
+        ld bc,(CP_LINE)
+        ld hl,RUNTIME_START
         call x_save
+        push af
+        ld a,6
+        call bd_pack            ; and they are whole again
+        pop af
         pop de
         jr nc,bd_build_abandon
         push de
@@ -300,6 +306,10 @@ bd_build_failed:
         call ed_open
         ld hl,msg_not_saved
         jp fl_failed
+
+bd_pack:
+        ld (CP_MODE),a
+        jp x_compile
 
 ; CTRL-W: what a variable holds, after the program has run. The compiler
 ; still has the names, the memory still has the values.

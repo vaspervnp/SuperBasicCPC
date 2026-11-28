@@ -74,9 +74,10 @@ compiles.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 1, `&4000` | 13.8K | The compiler's code and tables |
-| after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 1.6K | Free |
+| Extra page 1, `&4000` | 14.0K | The compiler's code and tables |
+| after it | 1.0K | What makes the file of a program built to disc (below) |
+| after it | 0.7K | Its variables |
+| after them, to `&7FFF` | 0.3K | Free |
 | `&2300`–`&23FF` | 256 | The stored line being compiled |
 | `&2200`–`&22FF` | 256 | A line of a file that is included, as its characters come from the disc |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
@@ -110,7 +111,7 @@ routines of the system page do what must be done with another page there
 | `&00A2` | `x_compile` | From the editor: call the compiler |
 | `&00AE` | `x_run` | From the editor: run the program; its `END` comes back to the editor |
 | `&00C1` | `x_keyword` | From the compiler: is a name a keyword? (The editor has the list.) With `E` = 0: store the `D` characters at `HL` as a line of the text, as the editor does a line that was typed |
-| `&00D2` | `x_save` | From the editor: `CAS OUT DIRECT` with base memory in the window: `f9` |
+| `&00D2` | `x_save` | From the editor: `CAS OUT DIRECT` with base memory in the window: `f9`. The editor changes two bytes of it, the page and the address called, to read and write a text whole with the first page of the text in the window, and changes them back |
 
 Every byte of the program is written through `x_poke`, and every line of the
 text is read through `x_ldir`.
@@ -245,22 +246,61 @@ What the tests found, in the order they found it:
   (`make shot-ide`) was at `&A000`, which is now where the compiler keeps its
   trees. It moved to `&8800`; the first timings, taken before that, were
   nonsense. The clipboard, which went up to `&A000`, then ended at `&9800`
-  (`&9700` now).
+  (it is under the window now, `&5000`–`&7FFF`).
 - **In the new compiler:** nothing that got as far as a wrong byte. The
   programs of the suite, Star Catcher among them, came out the same the first
   time it assembled.
+
+## The file of a program built to disc
+
+`f9` writes the program with the parts of the runtime it uses, in a file
+laid out as [CODEGEN.md](CODEGEN.md), section 1, says.
+[tools/sbpack.py](../tools/sbpack.py) makes that file on a PC from pieces
+in any order it likes. On the CPC AMSDOS writes a file from one run of
+memory, the program may fill memory up to the compiler's own stack, and
+the runtime that is cut up must be whole again for the next `f5`. So
+[src/compiler/pack.asm](../src/compiler/pack.asm) makes the file where the
+runtime and the program lie, and puts them back:
+
+| `CP_MODE` | |
+|---|---|
+| 5 | Find the parts the program reaches (it is looked at 256 bytes at a time, in base memory outside the window). Make the three jumps `RET` where their part is not kept. Move the program down over the 1.7K below it: that leaves a hole of 128 bytes after it and 1.5K free behind that. Then each run of parts that are not kept, from the last down, changes places with all that follows it up to the hole, 1.5K at a time through the free room. Write the start, the mover and the pieces into the hole. `CP_LINE` = where the file is entered, `CP_FILE` = its length |
+| 6 | Take every step back, the last first, and make the jumps `JP` again |
+
+Between the two the editor calls `CAS OUT DIRECT`. Nothing is lost at any
+moment, only out of place: a disc that refuses the file leaves the memory
+as a good one does. Every move goes through `x_ldir` with base memory in
+the window; to move a run upwards the second byte of its `LDIR` is made
+that of `LDDR` for the call.
+
+The steps cost time: each moves all of the program once. The third game
+(10.6K of program, two runs to move) is built in the time it was; a
+program of 20K that uses none of the nine parts moves six times, a second
+or so before the disc starts, which was counted and not timed.
+
+The tests build programs with `f9` in the editor's model and compare the
+file with `sbpack.py`'s, and the memory after with the memory before:
+three small programs with none, some and all of the parts, the second and
+third games, and a program of 20K with none. In Caprice32 the first game
+was built with `f9` (the catalogue shows its 10K) and run with `f5`
+straight after; the files `sbpack.py` made of the three games start
+there from BASIC and keep their time.
 
 ## Not done
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file, and with one of 3K that has a sector that cannot be read.
-- The compiler's page has 1.6K left.
+- The compiler's page has 324 bytes left.
 - `include` reads its file three times, a character at a time. In
   Caprice32 a file of 5.2K (140 lines) added 6.3 seconds to `f6` and 12.8
   to `f5`: 2.5 seconds for each K at every `f5`. Nearly all of it is
-  AMSDOS handing over characters one by one, as when the editor loads a
-  text; a file could be read whole only if it had a header, and then it
-  would no longer be a plain text.
+  AMSDOS handing over characters one by one. The editor now reads a text
+  whole, in a file with a header; the compiler has nowhere to put a whole
+  file while it compiles, and still asks for it byte by byte. A file in
+  the editor's form is shorter and needs no storing, which gains a tenth:
+  2.2K with 24 procedures, `f6` in 399 frames against 446 as plain text.
+- A text of more than 26K, whose file has its last bytes first, is refused
+  as an `include`: *Cannot read the file*.
 - With the keys of `make shot-ide` in memory at `&8800`, a program whose
   names reach down that far takes the emulator run with it: an include of
   40 procedures did (their names start 2K lower, below AMSDOS's buffer),

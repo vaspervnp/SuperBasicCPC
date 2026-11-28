@@ -19,7 +19,12 @@ RUNTIME_AT      equ #0100
 IDE_AT          equ #4000
 KM_WAIT_KEY     equ #BB18
 KL_TIME_PLEASE  equ #BD0D
+        ifdef KS_HIGH
+KS_AT           equ #A800       ; where the script of keys goes when a text of more than 16K is
+                                ; read or written whole: that has its end from #8000 up
+        else
 KS_AT           equ #8800       ; where the script of keys goes
+        endif
 
         org LOADER
 

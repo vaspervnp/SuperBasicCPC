@@ -2,7 +2,9 @@
 
 How a line of SuperBasic source is kept in memory. The editor stores every
 line this way as the cursor leaves it, and both compilers read this form, not
-text. On disc a program is plain text; it is tokenized when loaded.
+text. On disc a program is these stored lines too, each with its length
+again after it as in memory ([EDITOR.md](EDITOR.md), *Files*); a file whose
+name ends in `.TXT` is plain text, and is tokenized when loaded.
 
 [tools/sbtokens.py](../tools/sbtokens.py) is this document as a program, and
 the reference for the editor's tokenizer in Z80

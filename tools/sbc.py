@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """sbc - the SuperBasic reference compiler.
 
-usage: sbc.py SOURCE.sb -o OUT [--listing FILE] [--name NAME] [--runtime DIR]
+usage: sbc.py SOURCE.sb -o OUT [--listing FILE] [--name NAME] [--runtime DIR] [--whole]
 
-OUT ending in .bin is the whole program as it lies in memory from #0100:
-the runtime, then the compiled code at #2400. Put on a disc with load and
-entry address #0100, RUN"NAME" starts it.
+OUT ending in .bin is the program as the editor's f9 writes it, with the
+128 bytes AMSDOS has before a file: the parts of the runtime it uses, the
+compiled code, and the few bytes that put them where they belong when
+RUN"NAME" starts it (tools/sbpack.py). iDSK puts such a file on a disc as
+it is (-t 1).
 
 OUT ending in .dsk is a new Extended DSK image holding that file as
 NAME.BIN (NAME is the source's name unless --name gives another). This
 needs iDSK.
+
+--whole writes the memory as it is once the program runs instead, with no
+header: the runtime from #0100, zeros, then the compiled code at #2400.
+That too starts if it is loaded and entered at #0100.
 
 --listing writes the code made for every line, with its addresses.
 --runtime is the folder of runtime.bin and runtime.sym (default: build/runtime
@@ -25,6 +31,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sbpack  # noqa: E402
+import sbtext  # noqa: E402
 from sbcompiler import PROGRAM_START, CompileError, compile_source  # noqa: E402
 from z80test import read_symbols  # noqa: E402
 
@@ -43,8 +51,19 @@ def load_runtime(directory):
 
 
 def image(runtime, program):
-    """The file: the runtime, zeros up to the program, the program."""
+    """The memory of a running program: the runtime, zeros up to the
+    program, the program."""
     return runtime.ljust(PROGRAM_START - RUNTIME_START, b'\0') + program.code
+
+
+def built(runtime_dir, runtime, program, name):
+    """The file of a program built to disc, with its AMSDOS header."""
+    try:
+        parts = sbpack.load_parts(runtime_dir)
+    except OSError as error:
+        sys.exit('sbc: no runtime.parts in %s (%s); run make first' % (runtime_dir, error.strerror))
+    data, entry = sbpack.pack(runtime, program.code, parts)
+    return sbtext.header(name, RUNTIME_START, len(data), entry) + data
 
 
 def write_listing(program, out):
@@ -69,8 +88,7 @@ def write_disc(path, data, name):
         quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             subprocess.run(['iDSK', path, '-n'], check=True, **quiet)
-            subprocess.run(['iDSK', path, '-i', binary, '-t', '1', '-c', '0100', '-e', '0100'],
-                           check=True, **quiet)
+            subprocess.run(['iDSK', path, '-i', binary, '-t', '1'], check=True, **quiet)
         except (OSError, subprocess.CalledProcessError):
             sys.exit('sbc: iDSK could not write ' + path)
     subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'dsk_ext.py'), '--fit', path],
@@ -86,6 +104,8 @@ def main():
     parser.add_argument('--debug', action='store_true',
                         help='as the editor compiles a program it runs: with its checks')
     parser.add_argument('--runtime', default=os.path.join(ROOT, 'build', 'runtime'))
+    parser.add_argument('--whole', action='store_true',
+                        help='the memory of the running program, not the file f9 writes')
     args = parser.parse_args()
 
     runtime, entries = load_runtime(args.runtime)
@@ -103,11 +123,14 @@ def main():
             print('  ' + ' ' * (error.column - 1) + '^', file=sys.stderr)
         sys.exit(1)
 
-    data = image(runtime, program)
+    name = (args.name or os.path.splitext(os.path.basename(args.source))[0]).upper()[:8]
     if args.out.lower().endswith('.dsk'):
-        name = args.name or os.path.splitext(os.path.basename(args.source))[0]
-        write_disc(args.out, data, name.upper()[:8])
+        write_disc(args.out, built(args.runtime, runtime, program, name + '.BIN'), name)
+    elif args.whole:
+        with open(args.out, 'wb') as f:
+            f.write(image(runtime, program))
     else:
+        data = built(args.runtime, runtime, program, args.name and name + '.BIN' or os.path.basename(args.out))
         with open(args.out, 'wb') as f:
             f.write(data)
     if args.listing:

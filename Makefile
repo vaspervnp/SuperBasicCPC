@@ -9,6 +9,7 @@
 #                 editor's disc with the three games built and the benchmark
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
 #                 emulator; the documents that are checked against the code
+#   make test-packed  the same, every program started from the file f9 writes of it
 #   make costs    T-states of the runtime routines
 #   make tokens   write the keyword table of docs/TOKENS.md from src/tokens.def
 #   make probe    the memory experiments of docs/MEMORY.md: build/probe.dsk
@@ -33,7 +34,7 @@ SHOTS   := $(abspath $(BUILD))/shots
 SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
-.PHONY: all run shot test costs tokens probe bench clean ide run-ide shot-ide trouble release run-release
+.PHONY: all run shot test test-packed costs tokens probe bench clean ide run-ide shot-ide trouble release run-release
 all: $(DSK) ide release
 
 # $(call asm,source,binary,symbols[,more options])
@@ -57,9 +58,17 @@ RUNTIME     := $(BUILD)/runtime/runtime.bin
 $(RUNTIME): $(RUNTIME_SRC)
 	$(call asm,src/runtime/runtime.asm,$@,$(BUILD)/runtime/runtime.sym)
 
+# Which parts of the runtime each entry of its jump table needs: for what
+# builds a program's file (tools/sbpack.py, src/compiler/pack.asm).
+PARTS := $(BUILD)/gen/parts.inc
+
+$(PARTS): $(RUNTIME) tools/sbparts.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sbparts.py $(BUILD)/runtime $(BUILD)/runtime/runtime.parts $@
+
 # The compiler: SOURCE.sb -> the runtime at #0100 and the program at #2400.
 SBC     := $(PYTHON) tools/sbc.py
-SBC_SRC := tools/sbc.py tools/sbcompiler.py tools/sbtokens.py src/tokens.def
+SBC_SRC := tools/sbc.py tools/sbcompiler.py tools/sbtokens.py tools/sbpack.py tools/sbtext.py src/tokens.def $(PARTS)
 
 # SB.BIN, the program on the disc. Another one: make PROGRAM=examples/x.sb
 PROGRAM ?= examples/starcatch.sb
@@ -124,7 +133,7 @@ $(ENTRIES): $(RUNTIME) tools/sbsyms.py
 	@mkdir -p $(dir $@)
 	$(PYTHON) tools/sbsyms.py $(BUILD)/runtime/runtime.sym SB_ > $@
 
-$(COMPILER): $(wildcard src/compiler/*.asm) src/ide/shared.inc src/ide/textio.asm src/firmware.inc $(TOKENS) $(ENTRIES)
+$(COMPILER): $(wildcard src/compiler/*.asm) src/ide/shared.inc src/ide/textio.asm src/firmware.inc $(TOKENS) $(ENTRIES) $(PARTS)
 	$(call asm,src/compiler/compiler.asm,$@,$(BUILD)/compiler/compiler.sym,-I $(BUILD)/gen)
 
 $(BUILD)/ide/loader.bin: src/ide/loader.asm src/firmware.inc
@@ -153,16 +162,16 @@ $(IDE_DSK): $(BUILD)/ide/loader.bin $(RUNTIME) $(IDE) $(COMPILER) $(wildcard exa
 	$(IDSK) $@ -i $(IDE_DISC)/SBRT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SBED.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SBCP.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/STARCAT.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/M1DEMO.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/PROCS.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/SOUND.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/SCROLL.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/GLIMMER.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/STYPE.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/FIRST.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/DRIFT.SB -t 0 > /dev/null 2>&1
-	$(IDSK) $@ -i $(IDE_DISC)/INCBIN.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/STARCAT.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/M1DEMO.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/PROCS.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SOUND.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SCROLL.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/GLIMMER.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/STYPE.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/FIRST.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/DRIFT.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/INCBIN.SB -t 1 > /dev/null 2>&1
 	$(IDSK) $@ -i $(IDE_DISC)/SHAPE.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
 	$(PYTHON) -I tools/dsk_ext.py --fit $@
 
@@ -205,7 +214,7 @@ $(RELEASE): $(IDE_DSK) examples/starcatch.sb examples/glimmer.sb examples/stype.
 	$(IDSK) $@ -i $(RELEASE_DISC)/STARCAT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/GLIMMER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/STYPE.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
-	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.SB -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.SB -t 1 > /dev/null 2>&1
 	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.BAS -t 0 > /dev/null 2>&1
 	$(PYTHON) -I tools/dsk_ext.py --fit $@
 
@@ -222,6 +231,12 @@ trouble: $(IDE_DSK)
 
 test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE)
 	$(PYTHON) -m unittest discover -s tests
+
+# The same, with every program that a test runs started from the file f9
+# would write of it: the parts of the runtime that file has not got are
+# HALTs, so a program that needed one of them stops, and its test fails.
+test-packed: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE)
+	SB_PACKED=1 $(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)
 	$(PYTHON) tools/costs.py

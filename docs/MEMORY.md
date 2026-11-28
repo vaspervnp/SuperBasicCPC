@@ -44,8 +44,8 @@ run under BASIC, so both are available to it.
 | Addresses | Size | Contents |
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
-| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1DFB` | 7.2K | Runtime library (7,250 bytes, 170 free) |
+| `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (17 bytes) and five bytes of the editor's. A program built to disc has none of the IDE's there: what moves its pieces into place as it starts runs at `&0080` ([CODEGEN.md](CODEGEN.md), section 1) |
+| `&0100–&1DFB` | 7.2K | Runtime library (7,249 bytes, 171 free) |
 | `&1DFC–&1EBF` | 196 | The sound: voices, envelopes, what the chip was last given |
 | `&1EC0–&1EFF` | 64 | The timers of `every` and `after` |
 | `&1F00–&1FFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give; what `bank` copies passes through here |
@@ -62,7 +62,7 @@ run under BASIC, so both are available to it.
 `&0100` is fixed. The program started at `&2000` until the text printer was
 written at the end of M7, and at `&2400` since: every address in this table
 below the program is `PROGRAM_START` less something in the sources, so the
-move was one number. The runtime has 170 bytes to grow into before its
+move was one number. The runtime has 171 bytes to grow into before its
 buffers. A program that uses `flip` has a second screen at `&4000–&7FFF`:
 it must end below that, and its variables start at `&8000`
 ([CODEGEN.md](CODEGEN.md), section 11). The
@@ -124,10 +124,15 @@ message, where before this check it wrote over the editor.
 
 ## The IDE
 
-While the editor runs it uses base memory too: `&2200`–`&23FF` for stored
-lines on their way, `&2400`–`&2BFF` for AMSDOS's buffer, `&2C00`–`&96FF`
-for the clipboard, `&9700`–`&97FF` for the line `CTRL-D` took last, and
-the top of free memory for its stack. The compiler
+While the editor runs it uses base memory too: `&2000`–`&21FF` for the
+list of labels, `&2200`–`&23FF` for stored lines on their way,
+`&2400`–`&2BFF` for AMSDOS's buffer, and the top of free memory for its
+stack. Under the window, at `&4000`–`&7FFF` of base memory where only the
+routines of the system page reach while the editor is seen there, are the
+notes for `CTRL-Z` (4K) and the clipboard (12K). A text is read and
+written in one piece with its first page in the window: what is more than
+16K lies at `&8000`–`&A5FF` for that moment, and what is more than 25.5K
+at `&2600`–`&3FFF` (experiment 8 is what makes it possible). The compiler
 takes the 4.6K below the top for its tokens, its trees and its stack, and
 writes the program from `&2400` up. [EDITOR.md](EDITOR.md) and
 [COMPILER.md](COMPILER.md) have the whole of it. Three more things were

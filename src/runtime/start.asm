@@ -60,12 +60,17 @@ rt_run:
         ld (ix+RT_C_TICK+5),l
         ld (ix+RT_C_TICK+6),h
 
+        ; What the drawing routines, the text, BANK and the sprites keep is
+        ; all zero. (A program on its own has no zeros from its file here.)
+        ld hl,RT_GFX
+        ld bc,RT_SPRITE_TABLE-RT_GFX+SPRITES*S_SIZE
+        call rt_clear_bytes
         push ix
         pop hl
         ld de,RT_C_TICK
         add hl,de
         push hl
-        call rt_sound_init      ; before the first frame comes for it
+        call rt_opt_quiet       ; before the first frame comes for it
         pop de                  ; DE = the event routine
         push ix
         pop hl                  ; HL = the frame flyback block
@@ -75,11 +80,6 @@ rt_run:
         ld hl,RT_SEED_DEFAULT
         ld (rt_seed),hl
         call rt_gfx_init        ; the firmware starts in mode 1
-        ld hl,RT_SPRITE_TABLE
-        ld bc,SPRITES*S_SIZE
-        call rt_clear_bytes
-        xor a
-        ld (s_count),a
         ld hl,0
         ld (rt_map),hl
         ld (rt_tiles),hl
@@ -88,8 +88,6 @@ rt_run:
         call rt_clear_bytes
         xor a
         ld (rt_page),a
-        ld (x_two),a
-        ld (k_now),a
         ; the text goes on where the firmware's is, in its colours
         call TXT_GET_CURSOR
         dec h
@@ -124,6 +122,39 @@ rt_central_image:
 rt_central_image_end:
         assert rt_central_image_end-rt_central_image==RT_CENTRAL_SIZE
 
+; rt_flyback: what the interrupt has done at every frame flyback. If
+; SCROLL has moved the screen, the display chip is told now, well before
+; the frame begins; then the sound is played.
+; BANK may have another 16K in the window just now: the tune is not in it.
+; Destroys: AF, BC, DE, HL
+rt_flyback:
+        ld a,(k_now)
+        or a
+        jr z,rt_flyback_work
+        ld bc,GA_PORT_HIGH*256+RAM_MAIN
+        out (c),c
+        call rt_flyback_work
+        ld a,(k_now)
+        ld b,GA_PORT_HIGH
+        out (c),a
+        ret
+rt_flyback_work:
+        ld a,(rt_scr_due)
+        or a
+        jr z,rt_opt_sound
+        xor a
+        ld (rt_scr_due),a
+        ld hl,(rt_scr_offset)
+        call SCR_SET_OFFSET
+        ; fall through
+
+; Three jumps into parts of the runtime that a program built to disc may
+; be without (tools/sbparts.py finds which parts a program needs): in a
+; file that has not got the part, the jump is a RET.
+rt_opt_sound:   jp rt_sound_frame       ; a frame has passed: the sound is played
+rt_opt_quiet:   jp rt_sound_init        ; no voice plays, the chip is silent
+rt_opt_sprites: jp rt_sprites_forget    ; the screen was cleared: no sprite is on it
+
 ; rt_end: the END statement, and the end of the program text.
 rt_end:
         call rt_one_screen
@@ -132,7 +163,7 @@ rt_end:
         ld de,1-RT_CENTRAL_SIZE
         add hl,de
         call KL_DEL_FRAME_FLY
-        call rt_sound_init
+        call rt_opt_quiet
         ld hl,(rt_exit)
         jp (hl)
 

@@ -29,7 +29,9 @@ CP_BLOCK        equ #00E0
 CP_GAP          equ CP_BLOCK+0  ; word: the text is the places before this one,
 CP_TAIL         equ CP_BLOCK+2  ; word: and those from this one on
 CP_TOP          equ CP_BLOCK+4  ; word: the last free byte of base memory
-CP_MODE         equ CP_BLOCK+6  ; byte: 0 compile; 1 only look for errors
+CP_MODE         equ CP_BLOCK+6  ; byte: 0 compile; 1 only look for errors; 5 make the file of a program built to
+                                ; disc where the runtime and the program lie (CP_LINE = where it is entered,
+                                ; CP_FILE = its bytes); 6 put them back
 CP_ERROR        equ CP_BLOCK+7  ; byte: 0, or the number of the error (its words are at XBUF)
 CP_POS          equ CP_BLOCK+8  ; byte: where in the body of the line; #FF: the whole line
 CP_LINE         equ CP_BLOCK+9  ; word: the line of the error

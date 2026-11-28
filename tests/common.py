@@ -9,6 +9,7 @@ from z80test import DONE, Machine, read_symbols  # noqa: E402,F401
 RUNTIME = os.path.join(ROOT, 'build', 'runtime', 'runtime')
 RUNTIME_START = 0x0100
 PROGRAM_START = 0x2400
+HALT = 0x76
 
 FIRMWARE = {
     'KM_READ_CHAR': 0xBB09,
@@ -363,9 +364,38 @@ class Computer(Runtime):
         self.poke(cpu.sp, [done & 255, done >> 8])
         return self.address('RT_FLYBACK')
 
+    def load_built(self, data, entry, last=0x9FFF):
+        """A built file as RUN\" has it: loaded at #0100 into memory that has
+        nothing in it, and entered. Its start puts the pieces where they
+        belong and jumps to #0100, which is as far as this goes."""
+        self.poke(RUNTIME_START, bytes([HALT]) * (last + 1 - RUNTIME_START))
+        self.poke(RUNTIME_START, data)
+        self.trap(RUNTIME_START, lambda cpu: DONE)
+        self.call(entry, max_ticks=5_000_000)
+        del self.traps[RUNTIME_START]
+
+    def load_packed(self, code):
+        """The program as tools/sbpack.py builds it, started as above. A
+        part of the runtime its file has not got is HALTs: a program that
+        gets there stops, and the test with it."""
+        import sbpack
+        parts = sbpack.load_parts(os.path.dirname(RUNTIME))
+        with open(RUNTIME + '.bin', 'rb') as f:
+            runtime = f.read()
+        data, entry = sbpack.pack(runtime, code, parts)
+        self.load_built(data, entry)
+        mask = sbpack.used(bytes(code), parts)
+        for _, start, end, bit in parts['parts']:
+            if bit and not bit & mask:
+                self.poke(start, bytes([HALT]) * (end - start))
+
     def run(self, code, max_ticks=50_000_000):
         """Run program code (as loaded at PROGRAM_START); -> what it printed,
-        as lines. The T-states it took are in self.ticks."""
-        self.poke(PROGRAM_START, code)
+        as lines. The T-states it took are in self.ticks. With SB_PACKED
+        set, every program is run as its built file has it."""
+        if os.environ.get('SB_PACKED'):
+            self.load_packed(code)
+        else:
+            self.poke(PROGRAM_START, code)
         self.ticks = self.call('SB_RUN', max_ticks=max_ticks, hl=self.TOP, de=DONE).ticks
         return self.printed().split('\r\n')

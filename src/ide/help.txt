@@ -9,8 +9,8 @@
  DEL                 delete backwards
  CLR                 delete forwards
  CTRL-D              delete the line
- CTRL-Z              the line as it was,
-                     or back from CTRL-D
+ CTRL-Z              a step back; again,
+                     the step before
  CTRL-O              type over or insert
 
  COPY    mark a block from this line;
@@ -28,7 +28,7 @@
  f0  80 columns, or 40 with colours
  f1  these pages; on a word of the
      language, the page that has it
- f2  save           f3  load
+ f2  save (.TXT: as text)  f3  load
  f4  catalogue      CTRL-N  new text
 
  f7  labels         f8  find

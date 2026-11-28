@@ -46,8 +46,9 @@ e_len:          defs 1
 e_col:          defs 1          ; the cursor's column in it, from 0
 e_want:         defs 1          ; the column the cursor keeps to when it moves up and down
 e_dirty:        defs 1          ; the line was changed since it was opened
-u_have:         defs 2          ; not 0 if U_LINE holds a line that CTRL-D took (t_new clears it as a word)
-u_at:           defs 2          ; and the number that line had
+u_top:          defs 2          ; where the notes for CTRL-Z end
+u_step:         defs 1          ; 1: the next note starts a step; 2: no more notes for this key
+u_from:         defs 2
 e_show:         defs 1          ; the line just left is to be drawn again
 e_over:         defs 1          ; typing replaces
 e_changed:      defs 1          ; the text was changed since it was saved
@@ -61,6 +62,8 @@ f_ask:          defs 14
 f_cut:          defs 1
 f_skip:         defs 1
 f_bad:          defs 1          ; the disc could not be read to the file's end
+f_low:          defs 2          ; of a text read or written whole: the bytes below the window,
+f_high:         defs 2          ; and those above it
 
 ; prompt.asm
 p_question:     defs 2
@@ -76,7 +79,6 @@ s_count:        defs 2
 n_count:        defs 1
 n_top:          defs 1
 n_at:           defs 1
-n_table:        defs 4*NV_MOST  ; for each label, its line's number and place
 b_cut:          defs 1
 hp_first:       defs 1          ; the card at the left of the screen
 hp_col:         defs 1          ; the column a card is drawn from

@@ -46,7 +46,7 @@ RUN"SB
 | `STARCAT.BIN`, `GLIMMER.BIN`, `STYPE.BIN` | The three games as `f9` builds them: `RUN"STARCAT`, `RUN"GLIMMER` and `RUN"STYPE` start them from BASIC, with no editor |
 | `BENCH.SB`, `BENCH.BAS` | The benchmark of [BENCHMARKS.md](BENCHMARKS.md) in SuperBasic, and the same in Locomotive BASIC: `RUN"BENCH` |
 
-The disc has 17K free: a program can be worked on and built there. To
+The disc has 26K free: a program can be worked on and built there. To
 work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
 `SBCP.BIN` to it. They are read once, when the editor starts.
 
@@ -76,7 +76,7 @@ The keys used most:
 | `RETURN` | A new line, starting under the first character of this one |
 | `DEL`, `CLR` | Delete backwards, forwards |
 | `CTRL-D` | Delete the line |
-| `CTRL-Z` | The line as it was; or the line `CTRL-D` took, back again |
+| `CTRL-Z` | Takes back what was typed on the line; pressed again, the step before that, and so on back |
 | `COPY`, then `COPY` or `CTRL-X`; `CTRL-V` | Mark lines, and copy or cut them; paste |
 | `f1` | Help: the keys, then the language. On a word of the language, the page that has it. A key goes on, cursor up goes back, `ESC` leaves |
 | `f2`, `f3`, `f4` | Save, load, the disc's catalogue |
@@ -98,10 +98,15 @@ All of them are in [EDITOR.md](EDITOR.md).
 - **A line holds up to 255 characters,** but one that is longer than the
   screen is wide is awkward to read: 80 columns in the mode the editor
   starts in, 40 after `f0`.
-- **`CTRL-Z` undoes one thing.** If the cursor's line was changed since
-  the cursor came to it, it is as it was again; if not, the line that
-  `CTRL-D` deleted last comes back where it was. Nothing else is undone:
-  not a line that was split or joined, not a paste, not a replace.
+- **`CTRL-Z` takes steps back, one at a press.** First what was typed on
+  the cursor's line since the cursor came to it; then, press after press,
+  what was done before: a line that was changed and left, a `RETURN`, two
+  lines joined, a line deleted, a block cut or pasted, a replace. The
+  cursor goes where the step was. The editor keeps 4K of such steps (a
+  hundred lines changed, more or less) and forgets the oldest when that is
+  full; it forgets them all at `f5` and `f9`, at a load and at
+  `CTRL-N`. There is no way forward again: what `CTRL-Z` took back is typed
+  again.
 - **The text has 32,000 bytes** in its stored form, in which a keyword is
   one byte: about a thousand lines.
 
@@ -147,10 +152,13 @@ it, and the text is then gone.
 ## 5. Building a game
 
 `f9` asks for a name, compiles the program without the checks, and writes
-it to the disc as one file: the runtime and the program together. `.BIN` is
-added to a name with no ending. The status line then says how long the file
-is: its first 8,960 bytes are the runtime and the room the runtime works
-in, the rest is the program.
+it to the disc as one file: the program, and the parts of the runtime it
+uses. `.BIN` is added to a name with no ending. The status line then says
+how long the file is. A program that only prints has 3.4K of runtime with
+it; sprites and pictures add 1.7K, sound 1.2K, tiles, fixed-point numbers,
+the keyboard, files and `bank` a few hundred bytes each. The first game is
+9,431 bytes on the disc, the third 17,301: each 2K less than when the
+whole runtime and the room it works in were written with every program.
 
 ```
 RUN"NAME
@@ -184,19 +192,32 @@ tried.)
 
 `ESC` leaves a question without doing anything.
 
-A program on the disc is plain text: lines that end in CR and LF, and the
-byte `&1A` after the last. Any editor on a PC can write one;
-`tools/sbtext.py` copies it into the form the CPC wants, and `iDSK` puts it
-on a disc image:
+A text on the disc is in the editor's own form: its lines as the editor
+keeps them in memory, with a keyword as one byte, in a file that AMSDOS
+reads and writes in one go. The first game loads in 2 seconds and the
+third, which fills the memory, in 5.5; it saves in 7.5. (In Caprice32:
+105, 273 and 369 frames.)
+
+**A name that ends in `.TXT` is plain text instead**: lines that end in CR
+and LF, for whatever else reads text. `f2` with such a name writes it, and
+`f3` reads either form, whatever the name: it sees which it is. Plain text
+goes through AMSDOS a character at a time, and that is slow: the third
+game took 36 seconds to load so, and 33 to save.
+
+On a PC a program is plain text, written with any editor.
+`tools/sbtext.py` copies it into the form the CPC's editor has (or, to a
+name ending in `.TXT`, into plain text for the CPC), and back; `iDSK` puts
+the file on a disc image:
 
 ```
 python3 tools/sbtext.py game.sb GAME.SB
-iDSK disc.dsk -i GAME.SB -t 0
+iDSK disc.dsk -i GAME.SB -t 1
+python3 tools/sbtext.py --text GAME.SB game.sb     # a file from a CPC disc, back to text
 ```
 
-Files are read and written a character at a time, which is slow: the 6.6K
-of the first game loads in 7.5 seconds, and a text that fills the memory in
-36.
+(`-t 0` in place of `-t 1` for a `.TXT`. A line that the editor would not
+store, with a character that belongs only in strings outside one, stops
+`sbtext.py`, which says which line.)
 
 A program may be in several files: a line `include "PART.SB"` stands for
 the lines of that file, which the compiler reads from the disc when it
@@ -205,9 +226,11 @@ in the editor; the text that has the `include` lines is the one to have
 in the editor for `f5`. Three things to know: a mistake in a file takes
 the cursor to the line of its `include`, and the status line says which
 line of the file it is (*Syntax error: file line 12*); the disc is read
-three times over at each `f5`, a character at a time, which in Caprice32
-came to 2.5 seconds for each K of the file (half that for `f6`); and the
-disc with the files must be in the drive.
+three times over at each `f5`, a character at a time whatever the file's
+form, which is slow (a file of 2K with 24 procedures: 8 seconds at each
+`f6`, 13 at each `f5`; as plain text a tenth more); and the disc with the
+files must be in the drive. A text of more than 26K cannot be included:
+its lines are not in order in its file.
 
 ## 7. Working on a PC
 
@@ -230,7 +253,7 @@ starts Caprice32 with it.
 | `tools/sbpic.py` | An image file to the `pixels` or `pixelsm` lines of a picture, or of a set of tiles |
 | `tools/sbmusic.py` | A text of notes to the `bytes` of a tune or a sound effect ([SOUND.md](SOUND.md)) |
 | `tools/sbmod.py` | The notes of a tracker's module (`.MOD`) to that text of notes |
-| `tools/sbtext.py` | A text file to the form the CPC's editor loads |
+| `tools/sbtext.py` | A text file to the form the CPC's editor has on its disc, and back |
 | `tools/sbhelp.py` | The cards of `f1`, `src/ide/help.txt`, to what the editor holds (`make` runs it) |
 | `tools/sbvideo.py` | A video of a program in mode 0, with its sound, as it runs in the Z80 emulator of the tests: not a recording of a CPC, and its first lines say what differs |
 | `tools/stypeplay.py` | The same of S-Type, with a script that holds the joystick and plays |
@@ -306,8 +329,10 @@ screenshot of each), and in the tests with a disc that fails on purpose.
 
 | What was done | What happens |
 |---|---|
-| `f3`, and a sector of the file cannot be read; `C` for Cancel | *Read error: only a part of it is in memory*. The lines before the bad sector are in the editor, **without the file's name**: `f2` asks for a name with none offered, so the part does not go over the whole file by a slip of the hand |
-| The same, and `I` for Ignore | The file is loaded to its end, with whatever the disc gave for the bad sector |
+| `f3` of a text in the editor's form, and a sector of the file cannot be read; `C` for Cancel | *Not a text, or it cannot be read*, and the editor has an empty text with no name: such a file is read whole or not at all |
+| The same, and `I` for Ignore | AMSDOS hands over whatever the disc gave for the bad sector. If that is still lines one after the other, the text is loaded with it; if not, the message above |
+| `f3` of a plain text (`.TXT`), and a sector cannot be read; `C` for Cancel | *Read error: only a part of it is in memory*. The lines before the bad sector are in the editor, **without the file's name**: `f2` asks for a name with none offered, so the part does not go over the whole file by a slip of the hand. (Seen in Caprice32 when every text was plain; since then in the tests only) |
+| `f3` of a file that is not a text | A file with a header that loads at `&4000` and is not lines: *Not a text, or it cannot be read*. Any other file is read as plain text, for what that is worth |
 | `f3`, and a file too long for the editor, or with lines it cannot store | *Loaded, but not all of it as it was*, and no name either |
 | `f3` with a name that is not on the disc, or a drive with no disc in it | *No such file, or no disc*. The text that was in the editor is still there |
 | `f2` to a disc with no room for the text | *Not saved: the disc refused*. The text is in memory as it was, still marked `*`. A file of that name on the disc is as it was, and nothing is left behind: the disc had as many free kilobytes after as before. Put in a disc with room and press `f2` again |
@@ -326,15 +351,15 @@ and all of it on a real drive.
 | What was done | What happens |
 |---|---|
 | Typing with the text full | *Memory full*: no new line is taken. Delete something, or save and split the program |
-| Copying more than the clipboard holds | *The clipboard is full: not all was taken* |
+| Copying more than the clipboard holds (12K) | *The clipboard is full: not all was taken*. With `CTRL-X` the lines that were not taken stay in the text |
+| `CTRL-Z` after cutting a block of more than 4K | *Nothing to undo*: such a step does not fit the notes. The block is in the clipboard: `CTRL-V` |
 | A program too large, or with too many names | *Program too large*, *Too many names*: section 9 |
 | A program that calls itself for ever, or has no memory left as it runs | With `f5`: *Stack full*, and the cursor on the line. Built with `f9` nothing looks, and the machine hangs or resets |
 | More sprites than there is room to keep what they cover | The sprite that has no room is not drawn. Nothing says so |
 
 ## 11. What is not there
 
-- Undo of more than a line (`CTRL-Z`, section 3); a direct mode; floating
-  point.
+- A way forward again after `CTRL-Z`; a direct mode; floating point.
 - A file that is included including another (AMSDOS reads one file at a
   time); the cursor inside an included file.
 - `flip` together with `scroll`, and `flip` in a program of more than 7K.

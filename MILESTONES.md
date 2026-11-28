@@ -239,7 +239,8 @@ What is not as the plan had it, or was learned on the way:
   it, and the status line is 48 columns wide (24 in Mode 1), not the whole
   row: the cost of scrolling by hardware.
 - Files go through AMSDOS a character at a time: 7.5 seconds to load the
-  6.6K of the game, 36 for a text that fills the memory.
+  6.6K of the game, 36 for a text that fills the memory. (No longer: see
+  *the three that were left*, at the end.)
 - A text file on a CPC disc must end with `&1A`.
 - Caprice32 cannot be made to press function keys, so the emulator runs of
   the editor go through a loader that feeds it keys (`make shot-ide`).
@@ -671,6 +672,73 @@ here was run on a real CPC either.
 With all of it in, the games were run again in Caprice32: S-Type 6,000
 turns in 6,000 frames built to disc and 6,001 from the editor, Glimmer
 3,000 turns with none late.
+
+## After that — the three that were left
+
+Three of the seven were done by halves, and said so: an undo of one line,
+a loading time looked at and left, a built program with the whole runtime.
+They were asked for next. Nothing here was run on a real CPC either.
+
+- [x] **`CTRL-Z` takes back every step.** Whatever changes the stored
+      text leaves a note of how to put it back (*this line was that*,
+      *this line was taken out*, *so many lines were put in here*), the
+      notes of one key are a step, and each press takes the last step
+      back: typing on a line, `RETURN`, a join, `CTRL-D`, a cut, a paste,
+      a replace. 4K of notes in base memory under the window; when they
+      are full the older half goes. `f5`, `f9`, a load and a new text
+      forget them. There is no step forward.
+      In the tests: every kind of step, a text taken back to nothing, a
+      history longer than the notes, a step too large for them. In
+      Caprice32: a line split, deleted and brought back by three presses
+      in the first game, which then compiled and ran.
+- [x] **A text is read and written whole.** A text on disc is its stored
+      lines in a file with a header, which AMSDOS reads and writes with
+      one call. In Caprice32 the first game loads in 105 frames where it
+      took 353, the third (31.5K, the memory nearly full) in 273 where it
+      took 1,809, and saves in 369 where it took 1,642. A name that ends in
+      `.TXT` is still plain text, and `f3` reads either.
+      The window shows 16K and AMSDOS wants one piece, so the rest of a
+      long text lies around the window for the call: up to 9.5K above it,
+      and what is more than that below it, as the first bytes of the file
+      ([docs/EDITOR.md](docs/EDITOR.md)). `include` takes a text in either
+      form, still a byte at a time: a tenth faster, no more.
+      `tools/sbtext.py` writes and reads both forms on a PC.
+- [x] **A built program has the parts of the runtime it uses.** The
+      runtime is seventeen files; `tools/sbparts.py` finds from the
+      sources which of them each entry of the jump table reaches. Eight
+      are always needed, 3.3K; random numbers, fixed point, pictures and
+      sprites, tiles, the keyboard, sound, files and `bank` are left out
+      of the file of a program that does not call them, and so is the
+      1.7K between the runtime and the program. The file has its pieces
+      one after the other and is entered at 38 bytes that move them into
+      place ([docs/CODEGEN.md](docs/CODEGEN.md), section 1).
+      The three games on the disc are 9,431, 11,669 and 17,301 bytes,
+      each 2K shorter; the benchmark is 4,501 from 10,066. They start
+      from BASIC in Caprice32 and keep their time: S-Type 6,000 turns in
+      6,000 frames, Glimmer 3,000 with none late. The disc has 26K free
+      where it had 17K.
+      `f9` makes the same file where the runtime and the program lie, and
+      puts them back ([docs/COMPILER.md](docs/COMPILER.md)). Every test
+      that runs a program runs it from such a file too, with the parts
+      that were left out filled with `HALT` (`make test-packed`): none
+      stops.
+- [x] **Found on the way.**
+  - The clipboard was written to as if all of it could be seen from the
+    editor's page. From `&4000` on it could not: copying a block of more
+    than 5K wrote over the editor. It is 12K under the window now, and
+    goes through the system page.
+  - The first `f9` that packed a file did it from the 1.5K below the
+    program, which is where a long program then moved to; and it lost the
+    parts it left out, which the next `f5` needed. The tests found both
+    before Caprice32 did.
+  - A program on its own used to find zeros in the runtime's work areas,
+    from its file. The runtime clears what it reads there itself now.
+- [ ] **Still not.** A step forward after `CTRL-Z`. An `include` read
+      whole. A text of more than 26K as an `include`. Leaving out half of
+      a part: a program that plays one note carries all of the sound.
+
+Room after it: the editor's page has 197 bytes left, the compiler's 324,
+the runtime 171.
 
 ---
 

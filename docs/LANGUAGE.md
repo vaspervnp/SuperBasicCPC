@@ -1031,13 +1031,14 @@ no `include` of its own (*Not in this version yet*).
   the file takes the cursor to that line, and the status line says which
   line of the file it is (*Syntax error: file line 12*). A fault while
   running names the `include` line only.
-- The file is a text as the editor saves it. Labels, constants and
-  procedures in it are those of the whole program: a name may not be in
-  two files.
+- The file is a text as the editor saves it, in either of its forms. A
+  text of more than 26K is not taken. Labels, constants and procedures in
+  it are those of the whole program: a name may not be in two files.
 - On the CPC the disc is read once for each pass of the compiler, a
-  character at a time: in Caprice32 a file of 5.2K added 13 seconds to
-  `f5` and 6 to `f6`. AMSDOS takes 2K from the room of the names for it
-  (4.6K of them are left).
+  character at a time: in Caprice32 a file of 5.2K of plain text added 13
+  seconds to `f5` and 6 to `f6` (a tenth less in the editor's own form).
+  AMSDOS takes 2K from the room of the names for it (4.6K of them are
+  left).
 - `sbc` on a PC looks for the file beside the program.
 
 ## 8. Grammar

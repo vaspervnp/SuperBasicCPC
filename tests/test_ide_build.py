@@ -3,7 +3,7 @@ cursor to its place, and a program that compiles is run and comes back."""
 import os
 import unittest
 
-from common import ROOT, RUNTIME, runtime_entries
+from common import ROOT, RUNTIME, Computer, runtime_entries
 from ide import ESC, F5, F6, F9, LOOK, RETURN, ctrl
 from native import Native
 from sbcompiler import compile_source
@@ -196,24 +196,46 @@ class Values(unittest.TestCase):
 
 class Building(unittest.TestCase):
     def test_a_program_on_its_own(self):
-        text = 'for i = 1 to 3\nprint i * 7\nnext\n'
-        ide = editor(*text.split('\n')[:-1])
-        ide.type(F9, 'game', RETURN, LOOK)
-        program = compile_source(text, runtime_entries()).code
+        """The file tools/sbpack.py makes of the same program: the parts
+        of the runtime it uses, the program with none of the checks, and
+        what puts them in their places."""
+        import sbpack
         with open(RUNTIME + '.bin', 'rb') as f:
             runtime = f.read()
-        self.assertEqual(ide.looks[-1][STATUS].rstrip(),
-                         ' Built: %d bytes' % (0x2400 - 0x100 + len(program)))
-        built = ide.files['GAME.BIN']
-        self.assertEqual(ide.entry, 0x100)
-        self.assertEqual(len(built), 0x2400 - 0x100 + len(program))
-        self.assertEqual(built[0x2400 - 0x100:], program)       # with none of the checks
-        # The runtime as it is on the disc, but for the places it writes in itself.
-        different = [i for i in range(len(runtime)) if built[i] != runtime[i]]
-        self.assertLess(len(different), 8, different)
-        self.assertEqual(ide.page, 0xC4)
+        parts = sbpack.load_parts(os.path.dirname(RUNTIME))
+        for text in ('for i = 1 to 3\nprint i * 7\nnext\n',                 # the least there is,
+                     'sound 1, 200, 10\nprint rnd(5)\n',                     # a part or two more,
+                     'blit @s, 1, 1\nbank 0, 1, 5, 2, 3\nx = key(1)\nprint sin(3)\n'
+                     'tileset @s, 1, 1\nsave "f", @s, 3\nsound 1, 2, 3\nrandomize 1\nend\n'
+                     ':s bytes 1, 1, 255\n'):
+            ide = editor(*text.split('\n')[:-1])
+            before = ide.peek(0x100, len(runtime))
+            ide.type(F9, 'game', RETURN, LOOK)
+            self.assertNotIn('error', ide.looks[-1][STATUS], text)
+            program = bytes(compile_source(text, runtime_entries()).code)
+            want, entry = sbpack.pack(runtime, program, parts)
+            built = ide.files['GAME.BIN']
+            self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Built: %d bytes' % len(want))
+            self.assertEqual((len(built), ide.entry), (len(want), entry))
+            self.assertEqual(built[entry - 0x100 - len(program):], want[entry - 0x100 - len(program):])
+            # The runtime as it is on the disc, but for the places it writes in itself.
+            different = [i for i in range(len(want)) if built[i] != want[i]]
+            self.assertLess(len(different), 8, different)
+            # In the editor's memory everything is where it was.
+            self.assertEqual(ide.peek(0x100, len(runtime)), before)
+            self.assertEqual(ide.peek(0x2400, len(program)), program)
+            self.assertEqual(ide.page, 0xC4)
+            # And the file starts: its pieces go where they belong.
+            computer = Computer()
+            computer.load_built(built, ide.entry)
+            self.assertEqual(computer.peek(0x2400, len(program)), program)
+            for name, start, end, bit in parts['parts']:
+                if name in sbpack.kept(parts, program):
+                    self.assertEqual(sum(a != b for a, b in zip(computer.peek(start, end - start),
+                                                                 runtime[start - 0x100:end - 0x100])) < 8, True, name)
+        self.assertEqual(sbpack.kept(parts, program), [name for name, _, _, _ in parts['parts']])   # the last one has them all
         ide.type('x', LOOK)
-        self.assertEqual(ide.looks[-1][3].rstrip(), 'x')
+        self.assertIn('x', ide.looks[-1][10])
 
     def test_a_disc_with_no_room_for_it(self):
         ide = editor('print 1', 'print 2')

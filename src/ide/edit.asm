@@ -35,6 +35,8 @@ ed_loop:
 ed_wait:
         call KM_WAIT_KEY
         push af
+        ld a,1
+        ld (u_step),a           ; what this key changes is a step for CTRL-Z
         call vw_cursor
         ld hl,0
         ld (v_message),hl
@@ -93,18 +95,22 @@ ed_open:
 ; The stored line in XBUF becomes the open one. Its stored form is kept,
 ; to go back as it is if the line is not changed.
 ed_open_this:
-        ld hl,XBUF
-        ld de,KEPT
-        ld a,(hl)
-        ld c,a
-        ld b,0
-        ldir
+        call ed_hold
         ld hl,XBUF
         ld de,e_buf
         call tk_detokenize
         ld (e_len),a
         xor a
         ld (e_dirty),a
+        ret
+; The stored line in XBUF is what the open line goes back to.
+ed_hold:
+        ld hl,XBUF
+        ld de,KEPT
+        ld a,(hl)
+        ld c,a
+        ld b,0
+        ldir
         ret
 
 ; ed_close: the open line goes back, as the first after the gap.
@@ -124,6 +130,8 @@ ed_close:
 ed_close_changed:
         call ed_store
         ret c
+        call u_same             ; is it what it was?
+        call nz,u_was
 ed_close_push:
         call t_push_after
         or a
@@ -470,6 +478,7 @@ ed_jump:
         call ed_close
         pop hl
         ret c
+ed_jump_to:
         call t_goto
         call ed_open
         call vw_centre
@@ -555,15 +564,20 @@ ed_return:
         ld (v_message),hl
         ret
 ed_return_room:
+        call u_commit
         ld hl,e_buf
         ld a,(e_col)
         ld b,a
         call ed_store_part
         ret c
+        call u_was
         call t_push_before
         ld hl,(t_line)
         inc hl
         ld (t_line),hl
+        ex de,hl
+        ld bc,1
+        call u_lines
         ld hl,(t_lines)
         inc hl
         ld (t_lines),hl
@@ -623,11 +637,14 @@ ed_return_moved:
         call ed_return_old
         xor a
         call vw_tail
-        jp vw_follow
+        jr ed_follow_settle
 ed_return_shown:
         call ed_return_old
+ed_below_settle:
         call vw_below
-        jp vw_follow
+ed_follow_settle:
+        call vw_follow
+        jp ed_settle
 ed_return_old:
         call vw_row
         dec a
@@ -654,6 +671,7 @@ ed_delete_join:
         ld a,h
         or l
         ret z
+        call u_commit
         call t_pop_before
         ld hl,XBUF
         ld de,d_buf
@@ -665,6 +683,20 @@ ed_delete_join:
         call t_push_before      ; back where it was
         jp ed_line_full
 ed_delete_fits:
+        push af
+        push bc
+        ld de,(t_line)
+        ld a,N_OUT
+        ld hl,KEPT
+        call u_note             ; this line goes,
+        ld de,(t_line)
+        dec de
+        ld a,N_WAS
+        ld hl,XBUF
+        call u_note             ; and the one before is changed
+        call ed_hold
+        pop bc
+        pop af
         ld (e_len),a
         sub c                   ; the characters of the open line
         ld b,0
@@ -706,8 +738,7 @@ ed_delete_joined:
         ld hl,(t_line)
         ld (v_top),hl
 ed_delete_shown:
-        call vw_below
-        jp vw_follow
+        jp ed_below_settle
 
 ; CLR: the character under the cursor goes; at the end of a line, the
 ; next line joins it.
@@ -723,6 +754,7 @@ ed_clear:
 ed_clear_join:
         call ed_last
         ret z
+        call u_commit
         call t_pop_after
         ld hl,XBUF
         ld de,d_buf
@@ -734,6 +766,16 @@ ed_clear_join:
         call t_push_after
         jp ed_line_full
 ed_clear_fits:
+        push af
+        push bc
+        call u_was              ; this line is changed (the first note: CTRL-Z comes back here),
+        ld de,(t_line)
+        inc de
+        ld a,N_OUT
+        ld hl,XBUF
+        call u_note             ; and the next one goes
+        pop bc
+        pop af
         ld b,a
         ld a,(e_len)
         ld e,a
@@ -754,84 +796,12 @@ ed_clear_joined:
         ld hl,(t_lines)
         dec hl
         ld (t_lines),hl
-        jp vw_below
+        call vw_below
+        jp ed_settle
 
-; CTRL-Z: the cursor's line as it was when the cursor came to it, if it
-; was changed since; else the line CTRL-D took last comes back where it
-; was. No more than that is kept.
-ed_undo:
-        ld a,(e_dirty)
-        or a
-        jr z,ed_undo_drop
-        ld hl,KEPT
-        call ed_undo_line
-        xor a
-        call vw_tail
-        jp ed_column
-ed_undo_drop:
-        ld a,(u_have)
-        or a
-        ld hl,msg_no_undo
-        jr z,ed_undo_say
-        call t_free
-        ld de,ROOM_LEAST
-        or a
-        sbc hl,de
-        ld hl,msg_no_room
-        jr c,ed_undo_say
-        ld de,(u_at)
-        ld hl,(t_lines)
-        or a
-        sbc hl,de               ; carry: it was the last line, and will be again
-        push af
-        jr nc,ed_undo_there
-        ld de,(t_lines)
-ed_undo_there:
-        ex de,hl
-        call ed_jump            ; to the line that is where it was
-        call ed_close
-        pop af
-        jr nc,ed_undo_put
-        call t_pop_after        ; after the last line, not before it
-        call t_push_before
-        ld hl,(t_line)
-        inc hl
-        ld (t_line),hl
-ed_undo_put:
-        ld hl,(t_lines)
-        inc hl
-        ld (t_lines),hl
-        ld hl,U_LINE
-        call ed_undo_line
-        xor a
-        ld (u_have),a
-        inc a
-        ld (e_changed),a
-        call ed_column
-        jp vw_all
-ed_undo_say:
-        ld (v_message),hl
-        ret
-; The stored line at HL becomes the open one.
-ed_undo_line:
-        ld de,XBUF
-        ld a,(hl)
-        ld c,a
-        ld b,0
-        ldir
-        jp ed_open_this
-
-; CTRL-D: the cursor's line goes. It is kept, as it was when the cursor
-; came to it, for CTRL-Z.
+; CTRL-D: the cursor's line goes.
 ed_drop:
-        ld hl,KEPT
-        ld de,U_LINE
-        ld a,(hl)
-        ld c,a
-        ld b,0
-        ldir
-        ld hl,(t_line)
-        ld (u_at),hl
+        call u_commit
         ld a,1
         ld (e_changed),a
         xor a
@@ -849,8 +819,10 @@ ed_drop:
         jp vw_follow
 ed_drop_one:
         ld (t_lines),hl
-        ld a,1
-        ld (u_have),a
+        ld de,(t_line)
+        ld a,N_OUT
+        ld hl,KEPT
+        call u_note
         ld hl,(t_tail)
         ld a,h
         cp TEXT_SIZE/256
@@ -885,11 +857,6 @@ ed_wide:
         ld (v_left),a
         call vw_all
         jp vw_follow
-
-ed_later:
-        ld hl,msg_later
-        ld (v_message),hl
-        ret
 
 ed_escape:
         ld hl,(e_mark)
@@ -944,4 +911,3 @@ msg_bad_char:   defb 44,' This character may only be in a string or a'
 msg_too_long:   defb 15,' Line too long.'
 msg_no_room:    defb 14,' Memory full. '
 msg_no_undo:    defb 17,' Nothing to undo.'
-msg_later:      defb 26,' Building comes next: M6. '

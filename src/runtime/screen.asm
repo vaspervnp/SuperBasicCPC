@@ -18,7 +18,7 @@ rt_mode:
         call rt_text_home
         pop af
         call rt_gfx_mode
-        jp rt_sprites_forget
+        jp rt_opt_sprites
 
 ; rt_cls: clear the text window to the paper colour, cursor to the top left.
 ; Destroys: AF, BC, DE, HL
@@ -45,7 +45,7 @@ rt_cls_one:
         call TXT_CLEAR_WINDOW
 rt_cls_done:
         call rt_text_home
-        jp rt_sprites_forget
+        jp rt_opt_sprites
 
 ; rt_locate: move the text cursor to column HL, row DE, both from 1.
 ; Destroys: AF, HL
@@ -111,7 +111,7 @@ rt_flip_on:
         ld (hl),a
         xor #40                 ; the page that was drawn on
         call SCR_SET_BASE
-        jp rt_sprites_forget
+        jp rt_opt_sprites
 
 ; rt_one_screen: the screen at #C000 is shown and drawn on, as before any
 ; FLIP: MODE asks for it, and the end of the program.

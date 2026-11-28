@@ -37,8 +37,59 @@ plain Z80, CALL and jump table entry included.
 | after them | What the sprites cover, kept while they are on the screen: room is taken as sprites are first drawn, and never given back |
 | below the top of free memory | The stack, growing down |
 
-A stand-alone program is one file, loaded at `&0100` and entered at `&0100`
-(`SB_START`). It holds the runtime and the program, with zeros between them.
+### The file of a program built to disc
+
+A stand-alone program is one file, loaded at `&0100`. It is not the table
+above byte for byte: the 1.7K between the runtime and the program hold
+nothing a file need carry, and a program that draws no sprite need not
+carry the sprites. So the file has the pieces one after the other, lower
+than they belong, and is entered at a few bytes that put them right:
+
+| In the file, from `&0100` | |
+|---|---|
+| The parts of the runtime the program can reach | The jump table and what every program needs are always there, 3.3K; nine parts may be missing |
+| The program | Its code, DATA items and string literals |
+| The start, 15 bytes | Where the file is entered: `DI`, copy the 120 bytes that follow to `&0080`, and go on there |
+| The mover, 23 bytes | For each piece, from the last to the first: where its last byte belongs, and its length; `LDDR`. Then the stack to `&C000`, `EI`, and `JP &0100` |
+| The pieces, 4 bytes each | The program first, then the runs of the runtime from the highest down; four zeros end them |
+
+Every piece moves up or stays, and the last moves first, so none is
+written over before it has moved. A program is 2K to 5.5K shorter on the
+disc for it: the benchmark 4,501 bytes from 10,066, the first game 9,431
+from 11,422, the third 17,301 from 19,553.
+
+**The parts.** The runtime is its jump table and seventeen source files,
+one after the other in memory. `tools/sbparts.py` reads the sources: a
+file that names a label of another needs that other, and what the first
+file needs, and all that those need, is always kept.
+
+| Always kept | May be missing |
+|---|---|
+| start (with the jump table), math, screen, strings, flow, gfx, print, timers: 3,333 bytes | random 41, fixed 274, blit 829 and sprites 869 (together), tiles 265, input 110, sound 1,198, files 117, bank 213 |
+
+Three places in what is always kept jump into what may be missing: every
+frame the sound is played, at the start and the end of a program it is
+silenced, and when the screen is cleared the sprites are forgotten. Those
+three are `JP`s of their own in the runtime (`rt_opt_sound`, `rt_opt_quiet`,
+`rt_opt_sprites`), and in a file without the part the `JP` is made a `RET`.
+
+**Which parts a program needs.** Each entry of the jump table has the
+parts it reaches. A program needs an entry if a word of it, at any byte,
+is the address of that entry: every `CALL` and `JP` of the compiler is
+found so. Now and then a number in the program is such an address by
+chance, and a part is kept that is not needed; nothing is ever left out
+that is.
+
+`tools/sbpack.py` makes the file for `sbc`, and
+`src/compiler/pack.asm` for the editor's `f9`, to the same bytes
+([COMPILER.md](COMPILER.md)). `sbc --whole` still writes the memory of
+the table above, runtime, zeros and program, which starts if it is loaded
+and entered at `&0100`.
+
+A program on its own does not find zeros in the runtime's work areas, as
+it did when they came from its file: the runtime clears what it reads
+before it writes (the 112 bytes of the drawing routines and the sprites)
+each time a program starts, and sets up the rest.
 
 Every program starts with the same fifteen bytes and ends with the same three:
 
@@ -1135,8 +1186,10 @@ picture at 3 + (`x` and 1, 3 or 7) × size.
 Not a statement: the line is replaced by the lines of the file before
 anything is compiled, and each of them carries the number of the line it
 replaced. On the CPC the file is read a character at a time in each of the
-compiler's scans of the text, and each line is stored by the editor's own
-routine, as if it had been typed, before it is compiled.
+compiler's scans of the text. A file of plain text has each line stored by
+the editor's own routine, as if it had been typed, before it is compiled; a
+text as the editor saves it is stored lines already, and each is taken as
+it is.
 
 The compiler on the CPC ([COMPILER.md](COMPILER.md)) writes what this
 document says, byte for byte: `make test` compares the two.

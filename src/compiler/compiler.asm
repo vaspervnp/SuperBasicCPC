@@ -172,6 +172,10 @@ c_compile:
         ld a,(CP_MODE)
         cp 4
         jp z,c_lookup
+        cp 5
+        jp z,pk_do              ; pack.asm: the file of a program built to disc,
+        cp 6
+        jp z,pk_undo            ; and everything back where it was
         ld (c_sp),sp
         ld hl,c_vars
         ld bc,c_vars_end-c_vars
@@ -497,7 +501,7 @@ cnl_include:
         ld hl,XBUF+3
         call cnl_blank
         cp '"'
-        jr nz,cnl_wrong
+        jp nz,cnl_wrong
         inc hl
         push hl
         ld b,0
@@ -531,17 +535,25 @@ cnl_open:
         ex de,hl
         pop hl                  ; HL = the name, B = its length, DE = the 2K
         call CAS_IN_OPEN
+        ld c,a                  ; what kind of file it is
         ld a,21
-        jr nc,cnl_failed
+        jp nc,cnl_failed
         ld a,1
-        ld (c_inc),a
+        ld (c_inc),a            ; a file is open from here on
+        call cnl_form
+        ld a,29
+        jp c,cnl_failed
+        ld a,1
 ; The next line of the file. c_inc is 2 once the file has ended.
 cnl_file:
         dec a
-        jr nz,cnl_close
+        jp nz,cnl_close
         ld hl,(c_inc_line)
         inc hl
         ld (c_inc_line),hl
+        ld a,(c_inc_form)
+        or a
+        jp nz,cnl_stored
         ld hl,KEPT
         ld d,a
 cnl_char:
@@ -595,6 +607,83 @@ cnl_close:
         ld h,a
         ld (c_inc_line),hl
         jp c_next_line
+; cnl_form: is the file that was opened text, or a text as the editor
+; writes it? That is a file with a header that loads at #4000: its stored
+; lines. One that loads a little lower is a text of more than 26K, which
+; has its last lines first.
+; In:  C = the file's type, DE = where it loads
+; Out: c_inc_form; carry if it is such a large text
+cnl_form:
+        xor a
+        ld (c_inc_form),a
+        ld a,c
+        cp 2
+        jr nz,cnl_form_text
+        ld a,d
+        cp WINDOW/256
+        jr z,cnl_form_whole
+        jr nc,cnl_form_text
+        cp #26
+        jr c,cnl_form_text
+        scf
+        ret
+cnl_form_whole:
+        ld a,e
+        or a
+        ret nz
+        inc a
+        ld (c_inc_form),a
+        ret
+cnl_form_text:
+        or a
+        ret
+; The next line of a file of stored lines, into XBUF: its length, the
+; rest of it, its length again.
+cnl_stored:
+        call cnl_byte
+        jr c,cnl_stored_line
+        and #7F
+        cp #0F
+        jp z,cnl_close          ; the file ends where a line would start
+cnl_unread:
+        ld a,29
+        jp c_error_line
+cnl_stored_line:
+        cp 3
+        jr c,cnl_unread
+        ld hl,XBUF
+        ld (hl),a
+        ld b,a
+        dec b
+cnl_stored_byte:
+        inc hl
+        call cnl_byte
+        jr nc,cnl_unread
+        ld (hl),a
+        djnz cnl_stored_byte
+        call cnl_byte
+        jr nc,cnl_unread
+        ld hl,XBUF
+        cp (hl)
+        jr nz,cnl_unread
+        or a
+        ret
+; A byte of a file of stored lines. #1A is one of them: AMSDOS hands it
+; over as the end of a text, and goes on reading after it.
+; Out: no carry at the end of the file, or if the disc cannot be read
+; Destroys: F
+cnl_byte:
+        push hl
+        push bc
+        call CAS_IN_CHAR
+        pop bc
+        pop hl
+        ret c
+        cp #1A
+        scf
+        ret z
+        or a
+        ret
 ; A = the first character from HL on that is not a space.
 cnl_blank:
         ld a,(hl)
@@ -727,12 +816,25 @@ cea_place:
         ld sp,(c_sp)
         ret
 
+        include 'compiler/pack.asm'
+
 c_code_end:
 
 ; --- variables: in the page, after the code, and not in the file -------------
 
         nocode
 c_sp:           defs 2          ; the stack as the compiler was entered
+; pack.asm
+pk_used:        defs 2          ; the bits of the parts the program reaches
+pk_size:        defs 2          ; the bytes of the program
+pk_room:        defs 2          ; where the free room is
+pk_xe:          defs 2          ; where the hole after the program ends
+pk_from:        defs 2
+pk_piece_at:    defs 2
+pk_piece_size:  defs 2
+pk_pieces_end:  defs 2
+pk_steps_end:   defs 2
+pk_steps:       defs 6*PK_STEPS_MOST    ; each step: where a piece was, how long it is, where the hole ended
 c_vars:
 t_page:         defs 1          ; textio.asm
 t_rest:         defs 2
@@ -743,6 +845,7 @@ c_last_line:    defs 2          ; the last line that is not empty
 c_flip:         defs 1          ; FLIP is used
 c_inc:          defs 1          ; 1: the lines come from a file that was included; 2: it has ended
 c_inc_line:     defs 2          ; the line of that file that is being compiled, from 1; 0 outside one
+c_inc_form:     defs 1          ; not 0 if the file is stored lines, not text
 c_inc_room:     defs 2          ; the 2K AMSDOS has for such a file, once there was one
 c_text_at:      defs 2          ; the place in the text of the next line
 c_here:         defs 2          ; where the next byte of code goes
