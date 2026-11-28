@@ -78,10 +78,12 @@ rt_clip_whole_column:
         add hl,hl
         ld bc,RT_LINES
         add hl,bc
-        ld a,(hl)
+        ld c,(hl)
         inc hl
-        ld h,(hl)
-        ld l,a
+        ld a,(rt_page)
+        xor (hl)
+        ld h,a                  ; on the page that is drawn on
+        ld l,c
         add hl,de
         call rt_scr_shift
         ld (b_scr),hl
@@ -245,7 +247,8 @@ rt_blit_down:
         ld a,d
         add a,8
         ld d,a
-        jr nc,rt_blit_count
+        and #38
+        jr nz,rt_blit_count
         ex de,hl
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
@@ -330,6 +333,7 @@ rt_blitx_byte:
 ; In:  HL = picture, DE = x, BC = y
 ; Destroys: AF, BC, DE, HL
 rt_blitm:
+        call rt_pick
         ld a,2
         call rt_clip
         ret c
@@ -377,7 +381,8 @@ rt_blitm_down:
         ld a,d
         add a,8
         ld d,a
-        jr nc,rt_blitm_next
+        and #38
+        jr nz,rt_blitm_next
         ld a,e
         add a,SCREEN_BYTES
         ld e,a
@@ -433,7 +438,11 @@ rt_grab_width:
         pop hl
         ld bc,#0800             ; down a line
         add hl,bc
-        jr nc,rt_grab_next
+        ld c,a
+        ld a,h
+        and #38
+        ld a,c
+        jr nz,rt_grab_next
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
         res 3,h
@@ -515,7 +524,8 @@ rt_put_run_end:
         ld a,d
         add a,8
         ld d,a
-        jr nc,rt_put_next
+        and #38
+        jr nz,rt_put_next
         ld a,e
         add a,SCREEN_BYTES
         ld e,a
@@ -539,7 +549,11 @@ rt_put_width:
         ex de,hl
         ld bc,#0800
         add hl,bc
-        jr nc,rt_put_wide_next
+        ld c,a
+        ld a,h
+        and #38
+        ld a,c
+        jr nz,rt_put_wide_next
         ld bc,SCREEN+SCREEN_BYTES
         add hl,bc
         res 3,h

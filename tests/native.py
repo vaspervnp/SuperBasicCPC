@@ -3,7 +3,7 @@
     native = Native()
     result = native.compile(text)       # as the editor would ask for it
     result.error, result.line, result.column
-    result.code                         # the bytes from #2000 up
+    result.code                         # the bytes from #2400 up
 
 The text is put straight into the pages of the source text, as the editor
 keeps it, and the compiler is called through the system page as the
@@ -17,13 +17,13 @@ from ide import Ide
 from z80test import read_symbols
 
 COMPILER = os.path.join(ROOT, 'build', 'compiler', 'compiler')
-PROGRAM_START = 0x2000
+PROGRAM_START = 0x2400
 TEXT_SIZE = 0x8000
 PAGE = 0x4000
 X_COMPILE = 0x0080 + 34
 CP_GAP, CP_TAIL, CP_TOP, CP_MODE = 0xE0, 0xE2, 0xE4, 0xE6
 CP_ERROR, CP_POS, CP_LINE, CP_END, CP_VARS = 0xE7, 0xE8, 0xE9, 0xEB, 0xED
-XBUF = 0x1F00
+XBUF = PROGRAM_START - 256
 WHOLE_LINE = 0xFF
 
 

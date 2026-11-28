@@ -57,7 +57,7 @@ RUNTIME     := $(BUILD)/runtime/runtime.bin
 $(RUNTIME): $(RUNTIME_SRC)
 	$(call asm,src/runtime/runtime.asm,$@,$(BUILD)/runtime/runtime.sym)
 
-# The compiler: SOURCE.sb -> the runtime at #0100 and the program at #2000.
+# The compiler: SOURCE.sb -> the runtime at #0100 and the program at #2400.
 SBC     := $(PYTHON) tools/sbc.py
 SBC_SRC := tools/sbc.py tools/sbcompiler.py tools/sbtokens.py src/tokens.def
 

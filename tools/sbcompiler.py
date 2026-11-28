@@ -17,14 +17,15 @@ import os
 
 import sbtokens
 
-PROGRAM_START = 0x2000
+PROGRAM_START = 0x2400
+SECOND_SCREEN = 0x4000          # where FLIP has its other screen: 16K
 SYS_PAGE = 0x0040
 RT_DATA_PTR = SYS_PAGE + 9
 RT_AT_LINE = SYS_PAGE + 14      # the line a program for the editor is at
 RT_DATA_END = SYS_PAGE + 16     # where the DATA items end: such a program says
 RT_ARG0 = SYS_PAGE + 21         # where the first arguments of a long command go
 FIXED_ONE = 16                  # fixed point counts sixteenths
-MEMORY_END = 0xABDC             # the runtime's central area, 6128 with AMSDOS alone
+MEMORY_END = 0xABD1             # the runtime's central area, 6128 with AMSDOS alone
 STACK_ROOM = 256
 STRING_CAPACITY = 40
 MAX_NAME = 31
@@ -451,7 +452,8 @@ COMMANDS = {    # keyword: (entry, fewest arguments, most)
     'sprites': ('SB_SPRITES', 0, 0), 'tileset': ('SB_TILESET', 3, 3),
     'tile': ('SB_TILE', 3, 3), 'drawmap': ('SB_DRAWMAP', 3, 3), 'sound': ('SB_SOUND', 3, 4),
     'env': ('SB_ENV', 5, 5), 'sfx': ('SB_SFX', 2, 2), 'music': ('SB_MUSIC', 1, 1),
-    'scroll': ('SB_SCROLL', 2, 2),
+    'scroll': ('SB_SCROLL', 2, 2), 'preshift': ('SB_PRESHIFT', 2, 2), 'flip': ('SB_FLIP', 0, 0),
+    'bank': ('SB_BANK', 5, 5),
 }
 NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'abs': (1, 1), 'sgn': (1, 1), 'min': (2, 2), 'max': (2, 2), 'rnd': (1, 1), 'time': (0, 0),
@@ -462,7 +464,7 @@ NUMERIC_FUNCTIONS = {   # name: (fewest arguments, most)
     'val': (1, 1), 'left$': (2, 2), 'right$': (2, 2), 'mid$': (2, 3),
 }
 STRING_ARGUMENT = ('len', 'asc', 'val', 'left$', 'right$', 'mid$')     # their first is a string
-LATER = {'bank', 'include'}
+LATER = {'include'}             # as a statement it is taken before the lines are compiled
 PREDEFINED = {
     'true': -1, 'false': 0,
     'joy_up': 1, 'joy_down': 2, 'joy_left': 4, 'joy_right': 8, 'joy_fire2': 16, 'joy_fire': 32,
@@ -478,9 +480,12 @@ DATA_STATEMENTS = ('data', 'bytes', 'inline', 'words', 'incbin', 'pixels', 'pixe
 
 class Compiler:
     def __init__(self, lines, entries, directory='.', debug=False):
-        self.lines = lines                  # the stored lines
         self.entries = entries              # SB_NAME -> address
         self.directory = directory
+        self.last_line = len(lines)         # of the text itself
+        # The stored lines, those of the files it includes among them, and
+        # for each the line of the text it is, or is included at.
+        self.lines, self.numbers, self.included = self.with_files(lines)
         self.debug = debug                  # for the editor: the program is checked as it runs
         # What the first pass finds and the second uses.
         self.label_addresses = {}
@@ -490,6 +495,47 @@ class Compiler:
         self.final_variable_size = 0
         self.procedures = {}                # and their parameters: there before the first pass
         self.variable_start = 0             # the bytes of the parameters
+
+    def with_files(self, lines):
+        """A line that is INCLUDE "FILE" and nothing else is replaced by
+        the lines of that file. An INCLUDE in such a file is not looked
+        for: it is the error of the word that is not in this version."""
+        out, numbers, included = [], [], []
+        for number, stored in enumerate(lines, 1):
+            if len(stored) < 4 or stored[2] != sbtokens.KEYWORDS['include']:
+                out.append(stored)
+                numbers.append(number)
+                included.append(False)
+                continue
+            rest = stored[3:-1].decode('latin-1').lstrip(' ')
+            name, quote, after = rest[1:].partition('"')
+            if rest[:1] != '"' or not quote or after.strip(' '):
+                raise CompileError(1, number, 1)
+            try:
+                with open(os.path.join(self.directory, name), 'rb') as f:
+                    data = f.read()
+            except FileNotFoundError:
+                raise CompileError(21, number, 1, name) from None
+            except OSError:
+                raise CompileError(29, number, 1, name) from None
+            # As the CPC reads it: a line ends at CR, LF is passed over,
+            # and #1A ends the file. (A file of a PC with LF alone: at LF.)
+            data = data.split(b'\x1a')[0]
+            if b'\r' not in data:
+                data = data.replace(b'\n', b'\r')
+            pieces = data.replace(b'\n', b'').split(b'\r')
+            if pieces and not pieces[-1]:
+                pieces.pop()
+            for piece in pieces:
+                if len(piece) > 255:
+                    raise CompileError(3, number, 1)
+                try:
+                    out.append(sbtokens.tokenize(piece.decode('latin-1')))
+                except sbtokens.TokenError as error:
+                    raise CompileError(3 if 'long' in str(error) else 2, number, 1) from None
+                numbers.append(number)
+                included.append(True)
+        return out, numbers, included
 
     # --- driving the two passes
 
@@ -502,10 +548,16 @@ class Compiler:
         self.code_end = self.here
         self.data_base = self.code_end
         self.literal_base = self.data_base + len(self.data_pool)
-        self.variable_base = self.literal_base + len(self.literal_pool)
+        self.variable_base = program_end = self.literal_base + len(self.literal_pool)
+        if self.two_screens:
+            # FLIP has a second screen at #4000: the program ends below it,
+            # and its variables start above it.
+            if program_end > SECOND_SCREEN:
+                raise CompileError(22, self.last_line, 1)
+            self.variable_base = SECOND_SCREEN + 0x4000
         self.final_variable_size = self.variable_size
         if self.variable_base + self.variable_size + STACK_ROOM > MEMORY_END:
-            raise CompileError(22, len(self.lines), 1)
+            raise CompileError(22, self.last_line, 1)
         self.run_pass(2)
         assert self.here == self.code_end, 'the two passes differ'
         program = Program()
@@ -513,8 +565,9 @@ class Compiler:
         program.listing = self.listing
         program.labels = {shown_name(name): address
                           for name, address in self.label_addresses.items()}
-        program.code_end = self.variable_base
+        program.code_end = program_end
         program.variables_end = self.variable_base + self.variable_size
+        program.variables_size = self.variable_size
         program.variables = {shown_name(key): (self.variable_base + s.offset, s.size)
                              for key, s in self.symbols.items()
                              if s.kind not in ('const', 'proc')}
@@ -527,7 +580,21 @@ class Compiler:
         for index, stored in enumerate(self.lines):
             if len(stored) < 4 or stored[2] != sbtokens.KEYWORDS['proc']:
                 continue
-            self.line_number = index + 1
+            try:
+                self.find_procedure(index, stored)
+            except CompileError as error:
+                raise self.placed(error, index) from None
+
+    def placed(self, error, index):
+        """An error in a line of a file that was included is of the whole
+        line of its INCLUDE."""
+        if self.included[index]:
+            return CompileError(error.number, self.numbers[index], 1, error.detail)
+        return error
+
+    def find_procedure(self, index, stored):
+        if True:
+            self.line_number = self.numbers[index]
             lex = self.lex = Lexer(stored, self.line_number)
             lex.next()
             _, name, position = lex.expect('name')
@@ -540,7 +607,7 @@ class Compiler:
             procedure.number, procedure.parameters = number, []
             self.procedures[name] = procedure
             if not lex.accept('sym', '(') or lex.accept('sym', ')'):
-                continue
+                return
             while True:
                 byte = lex.accept('kw', 'byte')
                 _, parameter, position = lex.expect('name')
@@ -576,6 +643,7 @@ class Compiler:
         self.data_pool = bytearray()
         self.literal_pool = bytearray()
         self.label_uses = {}
+        self.two_screens = False    # FLIP is used
         self.labels_defined = set()
         self.inner_count = 0
         self.blocks = []
@@ -595,17 +663,20 @@ class Compiler:
             self.emit('ld (rt_data_end),hl', 0x22, *self.word(RT_DATA_END))
         self.listing.append((0, '', self.current))
         for index, stored in enumerate(self.lines):
-            self.line_number = index + 1
+            self.line_number = self.numbers[index]
             self.current = []
             self.lex = Lexer(stored, self.line_number)
             self.depth = 0
-            self.compile_line()
+            try:
+                self.compile_line()
+            except CompileError as error:
+                raise self.placed(error, index) from None
             self.listing.append((self.line_number, sbtokens.detokenize(stored), self.current))
         if self.blocks:
             block = self.blocks[-1]
             raise CompileError(15, block.line, block.column, block.kind)
         self.current = []
-        self.line_number = len(self.lines) + 1
+        self.line_number = self.last_line + 1
         self.jump('jp', 'SB_END', self.entries['SB_END'])
         self.listing.append((0, '', self.current))
 
@@ -2462,6 +2533,8 @@ class Compiler:
 
     def command(self, name, position):
         entry, fewest, most = COMMANDS[name]
+        if name == 'flip':
+            self.two_screens = True
         args = self.command_arguments(position, name, fewest, most)
         if name == 'sound' and len(args) == 3:      # no time given: until changed
             args.append(Const(0))

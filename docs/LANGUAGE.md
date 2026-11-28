@@ -3,13 +3,13 @@
 The specification of the language for version 1.0. It is what the two
 compilers are written from. With the first game written (M3,
 [examples/starcatch.sb](../examples/starcatch.sb)) sections 1 to 6 are
-frozen; section 7 is still to be settled.
+frozen; section 7 has everything the plan gave it.
 
 Every statement and function carries the milestone that implements it: **M2**
 is the core language, **M3** the game library, **M7** the later additions.
 
-The compiler that exists, `tools/sbc.py`, compiles sections 1 to 6. The
-later additions give the error *Not in this version yet*.
+Both compilers, `tools/sbc.py` on a PC and the one behind `f5` on the CPC,
+compile all of it, to the same bytes.
 
 ## 1. Programs and lines
 
@@ -314,6 +314,13 @@ where a string lies, or the other way round, gives nonsense.
 A number is printed with a `-` if negative and no spaces. A fixed-point
 number is printed with up to four decimals, without trailing zeros.
 
+The characters are drawn by the runtime, in the shapes of the machine's
+own, two to four times as fast as the firmware draws them (section 6,
+*Speed*). A character past the end of a line goes to the start of the next,
+and one past the last row rolls the screen up, as the firmware does it: it
+is the firmware that does those two, and the control characters
+(`chr$(7)`, `chr$(8)`, `chr$(10)`, `chr$(13)` and the rest below 32).
+
 ### Screen and time
 
 | Statement | |
@@ -372,7 +379,7 @@ many sprites fit in a frame.
 | Statement | |
 |---|---|
 | `plot x, y, pen` | One pixel. |
-| `line x1, y1, x2, y2, pen` | A line, both ends drawn. |
+| `line x1, y1, x2, y2, pen` | A line, both ends drawn. One with both ends on the screen is drawn nearly four times as fast as one that leaves it. |
 | `fill x, y, w, h, pen` | A filled rectangle `w` pixels across and `h` lines down. |
 
 ### Pictures
@@ -404,7 +411,8 @@ shows through; a masked picture is twice the size in memory.
 
 A picture is placed with its left edge on a screen byte: `x` goes down to
 the byte it falls in. So a picture moves across in steps of 2 pixels in mode
-0, 4 in mode 1 and 8 in mode 2.
+0, 4 in mode 1 and 8 in mode 2. `preshift` (section 7) makes of a masked
+picture a set that `blitm` and `sprite` place at the pixel.
 
 ### Sprites
 
@@ -496,13 +504,19 @@ section 7.
 A turn of the game loop that takes longer than a frame takes two, and
 everything moves at half speed for that turn. Three things to know:
 
-- The firmware prints slowly: about a seventh of a frame for each character.
-  Draw what changes during play, like the score, with `tile`.
+- Text is not free. `print` draws twelve characters in a frame in mode 0,
+  twenty-three in mode 1 and twenty-eight in mode 2, when it does nothing
+  else (800 characters in Caprice32: 65, 34 and 28 frames; the firmware
+  took 193, 132 and 64, and before the end of M7 it was the firmware that
+  printed). A score of five figures is still most of half a frame in mode
+  0: print the figure that changed, not the score, or draw it with `tile`.
 - Spread rare work over turns: draw one digit now and the next one a turn
   later, start a new enemy the turn after the old one died.
 - `collide` and `key` are not free. Ask only when the answer can matter.
 
-[examples/starcatch.sb](../examples/starcatch.sb) does all three.
+[examples/starcatch.sb](../examples/starcatch.sb) does all three; it was
+written when a character took a seventh of a frame, and draws its score
+with tiles.
 
 None of this was known before the first game was timed in an emulator of
 the CPC, and it is the same with every game: count its turns and compare
@@ -809,6 +823,22 @@ pressed. It has what such a game is known by:
   wait at the edge and then fly straight, hunters that keep level with
   the ship and shoot.
 
+The score is the five figures on the board and nothing else: a point adds
+one to a figure and carries (`bump`), it stops at 99999, and the best is
+kept the same way and compared from the left. An integer would have
+turned negative past 32767; and the board had four figures until a long
+game went past 9999 and it began again.
+
+When it plays by itself it has to deal with the drifters, which swing
+faster than the ship climbs: following one is always late. So `pilot`
+takes the ship to an end of the swing, where a drifter is slowest; works
+out where the drifter will be when a bolt sent now gets to it, a `peek`
+into the same table the drifter moves by, and sends the bolt only then;
+and takes the ship out of the swing altogether while the drifter is still
+56 pixels away. Over 20 minutes of the emulator it comes to the end of
+every game it begins, 13 of them; before, it followed, and came to the end
+of 6 games of 23.
+
 ![The hollow](img/stype-hollow.png)
 
 It scrolls as the second game does, and has more that moves. What it
@@ -863,10 +893,133 @@ beam of the screen: that the foes are whole high on the screen was seen in
 Caprice32, in a copy of the game that keeps them there. Nobody has played
 it with their hands, or heard it.
 
-### Still to come
+### A picture at any pixel
 
-`bank`; `include "FILE"`. Until
-then they are the error *Not in this version yet*.
+| Statement | |
+|---|---|
+| `preshift picture, room` | Make at the address `room` a **set** of the masked picture: the picture once for each pixel of a screen byte, each time a pixel further right. |
+
+`sprite` and `blitm` given the address of a set draw the picture of it
+that stands at the pixel `x`, where they would draw a picture at the byte
+`x` falls in. Nothing else changes: a sprite of a set is put back,
+collides and is cut at the edges like any other.
+
+```
+dim byte set(166)               ' 3 + 2 * (2 + 2 * 5 * 8)
+mode 0
+preshift @ship, @set(0)
+sprite 0, @set(0), x, y
+```
+
+- The room: 3 bytes, and for each pixel of a byte (2 in mode 0, 4 in mode
+  1, 8 in mode 2) 2 bytes and twice (bytes across + 1) × lines. An array
+  of bytes does, or any memory the program does not use.
+- The set is made for the mode the screen is in when `preshift` runs, and
+  is good for that mode only.
+- Masked pictures only. `blit` and `blitx` know nothing of sets.
+- Each picture of the set is a byte wider than the one it was made from,
+  so a sprite of a set costs what a sprite a byte wider costs
+  ([CODEGEN.md](CODEGEN.md), section 10), and its box for `collide` is that
+  byte wider on the right.
+- Making a set takes time: a picture of 16 by 16 pixels in mode 0 a
+  frame, one of 16 by 8 in mode 1 nearly as long. Do it before the game
+  starts.
+
+### Two screens
+
+| Statement | |
+|---|---|
+| `flip` | Show what was drawn, and draw from now on on the other screen. |
+
+With `flip` a program has two screens and draws on the one that is not
+shown, so that nothing is seen half drawn. The first `flip` shows what is
+there already and gives a second screen to draw on; every later one swaps
+the two. `mode` and the end of the program go back to one screen.
+
+```
+:turn
+  fill 0, 56, 160, 8, 0         ' on the screen that is not shown:
+  blitm @set(0), x, 58          ' rub out what moves, draw it again
+  frame
+  flip                          ' and show it
+  x = x + 1
+  goto turn
+```
+
+What it costs, and what it does not do:
+
+- The second screen is the memory from `&4000` to `&7FFF`. A program with
+  a `flip` anywhere in it must end below `&4000`: its code, `DATA` and
+  strings have 7K, and past that it is *Program too large*. Its variables
+  and arrays are put above the second screen, from `&8000`, where they
+  and the stack have 10K.
+- The second screen is not cleared for the program: at the first `flip`
+  it holds whatever that memory held. Fill it before it is shown.
+- Each screen has what was drawn on it, a turn older than the other: a
+  program draws the whole of what changes at every turn, on a screen that
+  shows the turn before last. `sprites` does not put back what the sprites
+  covered after a `flip`, because what it kept is of the other screen.
+- `cls` and whatever the firmware prints (a character past the end of a
+  line, the roll of the screen) go to the screen that is shown. Clear the
+  hidden one with `fill`.
+- Not with `scroll`: the second screen does not follow the display chip.
+- `bank` puts a bank where the second screen is while it copies; the
+  interrupts are off for that time, so nothing is seen.
+
+### The memory beyond 64K
+
+| Statement | |
+|---|---|
+| `bank from, address, to, address2, length` | Copy `length` bytes from `address` of bank `from` to `address2` of bank `to`. |
+
+Bank 0 is the 64K the program lives in, and an address in it is an address
+as everywhere else. Banks 1 to 4 are the second 64K of a CPC 6128, 16K
+each; 5 and up are those of a memory expansion, four for every 64K. An
+address in a bank counts from 0 to 16383 (`&4000` to `&7FFF`, where a
+bank is seen, means the same).
+
+```
+bank 0, @level(0), 1, 0, 2000   ' put the level away
+bank 1, 0, 0, @level(0), 2000   ' and get it back
+```
+
+- A game keeps there what it does not need all at once: the maps of other
+  levels, pictures, tunes. It is copied to the program's memory to be
+  used: nothing in a bank can be drawn, played or read where it is.
+- **A program run from the editor may not touch banks 1 to 4**: the
+  editor, the compiler and the text are in them. It stops with *Banks 1 to
+  4 hold the editor*. Build the program with `f9` and run it from BASIC,
+  or use banks 5 and up of a machine that has them.
+- A copy stays in its bank: `address` and `length` together must not pass
+  16384. Nothing checks it.
+- A bank that the machine does not have is not an error: what is written
+  is lost, or lands in another bank.
+- A copy takes a frame for every 1,400 bytes, a whole bank twelve frames.
+  The interrupts are off for a twelfth of a frame at a time while it
+  goes: whether `time` and the music lose a frame through that was not
+  measured. Copy between levels, not in the middle of play.
+
+### A program in several files
+
+```
+include "SHAPES.SB"
+```
+
+The lines of that file of the disc are compiled as if they stood there.
+A line with `include` has nothing else on it; a file that is included has
+no `include` of its own (*Not in this version yet*).
+
+- Every line of the file counts as the line of the `include`: a mistake in
+  the file takes the cursor to that line, and so does a fault while
+  running. Get a file right as a program of its own first.
+- The file is a text as the editor saves it. Labels, constants and
+  procedures in it are those of the whole program: a name may not be in
+  two files.
+- On the CPC the disc is read once for each pass of the compiler, a
+  character at a time, so `f5` takes longer; how much longer was not
+  timed. AMSDOS takes 2K from the room of the names for it (4.6K of them
+  are left).
+- `sbc` on a PC looks for the file beside the program.
 
 ## 8. Grammar
 
@@ -875,7 +1028,8 @@ A keyword and a name next to each other are separated by a space.
 
 ```ebnf
 program     = { line } ;
-line        = [ ":" label ] [ statements ] [ "'" text ] ;
+line        = [ ":" label ] [ statements ] [ "'" text ]
+            | "include" string ;
 statements  = statement { ":" statement } ;
 label       = [ "." ] name ;
 
@@ -972,15 +1126,15 @@ cursor there.
 | 18 | Cannot assign | To a constant, or to `time` |
 | 19 | Division by zero | In a constant expression |
 | 20 | Step is zero | |
-| 21 | File not found | `incbin` |
-| 22 | Program too large | No room left for code, variables and a stack |
+| 21 | File not found | `incbin`, `include` |
+| 22 | Program too large | No room left for code, variables and a stack; a program with `flip` that does not end below `&4000` |
 | 23 | Too many names | The compiler's own table is full |
 | 24 | String expression too complex | Two joined strings at once (section 2) |
-| 25 | Not in this version yet | A part of the language this compiler does not have |
+| 25 | Not in this version yet | `include` after something else on its line, or in a file that is itself included |
 | 26 | Bad picture row | In `pixels`: not a whole number of screen bytes, or a pen the mode does not have |
 | 27 | Expression too complex | Brackets inside brackets more than 16 deep |
 | 28 | Procedure in the wrong place | `proc` not first on its line, or inside a block or another procedure; `local` outside a procedure |
-| 29 | Cannot read the file | `incbin`: the file is there, and the disc could not be read to its end |
+| 29 | Cannot read the file | `incbin`, `include`: the file is there, and the disc could not be read to its end |
 
 With procedures, some of the others mean more: 10 is also a procedure, a
 parameter or a `local` named twice; 13 a call with too few or too many
@@ -1002,6 +1156,7 @@ shows the line. A program built to disc (`f9`) is not checked.
 | 53 | Stack full |
 | 54 | Stopped (`ESC`) |
 | 55 | Cannot read or write the file |
+| 56 | Banks 1 to 4 hold the editor |
 
 `ESC` is looked at where a program can go round again: at a `goto`, a
 `gosub`, the end of a loop, and at `frame` and `pause`. A subscript that is a
@@ -1025,5 +1180,6 @@ constant is not checked.
 | Sprites | 16 |
 | A picture | 80 screen bytes by 200 lines: the screen |
 | Tiles in a set | 256 |
-| Program, variables and stack together | about 35K on a 6128 with AMSDOS alone |
-| A program compiled on the CPC | 30K with its names and labels, which have 6.6K at most ([COMPILER.md](COMPILER.md)) |
+| Program, variables and stack together | about 34K on a 6128 with AMSDOS alone |
+| A program compiled on the CPC | 29K with its names and labels, which have 6.6K at most ([COMPILER.md](COMPILER.md)) |
+| A program with `flip` | 7K of code, data and strings; 10K of variables |

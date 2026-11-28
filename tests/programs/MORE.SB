@@ -1,0 +1,7 @@
+proc thrice(n)
+  if n > 0 then
+    total = total + n * 3
+  endif
+endproc
+print "more"
+

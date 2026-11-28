@@ -270,17 +270,9 @@ cfl_found:
 ; Z if the token A is of a part of the language this compiler does not
 ; have yet. Destroys: F
         assert TK_MUSIC-TK_ENV==11
-        assert TK_INCLUDE-TK_BANK==1
         assert TK_MID_S-TK_CHR_S==6     ; c_is_string (nodes.asm) counts on it
 c_is_later:
-        cp TK_BANK              ; BANK, INCLUDE
-        jr c,cil_no
-        cp TK_INCLUDE+1
-        jr nc,cil_no
-        cp a
-        ret
-cil_no:
-        or a
+        cp TK_INCLUDE           ; which is taken before the lines are compiled: not here
         ret
 
 ; A function and its arguments.

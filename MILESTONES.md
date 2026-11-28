@@ -18,7 +18,7 @@ Every milestone ends with something that runs and can be shown.
 
 | # | Milestone | Size | Depends on | State |
 |---|---|---|---|---|
-| M0 | Infrastructure and toolchain | Small | — | Done, except the licence |
+| M0 | Infrastructure and toolchain | Small | — | Done |
 | M1 | Language specification and runtime core | Medium | M0 | Done |
 | M2 | Reference compiler on the PC | Large | M1 | Done |
 | M3 | Game library and first game | Large | M2 | Done; `env`, `sfx` moved to M7 |
@@ -38,7 +38,7 @@ Sizes are relative to each other, not estimates of time.
 of the memory map checked.
 
 - [x] Folder layout, `.gitignore`
-- [ ] Choice of licence
+- [x] Choice of licence: MIT ([LICENSE](LICENSE)), chosen when M7 was finished
 - [x] Assembler: RASM
 - [x] `Makefile`: assemble → binary with an AMSDOS header → Extended DSK image
       (iDSK, completed by `tools/dsk_ext.py`)
@@ -367,26 +367,67 @@ follow what the demo games ask for.
       interrupt ([docs/SOUND.md](docs/SOUND.md)). Not listened to yet
 - [x] `load` and `save` of memory to disc, and `@name(i)` for the address
       of an element of an array, so that a file has somewhere to go
-- [ ] A text printer of the runtime's own, several times faster than the
-      firmware's
-- [ ] `line` that steps along the screen instead of setting pixels
+- [x] A text printer of the runtime's own, several times faster than the
+      firmware's. `print` draws its characters itself, with a cursor, a pen
+      and a paper of its own; the shape of a character is read from the
+      ROM by eleven bytes at the top of memory, because the runtime lies
+      under that ROM. 800 characters in Caprice32: 65 frames in mode 0, 34
+      in mode 1, 28 in mode 2, where the firmware took 193, 132 and 64. A
+      control character, a character past the end of a line and one below
+      the last row still go to the firmware, which rolls the screen as it
+      always did. It took the runtime past its room: a program now starts
+      at `&2400`, 1K higher, and has 34K
+- [x] `line` that steps along the screen instead of setting pixels: one
+      with both ends on the screen goes from byte to byte, 280 T-states a
+      pixel where it took 1,050; one with an end off the screen is still
+      drawn a pixel at a time, which is what leaves out the part that is
+      not there. Both set the same pixels. 264 bytes of the runtime
 - [x] `every n gosub label` and `after n gosub label`. The interrupt counts
       the frames; the subroutine is called from `frame`, between two
       statements, because the runtime and the firmware cannot be entered
       again from an interrupt
-- [ ] Data in the extra banks (`bank`), with memory expansions supported
-- [ ] Sprites with pixel accuracy (pre-shifted)
-- [ ] Double buffering with screen swapping
+- [x] Data in the extra banks, with memory expansions supported:
+      `bank from, address, to, address, length` copies between two banks,
+      256 bytes at a time through base memory with the interrupts off.
+      Bank 0 is the program's own memory, 1 to 4 the second 64K of a 6128,
+      5 and up an expansion. A program the editor runs may not touch 1 to
+      4, which hold the editor and its text: *Banks 1 to 4 hold the
+      editor*. Banks 1 to 4 were written and read back in Caprice32, with
+      no byte wrong; an expansion was tried only in the tests
+- [x] Sprites with pixel accuracy: `preshift picture, room` makes a set of
+      a masked picture, one copy for each pixel of a byte, each a byte
+      wider; `sprite` and `blitm` given the set draw the copy `x` asks
+      for, at no cost in time but the choosing. Masked pictures only. The
+      tests compare every `x` with a model, pixel by pixel; in Caprice32
+      a set was only seen drawn at even places
+- [x] Double buffering with screen swapping: `flip` shows what was drawn
+      and draws on the other of two screens, the second at `&4000`. Seen
+      in Caprice32: a screen filled while hidden appears whole. The
+      program must then end below `&4000` (7K of code and data: *Program
+      too large* otherwise), its variables go above `&8000`, and it
+      cannot `scroll`. Characters the firmware prints and `cls` go to the
+      screen that is shown
 - [x] Scrolling the screen through the CRTC: `scroll across, down`, in
       steps of a character and of a row; every drawing routine follows a
       scrolled screen. No part of the screen stays still, and the steps are
       not finer than the chip gives. The display chip is told of a step by
       the interrupt of the next frame flyback, so that it shows in the
       frame after `frame`, whatever the program was doing
-- [ ] Music playback from a tracker. `music` plays tunes of three channels
-      in the project's own format, written as text and converted by
-      `tools/sbmusic.py`; nothing reads the files of a tracker
-- [ ] `include "file"` for programs in several files
+- [x] Music from a tracker. `music` plays tunes of three channels in the
+      project's own format, written as text and converted by
+      `tools/sbmusic.py`; `tools/sbmod.py` writes that text from a module
+      (a `.MOD` of four channels and 31 samples): three of its channels,
+      the notes and when they start, speed and tempo, the order of the
+      patterns, the volume. The chip cannot play samples: each sample is
+      given an envelope or a drum by hand, and the effects of the tracker
+      are left out. Tried on modules the tests build, not yet on one a
+      musician saved
+- [x] `include "FILE"` for programs in several files: the lines of the
+      file are compiled where the line stands, by both compilers with the
+      same bytes. The CPC reads the file once in each of its passes, a
+      character at a time. A mistake in the file is reported at the line
+      of the `include`, and a file may not include another. Tried from the
+      editor in Caprice32 with one file
 - [x] Demo game 2 (with scrolling and music): `examples/glimmer.sb`, a
       cave that goes by. Scrolling, three tunes and two effects, envelopes,
       eighteen procedures, a timer. 3,000 turns in 3,000 frames in
@@ -415,8 +456,12 @@ say. Writing the game showed three things, all put right:
   early or a frame late as the turn happened to be short or the music
   long. The frame flyback tells it now.
 
-The items not ticked above are not needed by either game and are left for
-when one needs them.
+The items that neither game needed were written after M8, in the order
+the list has them. None of the three games uses them, so each was tried
+with a small program of its own: in the Z80 emulator of the tests, and
+once in Caprice32, as each item says. With the text printer in, all three
+games were run again in Caprice32: S-Type 6,000 turns in 6,000 frames,
+Glimmer 3,000 in 3,000.
 
 ---
 
@@ -459,8 +504,8 @@ when one needs them.
       function with what it takes, the names of keys and joystick, the 27
       colours), two side by side in 80 columns and one in 40
       ([docs/EDITOR.md](docs/EDITOR.md)). Their 5.5K are stored in 3.0K,
-      pairs of bytes replaced by one, and the editor's page now has 412
-      bytes left. Seen in Caprice32 in both widths; the tests compare
+      pairs of bytes replaced by one, and the editor's page then had 412
+      bytes left (191 now). Seen in Caprice32 in both widths; the tests compare
       every card on the screen with the text it was made from. It does not
       start at the word under the cursor. Found on the way: the message
       for a text read in part was a character short, its full stop.
@@ -489,7 +534,7 @@ when one needs them.
       `build/superbasic.dsk`, the editor's disc with every example as
       text, the three games built (`RUN"STARCAT`, `RUN"GLIMMER`,
       `RUN"STYPE`) and the benchmark both ways (`BENCH.SB`, `BENCH.BAS`).
-      19 files, 30K free, within the 40 tracks of a real disc. In
+      19 files, 23K free, within the 40 tracks of a real disc. In
       Caprice32 the catalogue was read, the three games were started from
       BASIC, Glimmer, S-Type and the benchmark were loaded in the editor
       and run with `f5`, and `RUN"BENCH` started in Locomotive BASIC. The
@@ -503,14 +548,14 @@ when one needs them.
       anew: two ways (a moon, and a hollow with a roof), a warden at the
       end of each, a shot that is charged into a beam, an orb that takes a
       blow and can be thrown, crates, three kinds of foes; music of two
-      channels. 995 lines, 9,878 bytes compiled (14,061 with the checks).
+      channels. 1,042 lines, 10,593 bytes compiled (15,154 with the checks).
       In Caprice32 6,000 turns take 6,000 frames built to disc, through
       both ways, both wardens and most of a second lap; compiled in the
       editor, 6,001. To get there it went from three foes and two shots
       to two foes and one shot, from three channels of music to two, and
       its foes stand still on the turn of a step; its first version was
       late in 140 turns of 3,000 ([docs/LANGUAGE.md](docs/LANGUAGE.md),
-      section 7). Two things were found that no test saw:
+      section 7). Four things were found that no test saw:
   - the test computer did not clear the screen at `mode`, as the firmware
     does; a second game in one run showed it, and it does now;
   - a screenshot showed a warden with one line of itself. A sprite with a
@@ -522,8 +567,25 @@ when one needs them.
     that keeps its foes high they were whole in six screenshots of six;
     two things close together near the top can still lose a frame.
 
-      Its text is 32.5K, near what the editor holds. Nobody has played it
-      with a joystick in their hand, or heard it
+  - a video was made of it with a script at the joystick
+    (`tools/stypeplay.py`), five minutes without a blow, and the score went
+    past 9999: the board had four figures and began again. It has five now,
+    and the game holds the score as those figures and nothing else, so it
+    stops at 99999 and the best is kept the same way;
+  - the same video was first tried with the game playing by itself, and
+    its pilot lost all three lives in the first wave. Counted over 20
+    minutes of the emulator, it began 23 games and came to the end of 6;
+    100 of its 116 blows were drifters, which swing faster than the ship
+    climbs. It now waits at an end of a drifter's swing, shoots when the
+    drifter will be there as the bolt is, and leaves the swing before the
+    drifter comes: 13 games of 13 in the same time, and 8 blows. It costs
+    more: 2,500 T-states became 6,500 with two drifters there, in the turn
+    that had most to spare.
+
+      Its text takes 31.5K of the editor's 32K when it is loaded, and the
+      editor adds no line with less than 520 bytes free: there are 750 to
+      work on it with, and a test says so. Nobody has played it with a
+      joystick in their hand, or heard it
 - [ ] Optional: a ROM version for ROM boards
 - [ ] Optional: stand-alone binaries checked on a 464/664
 

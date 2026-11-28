@@ -2,7 +2,7 @@
 what the keyboard gives, what goes to the sound chip."""
 import unittest
 
-from common import Computer, runtime_entries
+from common import Computer, glyph, runtime_entries
 from sbcompiler import compile_source
 from screen import PIXELS, Screen, encode
 
@@ -130,9 +130,11 @@ end
             for column in range(4):
                 model.blit(brick if cells[row * 4 + column] else blank, column * 8, row * 8)
         model.blit(brick, 5 * 8, 8)
+        model.text('-1 0 0 0 0', 0, 0, 1, 0, glyph)     # the runtime draws what it prints
         model.blit(ship, 60, 4, 'mask')
         model.blit(ship, 104, 100, 'mask')
         model.blit(blank, 16, 0)
+        model.text('0', 0, 1, 1, 0, glyph)
         self.assertEqual(Screen.of(computer, 1).differences(model), [])
         self.assertEqual(computer.frames, 8)
 

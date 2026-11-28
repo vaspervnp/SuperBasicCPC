@@ -1,7 +1,7 @@
 ; SuperBasic CPC - fixed addresses shared by the runtime and compiled programs
 
 RUNTIME_START   equ #0100
-PROGRAM_START   equ #2000       ; first byte of a compiled program
+PROGRAM_START   equ #2400       ; first byte of a compiled program
 
 ; The system page, #0040-#00FF: not part of any file, set up at start-up.
 SYS_PAGE        equ #0040
@@ -37,6 +37,7 @@ rt_scr_offset   equ SYS_PAGE+43 ; word: how far SCROLL has moved the screen, in 
 rt_scrolled     equ SYS_PAGE+45 ; byte: not 0 once SCROLL has moved it (until MODE)
 rt_scr_due      equ SYS_PAGE+46 ; byte: not 0 if the display chip is still to be told of a SCROLL
 rt_break        equ SYS_PAGE+47 ; byte: not 0 if the editor runs the program: it is checked
+rt_page         equ SYS_PAGE+60 ; byte: 0 if what is drawn goes to the screen at #C000, #80 for the one at #4000 (FLIP)
 
 ; Below the program, from the top down.
 RT_STR_ACC      equ PROGRAM_START-256   ; 256 bytes: joined strings are put together here

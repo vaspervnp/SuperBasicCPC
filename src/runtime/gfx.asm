@@ -59,6 +59,13 @@ g_dy            equ RT_GFX+14   ; word
 g_sx            equ RT_GFX+16   ; word
 g_sy            equ RT_GFX+18   ; word
 g_err           equ RT_GFX+20   ; word
+; rt_line_fast has these in place of the ends of the line:
+g_long          equ g_x0        ; 3 bytes: JP to the step the longer way
+g_short         equ g_x0+3      ; 3 bytes: JP to the step the shorter way
+g_more          equ g_y1        ; word: twice the longer way
+g_less          equ g_x         ; word: twice the shorter way, below zero
+g_high          equ g_err       ; byte: the high byte of the steps left
+g_bits          equ g_err+1     ; byte: the first pixel's bits
 
 SCREEN          equ #C000
 SCREEN_LINES    equ 200
@@ -118,12 +125,17 @@ rt_pen_table:
         defb #02,#82,#0A,#8A,#22,#A2,#2A,#AA
 
 ; rt_line_down: HL = the screen address one line below HL.
+; The eight lines of a row of characters are in the eight blocks of the
+; screen: 8 more in the high byte, until the three bits that say which
+; block come round to none. That holds for a screen at #4000 as well
+; (FLIP), and so does what follows: #C050 more is the next row, #40 less.
 ; Destroys: AF
 rt_line_down:
         ld a,h
         add a,8
         ld h,a
-        ret nc
+        and #38
+        ret nz
         push de
         ld de,SCREEN+SCREEN_BYTES
         add hl,de
@@ -244,10 +256,12 @@ rt_line_address:
         add hl,hl
         ld de,RT_LINES
         add hl,de
-        ld a,(hl)
+        ld e,(hl)
         inc hl
-        ld h,(hl)
-        ld l,a
+        ld a,(rt_page)
+        xor (hl)
+        ld h,a                  ; on the page that is drawn on
+        ld l,e
         ret
 
 ; rt_set_pen: make pen A the one rt_point and rt_fill draw in.
@@ -301,6 +315,19 @@ rt_point:
         add hl,de               ; carry if x is below the width
         pop de
         ret nc
+        call rt_point_where
+        ld a,d
+        cpl
+        and (hl)
+        or e
+        ld (hl),a
+        ret
+
+; rt_point_where: where the pixel at x = HL, y = DE is, which must be on
+; the screen: HL = its byte, D = its bits in that byte, E = those bits in
+; the pen of rt_set_pen.
+; Destroys: AF, BC
+rt_point_where:
         ld a,(rt_idxmask)
         and l
         ld c,a                  ; C = which pixel of its byte
@@ -328,11 +355,6 @@ rt_point_right:
 rt_point_shift:
         dec c
         jr nz,rt_point_right
-        ld a,d
-        cpl
-        and (hl)
-        or e
-        ld (hl),a
         ret
 
 ; rt_fill: a filled rectangle. Its left edge is rt_arg0, its top rt_arg1;
@@ -545,6 +567,13 @@ rt_fill_column_shift:
 
 ; rt_line: a line from rt_arg0, rt_arg1 to x = HL, y = DE, in pen BC.
 ; Both ends are drawn. (Bresenham's way.)
+;
+; A line with both ends on the screen is all on it, and is drawn by going
+; from byte to byte of the screen: rt_line_fast, under a third of the time. One
+; with an end off the screen asks rt_point for every pixel, which leaves
+; out what is not there. Both set the same pixels: with F for twice the
+; error less the longer way less one, a step the shorter way is taken
+; when F is below zero.
 ; Destroys: AF, BC, DE, HL
 rt_line:
         ld (g_x1),hl
@@ -565,6 +594,23 @@ rt_line:
         ld hl,(g_y1)
         ld de,(g_y0)
         call rt_line_delta
+        push hl
+        push bc
+        ld hl,(g_x1)
+        ld de,(g_y1)
+        call rt_line_inside
+        jr nc,rt_line_slow
+        ld hl,(g_x0)
+        ld de,(g_y0)
+        push hl
+        push de
+        call rt_line_inside
+        pop de
+        pop hl
+        jr c,rt_line_quick
+rt_line_slow:
+        pop bc
+        pop hl
         call rt_neg
         ld (g_dy),hl
         ld (g_sy),bc
@@ -616,6 +662,158 @@ rt_line_y:
         add hl,de
         ld (g_y0),hl
         jr rt_line_step
+
+; The line is all on the screen. HL = x0, DE = y0; on the stack the way y
+; goes, then |dy|.
+rt_line_quick:
+        call rt_point_where
+        ld a,d
+        ld (g_bits),a
+        pop bc                  ; the way y goes
+        pop de
+        ld (g_dy),de            ; |dy|
+        push hl                 ; where the first pixel is
+        ld de,rt_line_down
+        bit 7,b
+        jr z,rt_line_ystep
+        ld de,rt_line_up
+rt_line_ystep:
+        ld bc,rt_line_right
+        ld a,(g_sx+1)
+        rla
+        jr nc,rt_line_xstep
+        ld bc,rt_line_left
+rt_line_xstep:
+        ; the longer way goes to g_dx with its step in BC, the shorter to
+        ; g_dy with its step in DE
+        push de
+        ld hl,(g_dx)
+        ld de,(g_dy)
+        or a
+        sbc hl,de
+        add hl,de
+        jr nc,rt_line_longer
+        ld (g_dx),de
+        ld (g_dy),hl
+        pop de
+        push bc
+        ld b,d
+        ld c,e
+rt_line_longer:
+        pop de
+        ld a,#C3                ; JP
+        ld (g_long),a
+        ld (g_long+1),bc
+        ld (g_short),a
+        ld (g_short+1),de
+        ld hl,(g_dy)
+        add hl,hl
+        call rt_neg
+        ld (g_less),hl          ; twice the shorter way, taken away
+        ex de,hl
+        ld hl,(g_dx)
+        ld b,l
+        ld a,h
+        ld (g_high),a           ; steps to take: the high byte, and B
+        push hl
+        add hl,hl
+        ld (g_more),hl          ; twice the longer way
+        pop hl
+        add hl,de
+        dec hl
+        ex de,hl                ; DE = F
+        pop hl
+        ld a,(g_bits)
+        ld c,a
+rt_line_fast:
+        ld a,(g_byte)
+        xor (hl)
+        and c
+        xor (hl)
+        ld (hl),a
+        ld a,b
+        or a
+        jr nz,rt_line_more
+        ld a,(g_high)
+        or a
+        ret z                   ; the end was drawn
+        dec a
+        ld (g_high),a
+rt_line_more:
+        dec b
+        bit 7,d
+        jr z,rt_line_straight
+        push hl
+        ld hl,(g_more)
+        add hl,de
+        ex de,hl
+        pop hl
+        call g_short
+rt_line_straight:
+        push hl
+        ld hl,(g_less)
+        add hl,de
+        ex de,hl
+        pop hl
+        call g_long
+        jr rt_line_fast
+
+; A step of rt_line_fast: HL = the byte, C = the pixel's bits in it.
+; The bits that fall out of a byte leave the first or the last pixel's
+; less one bit, in every mode.
+; Destroys: AF
+rt_line_right:
+        srl c
+        ret nc
+        set 7,c
+        RIGHT_HL
+        ret
+rt_line_left:
+        sla c
+        ret nc
+        inc c
+        ld a,l
+        dec l
+        or a
+        ret nz
+        dec h
+        ld a,h
+        and 7
+        cp 7
+        ret nz
+        ld a,h                  ; out of its block: round, to the end of its own
+        add a,8
+        ld h,a
+        ret
+
+; rt_line_up: HL = the screen address one line above HL.
+; Destroys: AF
+rt_line_up:
+        ld a,h
+        sub 8
+        ld h,a
+        bit 6,h
+        ret nz
+        push de
+        ld de,#4000-SCREEN_BYTES
+        add hl,de
+        pop de
+        set 3,h                 ; in its block, if the row goes round
+        ret
+
+; rt_line_inside: carry if x = HL, y = DE is on the screen.
+; Destroys: AF, DE, HL
+rt_line_inside:
+        ld a,d
+        or a
+        ret nz
+        ld a,e
+        cp SCREEN_LINES
+        ret nc
+        ld de,(rt_width)
+        or a
+        sbc hl,de               ; carry if x is below the width, and not below 0
+        ret
 
 ; HL = |HL - DE|, BC = 1 or -1 as HL was above DE or not.
 rt_line_delta:

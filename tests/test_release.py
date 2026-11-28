@@ -8,7 +8,7 @@ import dskread
 from sbcompiler import compile_source
 
 BUILD = os.path.join(ROOT, 'build')
-PROGRAM = 0x2000
+PROGRAM = 0x2400
 RUNTIME_AT = 0x0100
 
 # On the disc: the file it is made from, where it loads (None: a text).
@@ -59,7 +59,7 @@ class Release(unittest.TestCase):
             self.assertEqual(lines, read(path).splitlines(), name)
 
     def test_the_games(self):
-        """The runtime from &0100 and the program from &2000, with none of
+        """The runtime from &0100 and the program from &2400, with none of
         the checks: what f9 writes."""
         runtime = read('build', 'runtime', 'runtime.bin')
         for name, path in GAMES.items():
@@ -77,7 +77,7 @@ class Release(unittest.TestCase):
         blocks = [number for used in self.files.values() for number in used]
         self.assertEqual(len(blocks), len(set(blocks)))             # no block belongs to two files
         self.assertTrue(all(dskread.DIRECTORY <= number < dskread.BLOCKS for number in blocks))
-        self.assertGreaterEqual(dskread.free(self.image), 24)       # room to work on it
+        self.assertGreaterEqual(dskread.free(self.image), 20)       # room to work on it
         manual = read('docs', 'MANUAL.md').decode()
         self.assertIn('The disc has %dK free' % dskread.free(self.image), manual)
 

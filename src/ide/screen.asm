@@ -26,8 +26,6 @@ KEYWORD         equ 1           ; ways to draw characters, besides 0 and INVERSE
 QUOTED          equ 2           ; they show in mode 1 only
 
 KM_WAIT_KEY       equ #BB18
-SCR_GET_LOCATION  equ #BC0B
-KL_L_ROM_ENABLE   equ #B906
 ROM_MATRICES      equ #3800     ; eight bytes for each character, in the lower ROM
 
 ; sc_init: mode 2, the colours, the characters.

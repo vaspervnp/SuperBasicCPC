@@ -5,7 +5,7 @@ import unittest
 from common import Runtime, signed, word
 
 A, B, VAR = 0x8000, 0x8200, 0x8400
-ACC = 0x1F00
+ACC = 0x2300
 SYS = 0x0040
 DATA_PTR = SYS + 9
 MARK = 0x8800

@@ -23,14 +23,14 @@ plain Z80, CALL and jump table entry included.
 | Addresses | Contents |
 |---|---|
 | `&0100` | The jump table of the runtime, then the runtime |
-| `&1A20` | 160 bytes for the sound: six voices, eight envelopes, what the chip was last given |
-| `&1AC0` | 64 bytes for the eight timers of `every` and `after` |
-| `&1B00` | 256 bytes where the runtime puts what `left$`, `right$` and `mid$` give |
-| `&1C00` | The screen address of each of the 200 lines, two bytes each |
-| `&1D90` | 112 bytes the drawing routines work in |
-| `&1E00` | The sprites: sixteen of sixteen bytes |
-| `&1F00` | 256 bytes where the runtime puts joined strings together |
-| `&2000` | The program's code |
+| `&1E20` | 160 bytes for the sound: six voices, eight envelopes, what the chip was last given |
+| `&1EC0` | 64 bytes for the eight timers of `every` and `after` |
+| `&1F00` | 256 bytes where the runtime puts what `left$`, `right$` and `mid$` give, and through which `bank` copies |
+| `&2000` | The screen address of each of the 200 lines, two bytes each |
+| `&2190` | 112 bytes the drawing routines, the text printer and `bank` work in |
+| `&2200` | The sprites: sixteen of sixteen bytes |
+| `&2300` | 256 bytes where the runtime puts joined strings together |
+| `&2400` | The program's code |
 | after the code | The DATA items, in the order of the source |
 | after them | The string literals |
 | after them | The variables. Not in the file: the program clears them as it starts |
@@ -53,7 +53,7 @@ Every program starts with the same fifteen bytes and ends with the same three:
 ```
 
 A compiler refuses a program whose variables would end less than 256 bytes
-below `&ABDC`, the top of memory on a 6128 with AMSDOS alone.
+below `&ABD1`, the top of memory on a 6128 with AMSDOS alone.
 
 ### Variables
 
@@ -173,7 +173,7 @@ registers the table names as results.
 | `&01CC` | `SB_SIN` | `HL` angle, 256 to the turn | `HL` = 256 × the sine | |
 | `&01CF` | `SB_COS` | `HL` angle | `HL` = 256 × the cosine | |
 | `&01D2` | `SB_SCALE` | `HL`, `DE` | `HL` = `HL` × `DE` / 256, cut towards zero | |
-| `&01D5` | `SB_DEBUG` | | Looks at the stack and, once a frame, at `ESC` (section 11) | `AF`, `B`, `HL` |
+| `&01D5` | `SB_DEBUG` | | Looks at the stack and, once a frame, at `ESC` (section 12) | `AF`, `B`, `HL` |
 | `&01D8` | `SB_BOUND` | `HL`, `DE` | `HL` kept if it is below `DE`, unsigned; else error 50 | |
 | `&01DB` | `SB_STR_LEFT` | `HL` string, `DE` count | `HL` a string: its first `DE` characters | |
 | `&01DE` | `SB_STR_RIGHT` | `HL` string, `DE` count | `HL` a string: its last `DE` characters | |
@@ -187,6 +187,9 @@ registers the table names as results.
 | `&01F6` | `SB_LOAD` | `HL` name, a string; `DE` address | | |
 | `&01F9` | `SB_SAVE` | `HL` name; `DE` length, `BC` address | | |
 | `&01FC` | `SB_SCROLL` | `HL` characters across, `DE` rows down | | 236; the firmware's `SCR SET OFFSET` is called at the next frame flyback |
+| `&01FF` | `SB_PRESHIFT` | `HL` a masked picture, `DE` where its set goes | | |
+| `&0202` | `SB_FLIP` | | | the firmware's `SCR SET BASE` |
+| `&0205` | `SB_BANK` | `arg0` the bank read, `arg1` its address; `HL` the bank written, `DE` its address, `BC` bytes | | 42 a byte, with the interrupts off 256 bytes at a time |
 
 Three addresses in the system page are also used by compiled code: `&0049`,
 `rt_data_ptr`, the next DATA item; and `&0055` and `&0057`, `arg0` and `arg1`
@@ -882,39 +885,52 @@ The game library in mode 0, the pictures being wholly on the screen:
 
 | Statement | T-states |
 |---|---|
-| `plot x, y, 1` | 746 |
-| `line 0, 0, 159, 99, 1` (160 pixels) | 167,979 |
-| `fill 40, 50, 16, 16, 1` (8 bytes by 16 lines) | 7,726 |
-| `blit a, x, y`, 4 bytes by 8 lines | 2,041 |
-| `blitm a, x, y`, the same size | 3,438 |
-| `tile 6, 9, 1`, the same size | 2,554 |
-| `sprite 1, a, x, y` | 450 |
+| `plot x, y, 1` | 790 |
+| `line 0, 0, 159, 99, 1` (160 pixels) | 45,883 |
+| `line 0, 0, 160, 99, 1`: an end off the screen, so every pixel is asked for | 175,836 |
+| `fill 40, 50, 16, 16, 1` (8 bytes by 16 lines) | 7,855 |
+| `blit a, x, y`, 4 bytes by 8 lines | 2,114 |
+| `blitm a, x, y`, the same size | 3,550 |
+| `tile 6, 9, 1`, the same size | 2,627 |
+| `sprite 1, a, x, y` | 489 |
 | `c = collide(0, 1)` | 948 |
+| `print`, each character, in mode 0 | 4,836 |
+| the same in mode 1 | 2,589 |
+| the same in mode 2 | 2,046 |
+| `preshift`, a picture of 4 bytes by 8 lines; of 8 by 16 | 18,081; 61,745 |
+| the same in mode 1, 4 by 8 | 57,167 |
+| `bank`, each byte, from one bank to another | 44 |
 
 `sprites` takes each sprite off the screen and draws it again, keeping what
 it covers. For each sprite that is on:
 
 | Picture, bytes by lines | Pixels in mode 0 | T-states | In a frame | In half a frame |
 |---|---|---|---|---|
-| 2 by 8 | 4 by 8 | 4,529 | 13 | 6 |
-| 4 by 8 | 8 by 8 | 5,729 | 10 | 5 |
-| 8 by 16 | 16 by 16 | 14,561 | 4 | 2 |
-| 16 by 16 | 32 by 16 | 24,194 | 2 | 1 |
-| 20 by 32 | 40 by 32 | 74,756 | 0 | 0 |
+| 2 by 8 | 4 by 8 | 4,658 | 13 | 6 |
+| 4 by 8 | 8 by 8 | 5,858 | 10 | 5 |
+| 8 by 16 | 16 by 16 | 14,802 | 4 | 2 |
+| 16 by 16 | 32 by 16 | 24,436 | 2 | 1 |
+| 20 by 32 | 40 by 32 | 76,212 | 0 | 0 |
 
 That is about 1,700 T-states for each sprite, 200 for each of its lines and
 75 for each of its bytes, up to 16 bytes across; a wider sprite takes two
 passes and about 100 for each byte. (These are the figures since M7:
 drawing asks first whether the screen was scrolled, which added 3 to 6
-hundredths to everything here.)
+hundredths to everything here, and then which of two screens it draws on
+and whether the picture is a set, which added 2 to 9 more.) A sprite of a
+set made by `preshift` costs what a sprite a byte wider costs: 600 more
+for one of 8 lines.
 
 A frame at 50 Hz is 79,872 T-states of a CPC. The loops of
 [BENCHMARKS.md](BENCHMARKS.md) take 1.28 times as long in Caprice32 as the
 T-states counted here come to, so a frame holds about 62,400 of these: the
 last two columns. The firmware is outside these figures. Measured in
-Caprice32: `key` takes about 800 T-states of the CPC, `joy` about 560, and
-printing a character in mode 1 about 12,000, which is why a game draws its
-score with tiles.
+Caprice32: `key` takes about 800 T-states of the CPC, `joy` about 560. The
+firmware printed a character in mode 1 in about 12,000, which is why the
+first game draws its score with tiles; the runtime's own printer (section
+11) takes 3,300 of the CPC's T-states for one, and 800 characters fill a
+screen in 65 frames in mode 0, 34 in mode 1 and 28 in mode 2, where the
+firmware took 193, 132 and 64.
 
 ### A screen that was scrolled
 
@@ -987,9 +1003,9 @@ takes:
 | [examples/scroll.sb](../examples/scroll.sb): a turn with a step (a sprite, a whole column as two pictures and a tile) | 37,400 | 42,500 |
 | [examples/glimmer.sb](../examples/glimmer.sb): a turn with a step (the ship, the rows of the column that differ, the score) | 23,300 | 36,500 |
 | the turn after it (the keyboard, what the ship touches, the next column of the cave, a figure of the score) | 29,900 | 43,400 |
-| [examples/stype.sb](../examples/stype.sb): a turn with a step (up to four sprites, the rock that differs, the board) | 35,900 | 50,200 |
-| its other three turns (the keyboard; what the ship touches and a figure of the score; the next foe) | 33,800 | 44,800 |
-| a turn with a warden there (four sprites, one of them 12 by 12) | 35,400 | 42,600 |
+| [examples/stype.sb](../examples/stype.sb): a turn with a step (up to four sprites, the rock that differs, the board) | 38,200 | 50,000 |
+| its other three turns (the keyboard, or the program's own flying; what the ship touches and a figure of the score; the next foe) | 36,500 | 48,600 |
+| a turn with a warden there (four sprites, one of them 12 by 12) | 35,900 | 43,100 |
 
 And in Caprice32, by the frame counter: 400 turns of the first in 400
 frames; 3,000 turns of the second game in 3,000 frames, with its music and
@@ -1002,8 +1018,9 @@ where the edge is. With three foes and two shots, 140 turns of 3,000 took
 two frames in Caprice32; in the emulator 7% of those turns were over
 46,000 T-states and 3% over 48,000. So a turn of about **47,000** of these
 T-states, sound included, is what a frame holds once the firmware has had
-its part: three quarters of the 62,400. (As the game is now, 13 turns of
-7,800 are over 46,000 in the emulator and one over 48,000.) Three more
+its part: three quarters of the 62,400. (As the game is now, playing by itself, 41 turns of
+7,800 are over 46,000 in the emulator and six over 48,000; in Caprice32
+its 6,000 turns still take 6,000 frames.) Three more
 things were learnt on the way:
 
 - on a screen that has been scrolled, the same six sprites took 29,300
@@ -1052,12 +1069,64 @@ the beam shows for that one frame as it was before.
 In a turn without a step `frame` came back 22 to 29 lines before the top
 and the ship was done by line 22 to 29.
 
-## 11. Not yet compiled
+## 11. What M7 added last
 
-`bank` and `include` get their rules here when they are
-implemented: until then they are the error *Not in this version yet*.
-`env`, `sfx` and `music` are commands like any other (section 9): their
-arguments, then a call of `SB_ENV`, `SB_SFX` or `SB_MUSIC`.
+`env`, `sfx`, `music`, `preshift`, `flip` and `bank` are commands like any
+other (section 9): their arguments, then a call of `SB_ENV`, `SB_SFX`,
+`SB_MUSIC`, `SB_PRESHIFT`, `SB_FLIP` or `SB_BANK`. `bank` has five
+arguments: the first two go to `&0055` and `&0057`.
+
+### Text
+
+`SB_PRINT_CHR` draws a character itself. The runtime has a cursor, a pen
+and a paper of its own, set by `locate`, `pen`, `paper`, `cls` and `mode`,
+and read from the firmware as the program starts.
+
+- The eight bytes of a character's shape are in the lower ROM at `&3800`,
+  and the runtime lies under that ROM. Eleven bytes of the central area at
+  the top of memory switch the ROM in, copy the eight and switch it out.
+- In mode 2 a byte of the shape is a byte of the screen. In mode 1 each
+  half of it is looked up in a table of sixteen screen bytes, in mode 0
+  each quarter in one of four; the tables are made again when the pen,
+  the paper or the mode changes, at the next character.
+- The firmware's `TXT OUTPUT` still gets every character below 32, a
+  character when the cursor is past the last column, and one when it is
+  below the last row. The runtime tells the firmware where its cursor is
+  first, and asks afterwards where the firmware's is and whether the
+  screen was rolled.
+- At `END` the firmware's cursor is put where the runtime's is.
+
+### Two screens
+
+A program with `flip` in it is laid out differently, by both compilers
+alike. The second screen is `&4000`–`&7FFF`, so:
+
+- the code, the `DATA` and the string literals must end at `&4000` or
+  below: error 22 otherwise;
+- the variables start at `&8000`, not after the string literals.
+
+The runtime keeps one byte, 0 or `&80`, which goes into the high byte of
+every screen address it takes from its table of lines: `&C000` or `&4000`.
+`SB_FLIP` changes it and has the firmware's `SCR SET BASE` show the other.
+Going down a line, a screen address has left its block of 2K when the
+three bits `&38` of its high byte are all 0, which is so for both screens.
+
+### A picture at every pixel
+
+A set, as `SB_PRESHIFT` makes it: a byte 0 (no picture is 0 bytes
+across), the size of one of its pictures as a word, then as many masked
+pictures as a byte has pixels, each a byte wider than the one it was made
+from and holding it a pixel further right. `SB_SPRITE` and `SB_BLITM` look
+at the first byte of what they are given, and for a set go on with the
+picture at 3 + (`x` and 1, 3 or 7) × size.
+
+### `include`
+
+Not a statement: the line is replaced by the lines of the file before
+anything is compiled, and each of them carries the number of the line it
+replaced. On the CPC the file is read a character at a time in each of the
+compiler's scans of the text, and each line is stored by the editor's own
+routine, as if it had been typed, before it is compiled.
 
 The compiler on the CPC ([COMPILER.md](COMPILER.md)) writes what this
 document says, byte for byte: `make test` compares the two.

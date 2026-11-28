@@ -142,6 +142,7 @@ PICTURES = [('tiny', 2, 8), ('small', 4, 8), ('big', 8, 16), ('wide', 16, 16), (
 GRAPHICS = [
     ('plot x, y, 1', 'x = 77 : y = 99', 'plot x, y, 1'),
     ('line 0, 0, 159, 99, 1', '', 'line 0, 0, 159, 99, 1'),
+    ('line 0, 0, 160, 99, 1  (an end off)', '', 'line 0, 0, 160, 99, 1'),
     ('fill 40, 50, 16, 16, 1', '', 'fill 40, 50, 16, 16, 1'),
     ('blit @small, x, y  (4 by 8 bytes)', 'x = 40 : y = 50', 'blit @small + 0, x, y'),
     ('blitm @small, x, y', 'x = 40 : y = 50', 'blitm @small, x, y'),
@@ -174,6 +175,13 @@ def graphics():
     print('%-38s %s' % ('game library, mode 0', 'T-states'))
     for name, setup, statement in GRAPHICS:
         print('%-38s %6.0f' % (name, cost(setup, statement)))
+
+    print()
+    print('%-38s %s' % ('print, a character', 'T-states'))
+    for mode in range(3):
+        setup = 'mode %d' % mode
+        ten = cost(setup, 'locate 1, 1 : print "ABCDEFGHIJ";')
+        print('%-38s %6.0f' % ('mode %d' % mode, (ten - cost(setup, 'locate 1, 1 : print "A";')) / 9))
 
     print()
     print('%-30s %8s %10s %12s' % ('SPRITES, each sprite', 'T-states', 'in a frame', 'in half one'))

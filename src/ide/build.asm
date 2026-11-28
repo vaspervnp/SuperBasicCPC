@@ -3,7 +3,7 @@
 ; The compiler is in extra page 1 (src/compiler). It is told where the
 ; text is and how much memory there is, and says what it found, in the
 ; block at CP_BLOCK (shared.inc). A compiled program lies in base memory
-; from #2000 up, where the clipboard was.
+; from PROGRAM_START up, where the clipboard was.
 
 MODE_CHECK      equ 1           ; CP_MODE: only look for errors
 MODE_DEBUG      equ 2           ; for the editor to run: checked as it runs
@@ -558,3 +558,4 @@ msg_faults:
         defb 11,' Stack full'
         defb 9,' Stopped.'
         defb 30,' Cannot read or write the file'
+        defb 29,' Banks 1 to 4 hold the editor'

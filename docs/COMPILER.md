@@ -29,14 +29,14 @@ compiler through `x_compile`:
 | `&00E0` | `CP_GAP` | The text is the places before this one, |
 | `&00E2` | `CP_TAIL` | and those from this one on ([EDITOR.md](EDITOR.md)) |
 | `&00E4` | `CP_TOP` | The last free byte of base memory |
-| `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors; 2 compile with the checks of a program the editor runs ([CODEGEN.md](CODEGEN.md), section 12); 4 no compiling: where is the variable named at `&1F00`? |
+| `&00E6` | `CP_MODE` | 0 compile; 1 only look for errors; 2 compile with the checks of a program the editor runs ([CODEGEN.md](CODEGEN.md), section 12); 4 no compiling: where is the variable named at `&2300`? |
 | `&00E7` | `CP_ERROR` | 0, or the number of the error. The editor has the words |
 | `&00E8` | `CP_POS` | Where in the body of the stored line the error is; `&FF` for the whole line |
 | `&00E9` | `CP_LINE` | The line of the error |
 | `&00EB` | `CP_END` | The first byte after the program |
 | `&00ED` | `CP_VARS` | The bytes of its variables |
 
-The compiled program lies in base memory from `&2000` up: code, then the
+The compiled program lies in base memory from `&2400` up: code, then the
 `DATA` items, then the string literals, as `sbc` writes them to a file.
 
 `f5` asks for 2, `f6` for 1 and `f9` for 0. With 4 the compiler looks a name
@@ -74,10 +74,11 @@ compiles.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 1, `&4000` | 13.5K | The compiler's code and tables |
+| Extra page 1, `&4000` | 13.8K | The compiler's code and tables |
 | after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 1.9K | Free: what is still to be added to the language goes here |
-| `&1F00`–`&1FFF` | 256 | The stored line being compiled |
+| after them, to `&7FFF` | 1.7K | Free |
+| `&2300`–`&23FF` | 256 | The stored line being compiled |
+| `&2200`–`&22FF` | 256 | A line of a file that is included, as its characters come from the disc |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
 | below that | 1K | The tokens of one line |
 | below that, down to `&8000` at most | up to 6.6K | The names and labels of the program, as they are met; and among them the addresses of the labels the compiler makes for itself, in blocks of 256 bytes for 128 of them |
@@ -108,11 +109,38 @@ routines of the system page do what must be done with another page there
 | `&009D` | `x_switch` | `A` = a page: its code runs from here on |
 | `&00A2` | `x_compile` | From the editor: call the compiler |
 | `&00AE` | `x_run` | From the editor: run the program; its `END` comes back to the editor |
-| `&00C1` | `x_keyword` | From the compiler: is a name a keyword? (The editor has the list.) |
+| `&00C1` | `x_keyword` | From the compiler: is a name a keyword? (The editor has the list.) With `E` = 0: store the `D` characters at `HL` as a line of the text, as the editor does a line that was typed |
 | `&00D2` | `x_save` | From the editor: `CAS OUT DIRECT` with base memory in the window: `f9` |
 
 Every byte of the program is written through `x_poke`, and every line of the
 text is read through `x_ldir`.
+
+### A file that is included
+
+A line that is `include "FILE"` and nothing else is not compiled: the
+routine that hands the compiler its next line opens the file and hands it
+the lines of the file instead, one for each call, until the file ends. It
+does so in each of the three scans of the text, so the disc is read three
+times.
+
+- The characters come from `CAS IN CHAR`, into the 256 bytes at `&2200`,
+  up to a carriage return; `&1A` ends the file, and so does AMSDOS saying
+  so. The editor's tokenizer then stores the line at `&2300`, where a line
+  of the text would have been copied.
+- AMSDOS needs 2K while a file is open. The first `include` takes them
+  from below the names, for the rest of the compiling: the names then have
+  4.6K, and must still stay above `&8000`.
+- The line counter does not move while the file is read, so an error in
+  the file has the number of the `include` line; its place in the line is
+  given as the start, because the line the editor would show is not the
+  one that is wrong.
+- An `include` in the file is error 25, a line of more than 255
+  characters error 3, a file that cannot be read to its end error 29, and
+  no such file error 21. An error anywhere closes the file.
+
+The reference compiler does the same with the files beside the program
+(`Compiler.with_files`), so that both give the same bytes and the same
+error at the same line.
 
 ## Limits of its own
 
@@ -123,7 +151,7 @@ with `sbc` and not on the CPC.
 |---|---|
 | Names and labels | 6.6K at most, in base memory above `&8000`: a variable, a constant or a procedure takes its name and 12 bytes, a label its name and 11, a parameter or a `local` one byte more. Past that: *Too many names*. 127 procedures with a parameter each take 6.1K |
 | The compiler's own labels | Each `IF`, loop, procedure or comparison that needs a place to jump to takes one; every 128 of them take 256 bytes of the same 6.6K, and there may be 2,048. Past that: *Too many names* as well |
-| The program | It must end below its own names, which lie 4.6K below the top of memory (the compiler's tokens, trees and stack are above them): 30K for the program and its names together on a 6128 with AMSDOS alone. Past that: *Program too large* |
+| The program | It must end below its own names, which lie 4.6K below the top of memory (the compiler's tokens, trees and stack are above them): 29K for the program and its names together (27K with an `include`, which costs AMSDOS's 2K) on a 6128 with AMSDOS alone. Past that: *Program too large* |
 | `incbin` | A file with an AMSDOS header (a binary file) gives the bytes its header says; a file without one gives every byte of its records. If the disc cannot be read to the end of the file, or the file is shorter than its header says: *Cannot read the file* (29). `f6` only asks a file with a header how long it is, so it is `f5` or `f9` that finds this |
 
 And one that both compilers have, new with this one: brackets (of an
@@ -208,7 +236,9 @@ What the tests found, in the order they found it:
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file, and with one of 3K that has a sector that cannot be read.
-- The compiler's page has 1.9K left.
+- The compiler's page has 1.7K left.
+- `include` was run on the CPC in Caprice32 with one file of seven lines.
+  How long the three readings of a long file take was not timed.
 - `CTRL-W` does not show a parameter or a `local` of a procedure, nor an
   array of strings.
 - RASM 3.2.5 would not assemble `cp '='` at one place of

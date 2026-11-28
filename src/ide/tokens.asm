@@ -8,6 +8,16 @@ ERR_BAD_CHAR    equ 2
 ERR_TOO_LONG    equ 3
 BODY_MOST       equ 252         ; bytes of a body: a stored line is 255 at most
 
+; ed_asked: what the compiler asks of the editor, through x_keyword.
+; In:  A = the length of a name at HL: carry if it is a keyword.
+;      A = 0: the D characters at HL become a stored line at XBUF, as
+;      tk_tokenize has it
+ed_asked:
+        or a
+        jp nz,kw_find
+        ld b,d
+        ; fall through
+
 ; tk_tokenize: the stored form of a line of text, at XBUF.
 ; In:  HL = the text, B = its length
 ; Out: carry if it cannot be stored: A = ERR_BAD_CHAR or ERR_TOO_LONG,

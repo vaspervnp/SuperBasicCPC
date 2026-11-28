@@ -112,6 +112,8 @@
  fill x, y, w, h, pen
  scroll across, down
        then frame, then draw the edge
+ flip   show what was drawn; draw on
+        the other of two screens
 
  x counts pixels from the left,
  y lines from the top.
@@ -147,6 +149,8 @@
  incbin "FILE.EXT" a file as bytes
  blit @p, x, y     covers
  blitm @p, x, y    masked
+ preshift @p, @room     p at every
+        pixel: sprite n, @room, x, y
  blitx @p, x, y    XOR
  sprite n, @p, x, y     n: 0 to 15
  spriteoff n
@@ -210,6 +214,10 @@
  inline b, ...     machine code
  load name$, address
  save name$, address, length
+ bank b, address, b2, address2, n
+        n bytes between banks; 0 is
+        the program's own memory
+ include "FILE.SB"  its lines, here
 
  What stops a program run with f5:
  Subscript out of range
@@ -217,3 +225,4 @@
  Out of data
  Stack full
  Cannot read or write the file
+ Banks 1 to 4 hold the editor

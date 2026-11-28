@@ -8,7 +8,7 @@ from screen import BYTES, LINES, Screen, line_address, picture_bytes, random_pic
 ARG0, ARG1 = 0x0040 + 21, 0x0040 + 23
 PICTURE = 0x6000
 HEAP = 0x0040 + 31
-RT_LINES, RT_SPRITE_TABLE = 0x1C00, 0x1E00      # src/runtime/sysvars.inc
+RT_LINES, RT_SPRITE_TABLE = 0x2000, 0x2200      # src/runtime/sysvars.inc
 
 
 class Machine(Runtime):
@@ -118,12 +118,28 @@ class Drawing(GfxCase):
                      (70, 5, 70, 60), (60, 60, 5, 5), (-10, 50, 30, -10), (40, 190, 90, 230)]
             lines += [tuple(rng.randrange(-30, model.width + 30) if i % 2 == 0
                             else rng.randrange(-20, 220) for i in range(4)) for _ in range(20)]
+            # all on the screen, every way: these go from byte to byte
+            lines += [(rng.randrange(model.width), rng.randrange(200), rng.randrange(model.width),
+                       rng.randrange(200)) for _ in range(30)]
+            lines += [(0, 0, model.width - 1, 0), (model.width - 1, 199, 0, 199), (0, 199, 0, 0),
+                      (model.width - 1, 0, model.width - 1, 199), (model.width - 1, 0, 0, 199)]
             for x0, y0, x1, y1 in lines:
                 pen = rng.randrange(16)
                 m.args(word(x0), word(y0))
                 m.call('SB_LINE', hl=word(x1), de=word(y1), bc=pen, max_ticks=40_000_000)
                 model.line(x0, y0, x1, y1, pen)
                 self.same(m, model, 'mode %d, line %r' % (mode, (x0, y0, x1, y1)))
+
+    def test_a_line_on_the_screen_is_quick(self):
+        """From byte to byte it is under a third of what a pixel at a time
+        takes, which a line with an end off the screen still does."""
+        m = Machine(0)
+        m.args(0, 0)
+        on = m.call('SB_LINE', hl=159, de=99, bc=1).ticks
+        m.args(0, 0)
+        off = m.call('SB_LINE', hl=160, de=99, bc=1, max_ticks=40_000_000).ticks
+        self.assertLess(on, 50_000)
+        self.assertGreater(off, 3 * on)
 
 
 class Pictures(GfxCase):
@@ -173,7 +189,7 @@ class Sprites(GfxCase):
         self.rng = random.Random(77)
         self.m.poke(HEAP, [0x00, 0x90])                 # free memory from #9000
         self.m.call('RT_CLEAR_BYTES', hl=RT_SPRITE_TABLE, bc=256)
-        self.m.poke(0x1D90 + 60, [0])                   # s_count: no sprites in use
+        self.m.poke(RT_SPRITE_TABLE - 112 + 60, [0])    # s_count: no sprites in use
         self.pictures = {}
         address = 0x6000
         for name, (w, h) in (('a', (2, 8)), ('b', (4, 16)), ('c', (3, 5)), ('big', (6, 30)),
@@ -440,6 +456,27 @@ class AcrossTheJoin(GfxCase):
                 m.call('SB_PLOT', hl=word(x), de=line + 2, bc=9)
                 model.plot(x, line + 2, 9)
             self.same(m, model, 'plot')
+
+    def test_lines(self):
+        """Lines that are all on the screen go from byte to byte of it:
+        right and left over the join, down and up through its row."""
+        for m, column, line, rng in self.machines():
+            model = m.noise(rng)
+            x = column * 2
+            lines = [(x - 9, line + 3, x + 9, line + 3), (x + 9, line + 5, x - 9, line + 5),
+                     (x - 7, line - 12, x + 8, line + 19), (x + 8, line + 19, x - 7, line - 12),
+                     (x - 1, line - 9, x + 1, line + 17), (0, line + 7, 159, line), (159, 0, 0, 199),
+                     (x, 199, x + 3, 0)]
+            lines += [(rng.randrange(160), rng.randrange(200), rng.randrange(160), rng.randrange(200))
+                      for _ in range(12)]
+            for x0, y0, x1, y1 in lines:
+                x0, x1 = min(max(x0, 0), 159), min(max(x1, 0), 159)
+                y0, y1 = min(max(y0, 0), 199), min(max(y1, 0), 199)
+                pen = rng.randrange(1, 16)
+                m.args(word(x0), word(y0))
+                m.call('SB_LINE', hl=word(x1), de=word(y1), bc=pen, max_ticks=40_000_000)
+                model.line(x0, y0, x1, y1, pen)
+                self.same(m, model, 'line %r, the join at byte %d of line %d' % ((x0, y0, x1, y1), column, line))
 
     def test_pictures(self):
         for m, column, line, rng in self.machines():

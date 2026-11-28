@@ -45,22 +45,27 @@ run under BASIC, so both are available to it.
 |---|---|---|
 | `&0000–&003F` | 64 | RST vectors (firmware) |
 | `&0040–&00FF` | 192 | System page: the runtime's variables (60 bytes); from `&0080` the routines through which the IDE reaches the pages of the text, writes a program, runs it and saves it (96 bytes); from `&00E0` what the editor tells the compiler (15 bytes) |
-| `&0100–&1A1F` | 6.3K | Runtime library (5,735 bytes so far in M7) |
-| `&1A20–&1ABF` | 160 | The sound: voices, envelopes, what the chip was last given |
-| `&1AC0–&1AFF` | 64 | The timers of `every` and `after` |
-| `&1B00–&1BFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give |
-| `&1C00–&1D8F` | 400 | The screen address of each of the 200 lines |
-| `&1D90–&1DFF` | 112 | Work area of the drawing routines |
-| `&1E00–&1EFF` | 256 | The sixteen sprites |
-| `&1F00–&1FFF` | 256 | Where the runtime puts joined strings together |
-| `&2000–&ABE5` | 35K | The compiled program, its variables and arrays, then what the sprites cover; the stack at the top, growing down |
-| `&ABDC–&ABFB` | 32 | The runtime's central area: frame flyback block, its routine (which counts the frame, and has the display chip told of a `scroll` and the sound played), the frame counter |
+| `&0100–&1E1F` | 7.3K | Runtime library (6,793 bytes, 663 free) |
+| `&1E20–&1EBF` | 160 | The sound: voices, envelopes, what the chip was last given |
+| `&1EC0–&1EFF` | 64 | The timers of `every` and `after` |
+| `&1F00–&1FFF` | 256 | Where the runtime puts what `left$`, `right$` and `mid$` give; what `bank` copies passes through here |
+| `&2000–&218F` | 400 | The screen address of each of the 200 lines |
+| `&2190–&21FF` | 112 | Work area of the drawing routines, of the text printer and of `bank` |
+| `&2200–&22FF` | 256 | The sixteen sprites |
+| `&2300–&23FF` | 256 | Where the runtime puts joined strings together |
+| `&2400–&ABD0` | 34K | The compiled program, its variables and arrays, then what the sprites cover; the stack at the top, growing down |
+| `&ABD1–&ABFB` | 43 | The runtime's central area: frame flyback block, its routine (which counts the frame, and has the display chip told of a `scroll` and the sound played), the frame counter, and the eleven bytes that copy the shape of a character out of the lower ROM |
 | `&ABFC–&B0FF` | 1.25K | AMSDOS |
 | `&B100–&BFFF` | 3.75K | Firmware variables, jumpblocks, the firmware's own stack |
 | `&C000–&FFFF` | 16K | Screen memory |
 
-`&0100` is fixed, and so is `&2000`: the runtime has 0.7K to grow into before
-its buffers. The
+`&0100` is fixed. The program started at `&2000` until the text printer was
+written at the end of M7, and at `&2400` since: every address in this table
+below the program is `PROGRAM_START` less something in the sources, so the
+move was one number. The runtime has 663 bytes to grow into before its
+buffers. A program that uses `flip` has a second screen at `&4000–&7FFF`:
+it must end below that, and its variables start at `&8000`
+([CODEGEN.md](CODEGEN.md), section 11). The
 split between `&ABFC` and `&B100` is measured (experiment 6), and the central
 area lies wherever the top of free memory is.
 
@@ -74,6 +79,15 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
 | `&C4` | Editor, tokenizer, files, menus |
 | `&C5` | Compiler. The names and labels of the program are in base memory while it compiles ([COMPILER.md](COMPILER.md)) |
 | `&C6`, `&C7` | Source text in tokens (32K) |
+
+A program built to disc has the four pages to itself, and those of a memory
+expansion: `bank` copies between any two of them, or between one and the
+program's own memory. Bank 1 is `&C4`, 4 is `&C7`, 5 is `&CC`, 8 is `&CF`,
+9 is `&D4`, as the expansions of the CPC number them: 64K for each step of
+8 in the value. A program the editor runs is refused banks 1 to 4. The
+copy goes through `&1F00` in pieces of 256 bytes, with the interrupts off
+while a page is in the window, because the runtime's frame routine may want
+the memory under it.
 
 ## Rules that follow
 
@@ -98,11 +112,11 @@ Selected by writing `&C4`–`&C7` to port `&7Fxx`; the page chosen replaces
 
 ## The IDE
 
-While the editor runs it uses base memory too: `&1E00`–`&1FFF` for stored
-lines on their way, `&2000`–`&27FF` for AMSDOS's buffer, `&2800`–`&97FF`
+While the editor runs it uses base memory too: `&2200`–`&23FF` for stored
+lines on their way, `&2400`–`&2BFF` for AMSDOS's buffer, `&2C00`–`&97FF`
 for the clipboard, and the top of free memory for its stack. The compiler
 takes the 4.6K below the top for its tokens, its trees and its stack, and
-writes the program from `&2000` up. [EDITOR.md](EDITOR.md) and
+writes the program from `&2400` up. [EDITOR.md](EDITOR.md) and
 [COMPILER.md](COMPILER.md) have the whole of it. Three more things were
 learned in Caprice32 while the editor was written:
 
@@ -115,7 +129,9 @@ learned in Caprice32 while the editor was written:
 ## Not yet measured
 
 - A real CPC 6128.
-- A machine with more expansion ROMs, or with a memory expansion beyond 128K.
+- A machine with more expansion ROMs, or with a memory expansion beyond
+  128K: `bank` with a number above 4 was run only in the tests, where the
+  port is a model.
 - How deep the firmware's own stack may go.
 - The cost of switching banks for every line the compiler reads, on its own:
   the whole of a pass is 115 lines a second ([COMPILER.md](COMPILER.md)).

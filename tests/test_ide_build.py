@@ -1,8 +1,9 @@
 """f5 and f6 in the editor: the program is compiled, an error takes the
 cursor to its place, and a program that compiles is run and comes back."""
+import os
 import unittest
 
-from common import RUNTIME, runtime_entries
+from common import ROOT, RUNTIME, runtime_entries
 from ide import ESC, F5, F6, F9, LOOK, RETURN, ctrl
 from native import Native
 from sbcompiler import compile_source
@@ -50,6 +51,30 @@ class Build(unittest.TestCase):
                          ['for i = 1 to 3', 'print i * 7;" ";', 'next', 'print "done"'])
         ide.type('x', LOOK)                     # the cursor is where it was
         self.assertEqual(ide.looks[-1][4].rstrip(), 'x')
+
+    def test_a_file_that_is_included(self):
+        """Its lines are read from the disc as the program is compiled:
+        the text in the editor is only the line that names it."""
+        ide = editor('include "PART.SB"', 'for i = 1 to LIMIT : twice i : next', 'print total')
+        with open(os.path.join(ROOT, 'tests', 'programs', 'PART.SB'), 'rb') as f:
+            ide.files['PART.SB'] = f.read()
+        ide.type(F5, ' ', LOOK)
+        self.assertEqual(ide.printed(), '30\r\n')
+        self.assertEqual(ide.looks[-1][0].rstrip(), 'include "PART.SB"')
+        self.assertIsNone(ide.reading)
+
+    def test_an_error_in_a_file_that_is_included(self):
+        """The cursor cannot go into the file: it goes to the INCLUDE."""
+        ide = editor('a = 1', 'include "WRONG.SB"', 'print a')
+        ide.files['WRONG.SB'] = b'a = 1\r\n  b = = 2\r\n\x1a'
+        ide.type(F6, LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' Syntax error')
+        ide.type('#', LOOK)
+        self.assertEqual(ide.looks[-1][1].rstrip(), '#include "WRONG.SB"')
+        self.assertIsNone(ide.reading)                  # and the file was let go
+        ide = editor('include "NOPE.SB"')
+        ide.type(F6, LOOK)
+        self.assertEqual(ide.looks[-1][STATUS].rstrip(), ' File not found')
 
     def test_run_twice(self):
         ide = editor('print 1')
@@ -144,11 +169,11 @@ class Building(unittest.TestCase):
         with open(RUNTIME + '.bin', 'rb') as f:
             runtime = f.read()
         self.assertEqual(ide.looks[-1][STATUS].rstrip(),
-                         ' Built: %d bytes' % (0x2000 - 0x100 + len(program)))
+                         ' Built: %d bytes' % (0x2400 - 0x100 + len(program)))
         built = ide.files['GAME.BIN']
         self.assertEqual(ide.entry, 0x100)
-        self.assertEqual(len(built), 0x2000 - 0x100 + len(program))
-        self.assertEqual(built[0x2000 - 0x100:], program)       # with none of the checks
+        self.assertEqual(len(built), 0x2400 - 0x100 + len(program))
+        self.assertEqual(built[0x2400 - 0x100:], program)       # with none of the checks
         # The runtime as it is on the disc, but for the places it writes in itself.
         different = [i for i in range(len(runtime)) if built[i] != runtime[i]]
         self.assertLess(len(different), 8, different)

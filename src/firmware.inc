@@ -9,8 +9,11 @@ TXT_INITIALISE    equ #BB4E
 TXT_OUTPUT        equ #BB5A
 TXT_CLEAR_WINDOW  equ #BB6C
 TXT_SET_CURSOR    equ #BB75
+TXT_GET_CURSOR    equ #BB78     ; H = the column, L = the row, both from 1
 TXT_SET_PEN       equ #BB90
 TXT_SET_PAPER     equ #BB96
+TXT_GET_PEN       equ #BB93
+TXT_GET_PAPER     equ #BB99
 GRA_INITIALISE    equ #BBBA
 SCR_INITIALISE    equ #BBFF
 SCR_SET_MODE      equ #BC0E
@@ -29,7 +32,10 @@ CAS_OUT_DIRECT    equ #BC98
 KL_ROM_WALK       equ #BCCB
 KL_INIT_BACK      equ #BCCE
 SCR_SET_OFFSET    equ #BC05     ; HL = where the screen starts in its memory
+SCR_SET_BASE      equ #BC08     ; A = the high byte of where screen memory is: #C0 or #40
+SCR_GET_LOCATION  equ #BC0B     ; HL = where it starts now
 KL_NEW_FRAME_FLY  equ #BCD7
+KL_L_ROM_ENABLE   equ #B906     ; A = the state of the ROMs before
 KL_L_ROM_DISABLE  equ #B909     ; A = the state of the ROMs before
 KL_ROM_RESTORE    equ #B90C     ; A = the state to go back to
 KL_DEL_FRAME_FLY  equ #BCDD

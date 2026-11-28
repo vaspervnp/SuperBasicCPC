@@ -83,13 +83,15 @@ class Screen:
                 self.rows[y][x] = value
 
     @classmethod
-    def of(cls, machine, mode, offset=0):
+    def of(cls, machine, mode, offset=0, base=SCREEN):
+        """The screen in the machine's memory: the one at #C000, or the
+        second one at #4000 that FLIP draws on."""
         return cls(mode, offset=offset,
-                   memory=[bytearray(machine.peek(SCREEN + line * BLOCK, BLOCK)) for line in range(8)])
+                   memory=[bytearray(machine.peek(base + line * BLOCK, BLOCK)) for line in range(8)])
 
-    def to(self, machine):
+    def to(self, machine, base=SCREEN):
         for line, block in enumerate(self.memory):
-            machine.poke(SCREEN + line * BLOCK, block)
+            machine.poke(base + line * BLOCK, block)
 
     def copy(self):
         return Screen(self.mode, memory=[bytearray(block) for block in self.memory], offset=self.offset)
@@ -118,6 +120,15 @@ class Screen:
         pens = decode(self.mode, self.rows[y][x // per])
         pens[x % per] = pen % PENS[self.mode]
         self.rows[y][x // per] = encode(self.mode, pens)
+
+    def text(self, string, column, row, pen, paper, shape):
+        """Characters as the runtime draws them: eight pixels by eight
+        lines each whatever the mode, COLUMN and ROW from 0; shape(code)
+        gives a character's eight rows."""
+        for at, code in enumerate(string.encode('latin-1')):
+            for line, bits in enumerate(shape(code)):
+                for pixel in range(8):
+                    self.plot((column + at) * 8 + pixel, row * 8 + line, pen if bits & 0x80 >> pixel else paper)
 
     def fill(self, x, y, w, h, pen):
         for line in range(max(y, 0), min(y + h, LINES)):
@@ -157,6 +168,20 @@ class Screen:
                 else:
                     keep, put = rows[line][2 * byte], rows[line][2 * byte + 1]
                     self.rows[sy][sx] = self.rows[sy][sx] & keep | put
+
+
+    def blit_to_the_pixel(self, picture, x, y):
+        """A masked picture with its left edge at the pixel x, as one of
+        a set made by PRESHIFT is drawn: what the picture keeps of the
+        screen it keeps a pixel at a time."""
+        width, height, rows = picture
+        per = PIXELS[self.mode]
+        for line in range(height):
+            for byte in range(width):
+                keep, put = decode(self.mode, rows[line][2 * byte]), decode(self.mode, rows[line][2 * byte + 1])
+                for pixel in range(per):
+                    if not keep[pixel]:
+                        self.plot(x + byte * per + pixel, y + line, put[pixel])
 
 
 def picture_bytes(picture):

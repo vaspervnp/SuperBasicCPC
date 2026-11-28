@@ -7,8 +7,8 @@
 ; page (system.asm).
 ;
 ; Its stack is at the top of free base memory. While it runs, nothing else
-; uses the base memory above the runtime, and #1C00-#1FFF, which belongs
-; to the runtime of a running program, is free for buffers.
+; uses the base memory above the runtime, and the 1.5K below a program,
+; which belongs to the runtime of a running program, is free for buffers.
 
         include 'firmware.inc'
         include 'runtime/sysvars.inc'
@@ -18,8 +18,8 @@
 IDE_END         equ #8000
 
 ; Buffers in base memory, outside the window (shared.inc has XBUF and KEPT).
-FILE_BUFFER     equ #2000       ; 2K for AMSDOS while a file is open
-CLIPBOARD       equ #2800       ; the lines cut or copied, up to CLIP_END:
+FILE_BUFFER     equ PROGRAM_START       ; 2K for AMSDOS while a file is open
+CLIPBOARD       equ PROGRAM_START+#800  ; the lines cut or copied, up to CLIP_END:
 CLIP_END        equ #9800       ; above it the compiler keeps its tokens and trees
 
 NV_MOST         equ 128         ; labels the list of labels holds
@@ -30,7 +30,7 @@ NV_MOST         equ 128         ; labels the list of labels holds
 ide_cold:       jp ed_cold      ; from the loader: a new, empty program
 ide_keys:       jp ed_wait      ; go on waiting for a key (the tests come in here)
 ide_warm:       jp ed_warm      ; from a program that has ended
-ide_keyword:    jp kw_find      ; for the compiler: is a name a keyword?
+ide_keyword:    jp ed_asked     ; for the compiler: is a name a keyword? and: store this line
 
         include 'ide/system.asm'
         include 'ide/textio.asm'

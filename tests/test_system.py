@@ -8,7 +8,7 @@ import unittest
 from common import DONE, PROGRAM_START, Runtime
 
 TOP = 0xABFB                    # what KL ROM WALK leaves on a 6128 with AMSDOS
-CENTRAL = TOP - 31              # the 32 bytes of the central area
+CENTRAL = TOP - 42              # the 43 bytes of the central area
 TICK, COUNT = CENTRAL + 12, CENTRAL + 30
 AMSDOS_AREA, WORKSPACE = 0xBE7D, 0xAC00
 SYS = 0x0040
@@ -74,14 +74,16 @@ class Start(unittest.TestCase):
         m.poke(SYS + 6, [DONE & 255, DONE >> 8])                # rt_exit
         m.calls.clear()
         m.call('SB_END')
-        self.assertEqual([(c[0], c[4]) for c in m.calls], [('KL_DEL_FRAME_FLY', CENTRAL)])
+        # the firmware's cursor is put after the program's text first
+        self.assertEqual([(c[0], c[4]) for c in m.calls],
+                         [('TXT_SET_CURSOR', 0x0101), ('KL_DEL_FRAME_FLY', CENTRAL)])
 
     def test_run_takes_top_and_exit_from_the_caller(self):
         m = Runtime()
         m.poke(PROGRAM_START, [0xC3, DONE & 255, DONE >> 8])
         m.call('SB_RUN', hl=0x9FFF, de=0x1234)
         self.assertEqual((m.word(SYS + 0), m.word(SYS + 6)), (0x9FFF, 0x1234))
-        self.assertEqual(m.cpu.sp, 0x9FFF - 31)
+        self.assertEqual(m.cpu.sp, 0x9FFF - 42)
         self.assertEqual([c[0] for c in m.calls], ['KL_NEW_FRAME_FLY'])   # no ROM walk
 
 
@@ -119,9 +121,13 @@ class Screen(unittest.TestCase):
     def test_cls(self):
         self.assertEqual([c[0] for c in self.firmware('SB_CLS')], ['TXT_CLEAR_WINDOW'])
 
-    def test_locate(self):
-        (name, _, _, _, hl), = self.firmware('SB_LOCATE', hl=12, de=7)
+    def test_locate_moves_the_runtimes_own_cursor(self):
+        """The firmware is told where it is when it is asked for something:
+        here, a bell."""
+        self.assertEqual(self.firmware('SB_LOCATE', hl=12, de=7), [])
+        (name, _, _, _, hl), = self.firmware('SB_PRINT_CHR', a=7)
         self.assertEqual((name, hl), ('TXT_SET_CURSOR', 12 << 8 | 7))   # H column, L row
+        self.assertEqual(self.m.firm, [7])
 
     def test_pen_and_paper(self):
         (name, a, _, _, _), = self.firmware('SB_PEN', hl=3)

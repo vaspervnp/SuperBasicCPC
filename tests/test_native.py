@@ -52,6 +52,9 @@ class Differential(unittest.TestCase):
             with open(path, 'rb') as f:
                 MACHINE.files[name] = f.read()
             MACHINE.headers.add(name)   # as a binary file is on a disc
+        for path in glob.glob(os.path.join(PROGRAMS, '*.SB')):
+            with open(path, 'rb') as f: # texts as the editor saves them, for INCLUDE
+                MACHINE.files[os.path.basename(path)] = f.read()
 
     def same(self, text):
         """As a program on its own, and as the editor compiles one to run it."""
@@ -233,6 +236,44 @@ incbin 5
         for line in self.WRONG.strip('\n').split('\n'):
             with self.subTest(line=line):
                 self.same(line)
+
+    INCLUDES = [
+        'include "PART.SB"\nfor i = 1 to LIMIT : twice i : next\nprint total; peek(@table + 1)',
+        'total = 1\n  include "PART.SB"\ntwice 4\ninclude "MORE.SB"\nthrice 2\nprint total',
+        'thrice 1\nif total then\ninclude "MORE.SB"\nendif\ninclude "EMPTY.SB"\ninclude "NOEND.SB"',
+        'include "NOEND.SB"',
+        'include "x"', 'include 5', 'include "PART.SB" : print 1', 'a = 1 : include "PART.SB"',
+        'a = 1\ninclude "NESTED.SB"', 'a = 1\n\ninclude "WRONG.SB"\nprint 2', 'include "OPEN.SB"\nprint 1',
+        'include "PART.SB"\ninclude "PART.SB"', 'include "PART.SB"\ngoto nowhere',
+        'include "PART.SB"\nx = 1 / 0', 'include', 'include "PART.SB', 'include "MORE.SB" \' a part',
+    ]
+
+    def test_files_that_are_included(self):
+        """The lines of a file, where its INCLUDE is; and an error in one
+        of them is of the whole line of the INCLUDE."""
+        for text in self.INCLUDES:
+            with self.subTest(text=text):
+                self.same(text)
+                self.assertIsNone(MACHINE.reading)          # no file is left open
+        want = reference(self.INCLUDES[0])
+        self.assertEqual(want[0], 'ok')
+        self.assertEqual(reference('include "LONGLINE.SB"')[:3], ('error', 3, 1))
+        self.assertEqual(native('include "LONGLINE.SB"')[:3], ('error', 3, 1))
+
+    NEW = ['flip', 'a = 1\nflip\nprint a', 'dim byte r(99)\npreshift @p, @r(0)\n:p bytes 1, 1, 255, 0',
+           'bank 0, 1, 2, 3, 4', 'bank 1, 2, 3', 'preshift 1', 'flip 1', 'x = bank', 'x = flip',
+           'x = preshift', 'dim a(3000)\nflip', 'include "PART.SB"\nflip\ntwice 2\nprint total']
+
+    def test_the_last_of_m7(self):
+        """PRESHIFT, FLIP and BANK are commands like any other; with FLIP
+        the variables go above the second screen, and the program must
+        end below it."""
+        for text in self.NEW:
+            with self.subTest(text=text):
+                self.same(text)
+        long = ''.join('a = a + %d\n' % n for n in range(1500))
+        self.same(long + 'flip')
+        self.same('flip\n' + long)
 
     def test_blocks_left_open(self):
         self.same('if a then\nwhile b\nrepeat')

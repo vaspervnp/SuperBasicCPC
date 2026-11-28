@@ -149,8 +149,65 @@ a: t1 v15 s10 o6 c8.
 
 There are no triplets and no notes shorter than a sixteenth; a note longer
 than a whole one is written as two, and sounds as two. This is the
-project's own way of writing music: tunes from a tracker cannot be read
-(see *Not done*).
+project's own way of writing music; the notes of a tune made in a tracker
+can be turned into it.
+
+## A tune from a tracker: tools/sbmod.py
+
+[tools/sbmod.py](../tools/sbmod.py) reads a module, the `.MOD` of four
+channels and 31 samples that ProTracker wrote on the Amiga and that
+today's trackers still save, and writes the text above:
+
+```
+python3 tools/sbmod.py SONG.MOD --sample 2=@2 --sample 3=x7 > song.txt
+python3 tools/sbmusic.py song.txt
+```
+
+```
+' jig, from a module called "test tune": 24 rows of its channels 1, 2, 3.
+'   sample 1 "lead": envelope 1
+'   sample 2 "bass": envelope 2
+'   sample 3 "snare": a drum, x7
+tune jig
+tempo 3
+a: @1 v11 o4 c8 e8 g4 v7 o5 c8 r4. | t6 v11 o3 a8. o4 a#4 r16
+b: @2 v15 o3 c2 g2 | t6 a2
+c: r4 x7 v9 o4 c2 c4 | t6 r2
+```
+
+The text is there to be read and changed before `sbmusic.py` has it.
+
+| Option | |
+|---|---|
+| `--name NAME` | The name of the tune; the file's, without this. |
+| `--channels 1,2,4` | Which three (or fewer) channels of the module become `a`, `b` and `c`. 1, 2 and 3 without this. |
+| `--octave N` | The octave the module's `C-2` becomes, and the others with it: 4 without this. |
+| `--sample 3=@2` | Sample 3 is played with envelope 2. Every sample is envelope 1 without this. |
+| `--sample 5=x7` | Sample 5 is a drum: noise of period 7, with no tone. |
+| `--once` | The tune ends. Without this it goes round. |
+
+The chip has three square waves and noise, and a module is made of
+recorded sounds, so only a part of a module can be taken:
+
+- **Taken:** the notes and the row each starts on (a row is a sixteenth);
+  the speed and the tempo, as frames in a sixteenth, rounded; the order
+  of the patterns, with jumps and breaks, to the end or to a row that was
+  played before; the volume of a sample or of the effect `C`, as 0 to 15;
+  a `C00` as the end of a note.
+- **Left to the writer:** what each sample sounds like. A sample becomes
+  an envelope (which the program sets with `env`) or a drum, by the
+  `--sample` options. A note is written at the longest length that fits
+  before the next thing in its channel, and the rest of the time is
+  silence: how long a note sounds is the envelope's business.
+- **Left out:** the fourth channel, the samples themselves, and every
+  other effect: arpeggio, slides, vibrato, the volume slide, the fine
+  tunings. A module with more channels (`6CHN`, `8CHN`) is read, three of
+  its channels at a time; other formats (`.XM`, `.S3M`, `.IT`) are not.
+
+It was tried on modules the tests put together byte by byte
+([tests/test_sound.py](../tests/test_sound.py)), which are then played by
+the runtime and the notes that reach the chip compared. No module saved by
+a tracker has been through it, and nobody has heard the result.
 
 ## What it costs
 
@@ -199,9 +256,8 @@ registers that are not as it last left them.
   the envelopes, the example tune and the tunes of the second game sound
   is not known. Those tunes were written by the rules of harmony, not by
   ear.
-- **Tunes from a tracker** (the plan said so). No player for the format of
-  an existing tracker was written: the runtime plays its own streams, and
-  `sbmusic.py` reads its own text.
+- **A tracker's player.** The runtime plays its own streams; of a module
+  `sbmod.py` takes the notes, and nothing of its samples or effects.
 - The player is not fast: nine hundredths of a frame for three channels.
 - No vibrato, no arpeggio, no hardware envelopes of the chip.
 - What the firmware's `MC SOUND REGISTER` takes was not measured.

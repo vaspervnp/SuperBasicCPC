@@ -205,6 +205,9 @@ c_commands:
         COMMAND TK_SFX,SB_SFX,2,2
         COMMAND TK_MUSIC,SB_MUSIC,1,1
         COMMAND TK_SCROLL,SB_SCROLL,2,2
+        COMMAND TK_PRESHIFT,SB_PRESHIFT,2,2
+        COMMAND TK_FLIP,SB_FLIP,0,0
+        COMMAND TK_BANK,SB_BANK,5,5
         defb 0
 
 ; The other statements: the keyword and what compiles it.
@@ -799,6 +802,10 @@ cca_wrong:
 ; A command of the runtime.
 ; In: HL = its entry in c_commands, C = its keyword
 c_command:
+        cp TK_FLIP
+        jr nz,cc_entry
+        ld (c_flip),a           ; a second screen at #4000: the variables go above it
+cc_entry:
         inc hl
         ld e,(hl)
         inc hl

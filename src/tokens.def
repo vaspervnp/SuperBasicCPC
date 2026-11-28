@@ -80,6 +80,8 @@ C5 music      statement M7
 C6 pixels     statement M3
 C7 pixelsm    statement M3
 C8 scroll     statement M7
+C9 preshift   statement M7
+CA flip       statement M7
 
 # Functions, #D0-#EF
 D0 abs        function M2

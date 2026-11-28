@@ -52,9 +52,9 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | Statement | |
 |---|---|
 | `after n gosub name` | The subroutine `name` is called once, `n` frames from now. `after 0 gosub name` takes that back. See `every`. |
-| `bank` | Not in this version. |
+| `bank from, address, to, address2, length` | Copies `length` bytes from one bank of memory to another. Bank 0 is the memory of the program; 1 to 4 are the second 64K of a CPC 6128, 16K each, and more with a memory expansion. An address in a bank counts from 0 (or from `&4000`, where a bank is seen). Not banks 1 to 4 in a program run with `f5`: the editor lives there. |
 | `blit picture, x, y` | Draws a picture, covering what is there. Its left edge goes on a whole byte of the screen. |
-| `blitm picture, x, y` | Draws a masked picture (made with `pixelsm`): its holes show the screen. |
+| `blitm picture, x, y` | Draws a masked picture (made with `pixelsm`): its holes show the screen. Given a set made by `preshift`, it draws at the pixel `x`, not at the byte `x` falls in. |
 | `blitx picture, x, y` | Draws a picture with XOR: drawn twice in one place, it is gone. |
 | `border colour [, colour2]` | The colour round the screen; two colours flash. |
 | `byte a, b, ...` | Declares byte variables. Faster than whole numbers: use them for counters and for cells of a map. |
@@ -78,13 +78,14 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | `every n gosub name` | The subroutine `name` is called every `n` frames, from `frame`. `every 0 gosub name` stops it. Eight timers at most. |
 | `exit for`, `exit while`, `exit repeat` | Leaves the innermost loop of that kind. |
 | `fill x, y, w, h, pen` | A filled rectangle, `w` pixels across and `h` lines down. |
+| `flip` | Shows what was drawn, and draws from now on on the other of two screens: nothing is seen half done. A program with `flip` must end below `&4000`, where the second screen is: about 7K of code. Its variables are put above it. |
 | `for v = first to last [step c]` | A loop that counts; ends with `next`. The step is a constant, 1 if left out. |
 | `frame` | Waits for the next frame: with one `frame` in it, a loop goes round 50 times a second. |
 | `gosub name` | Goes on from the label; `return` comes back. |
 | `goto name` | Goes on from the label. |
 | `if condition then statements [else statements]` | On one line. With nothing after `then`, a block: lines, then `elseif condition then`, `else`, and `endif` to close it. |
 | `incbin "FILE.EXT"` | The contents of a file of the disc, in the program where the line stands. |
-| `include` | Not in this version. |
+| `include "FILE.SB"` | The lines of that file of the disc are compiled here, as if they were in the text. Alone on its line; not in a file that is itself included. A mistake in the file is reported at this line. |
 | `ink pen, colour [, colour2]` | The colour (0 to 26) of a pen; two colours flash. |
 | `inline b, ...` | Machine code as bytes, run where it stands. |
 | `[let] v = expression` | Puts a value in a variable or in an element of an array. `let` may be left out, and always is. |
@@ -103,6 +104,7 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | `pixelsm mode, "row", ...` | Rows of a masked picture: `.` is a hole. For sprites and `blitm`. |
 | `plot x, y, pen` | One pixel. |
 | `poke address, value` | Stores a byte. |
+| `preshift picture, room` | Makes at `room` a set of the masked `picture`: the picture at every pixel of a byte, for `sprite` and `blitm` to draw at any `x`. `room` needs 3 bytes and, for each pixel of a byte in this mode, 2 + 2 × (bytes across + 1) × lines. |
 | `print [item] [; item] ... [;]` | Prints numbers and strings one after the other. A `;` at the end keeps the cursor on the line. Slow: not for every frame. |
 | `proc name[(parameters)]` | Begins a procedure, which ends at `endproc`. It is called by its name: `name a, b`. |
 | `randomize [seed]` | Starts the random numbers from `seed`, or from the clock. |
@@ -115,7 +117,7 @@ different variables. A number is written `123`, `&FF` (hexadecimal),
 | `scroll across, down` | Moves the whole screen by characters and rows, from the next frame on. The program draws what comes in at the edge. |
 | `sfx channel, stream` | A sound effect on channel 1, 2 or 3, over the music. `sfx channel, 0` stops it. |
 | `sound channel, period, volume [, frames]` | A tone of 62500 / `period` Hz at volume 0 to 15, for so many frames or until the next. |
-| `sprite n, picture, x, y` | Sprite `n` (0 to 15) is this masked picture at this place. Drawn by `sprites`. |
+| `sprite n, picture, x, y` | Sprite `n` (0 to 15) is this masked picture at this place, or the one of a set made by `preshift` that stands at the pixel `x`. Drawn by `sprites`. |
 | `spriteoff n` | Sprite `n` is no longer drawn. |
 | `sprites` | Takes every sprite off the screen and draws it where it now is. Once a frame, straight after `frame`. |
 | `step` | See `for`. |
@@ -374,6 +376,33 @@ next
 
 `scroll`, then `frame`, then what the step brings: [LANGUAGE.md](LANGUAGE.md),
 section 7, says why.
+
+### Two screens, a picture at any pixel, the other 64K
+
+```basic
+dim byte set(54)                ' 3 + 2 * (2 + 2 * 3 * 4)
+dim byte level(99)
+mode 0
+ink 1, 26 : ink 2, 6
+preshift @ball, @set(0)
+for x = 0 to 150
+  fill 0, 56, 160, 8, 0
+  blitm @set(0), x, 58
+  frame
+  flip
+next
+for i = 0 to 99 : level(i) = i : next
+bank 0, @level(0), 1, 0, 100
+bank 1, 0, 0, @level(0), 100
+end
+:ball bytes 2, 4
+pixelsm 0, ".11.", "1221", "1221", ".11."
+```
+
+The ball moves a pixel at a time and is never seen half drawn. Built with
+`f9`, the hundred bytes go to the second 64K and come back; run with `f5`,
+the program stops at the first `bank`: the editor is in that memory.
+[LANGUAGE.md](LANGUAGE.md), section 7, has the limits of all three.
 
 ## Errors
 

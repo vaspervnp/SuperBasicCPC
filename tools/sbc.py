@@ -4,7 +4,7 @@
 usage: sbc.py SOURCE.sb -o OUT [--listing FILE] [--name NAME] [--runtime DIR]
 
 OUT ending in .bin is the whole program as it lies in memory from #0100:
-the runtime, then the compiled code at #2000. Put on a disc with load and
+the runtime, then the compiled code at #2400. Put on a disc with load and
 entry address #0100, RUN"NAME" starts it.
 
 OUT ending in .dsk is a new Extended DSK image holding that file as
@@ -56,7 +56,7 @@ def write_listing(program, out):
                                                     mnemonic))
     out.write('\n; code and data %04X-%04X (%d bytes), variables to %04X (%d bytes)\n' % (
         PROGRAM_START, program.code_end - 1, program.code_end - PROGRAM_START,
-        program.variables_end - 1, program.variables_end - program.code_end))
+        program.variables_end - 1, program.variables_size))
 
 
 def write_disc(path, data, name):

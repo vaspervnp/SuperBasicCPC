@@ -12,8 +12,9 @@ not:
   only, with the inks the program set. It is the whole frame as it stands
   then: where the beam of a real screen is while things are drawn does
   not show (docs/CODEGEN.md, section 10);
-- the firmware is not there, so text is drawn by this tool, with letters
-  of its own and not the machine's;
+- the runtime draws the text itself, but the shapes of the characters
+  are in the machine's ROM, which is not there: the letters are this
+  tool's own. Small letters are drawn as capitals;
 - the sound is three square waves and noise at the periods and volumes
   the runtime writes to the chip, once a frame. It is close to what the
   chip does and not the same;
@@ -38,9 +39,7 @@ from PIL import Image
 
 from common import FIRMWARE, Computer, runtime_entries
 from sbcompiler import compile_source
-from screen import encode
 
-OFFSET = 0x40 + 43                      # rt_scr_offset
 RATE = 44100
 PER_FRAME = RATE // 50
 LONG = 47000                            # T-states here that fill a frame of the machine (docs/CODEGEN.md)
@@ -86,8 +85,7 @@ class Film:
         self.seconds = seconds
         self.frames = seconds * 50
         self.inks = [1, 24, 20, 6, 26, 0, 2, 8, 10, 12, 14, 16, 18, 22, 1, 16]     # as the firmware starts
-        self.column = self.row = 0
-        self.pen = 1
+        computer.font = self.shapes()
         self.registers = [0] * 16
         self.at = 0                     # samples made
         self.phase = [0.0, 0.0, 0.0]    # where each channel is in its wave, in half waves
@@ -96,9 +94,8 @@ class Film:
         self.noise = [random.Random(1986).getrandbits(1) for i in range(1 << 16)]
         self.left = bytes(self.pen_of(byte, 0) for byte in range(256))
         self.right = bytes(self.pen_of(byte, 1) for byte in range(256))
-        for name, handler in (('TXT_OUTPUT', self.output), ('TXT_SET_CURSOR', self.cursor),
-                              ('TXT_SET_PEN', self.set_pen), ('SCR_SET_INK', self.ink),
-                              ('SCR_SET_MODE', self.mode), ('MC_SOUND_REGISTER', self.sound)):
+        for name, handler in (('SCR_SET_INK', self.ink), ('SCR_SET_MODE', self.mode),
+                              ('MC_SOUND_REGISTER', self.sound)):
             computer.trap(FIRMWARE[name], handler)
         computer.on_frame = self.frame
 
@@ -108,39 +105,22 @@ class Film:
 
     # What the firmware would do.
 
+    @staticmethod
+    def shapes():
+        """The letters as the ROM has its own: eight bytes for each code."""
+        out = bytearray()
+        for code in range(256):
+            rows = ['.....'] + FONT.get(chr(code).upper(), UNKNOWN if code > 32 else FONT[' ']).split()
+            out += bytes(int(row.replace('#', '1').replace('.', '0').ljust(8, '0'), 2) for row in rows)
+        return bytes(out)
+
     def mode(self, cpu):
         if cpu.a != 0:
             sys.exit('sbvideo: mode 0 only')
-        self.computer.poke(0xC000, bytes(0x4000))
-        self.column = self.row = 0
+        self.computer._scr_set_mode(cpu)
 
     def ink(self, cpu):
         self.inks[cpu.a & 15] = cpu.bc >> 8
-
-    def cursor(self, cpu):
-        self.column, self.row = (cpu.hl >> 8) - 1, (cpu.hl & 255) - 1
-
-    def set_pen(self, cpu):
-        self.pen = cpu.a & 15
-
-    def output(self, cpu):
-        code = cpu.a
-        if code == 13:
-            self.column = 0
-        elif code == 10:
-            self.row += 1
-        elif code >= 32:
-            self.letter(chr(code))
-            self.column += 1
-
-    def letter(self, character):
-        rows = ['.....'] + FONT.get(character.upper(), UNKNOWN).split()
-        start = self.computer.word(OFFSET) + self.row * 80 + self.column * 4
-        for line, dots in enumerate(rows):
-            dots = (dots + '...')[:8]
-            for byte in range(4):
-                pens = [self.pen if dot == '#' else 0 for dot in dots[byte * 2:byte * 2 + 2]]
-                self.computer.poke(0xC000 + line * 0x800 + ((start + byte) & 0x7FF), [encode(0, pens)])
 
     def sound(self, cpu):
         self.registers[cpu.a & 15] = cpu.bc & 255
@@ -161,9 +141,10 @@ class Film:
     def picture(self):
         computer = self.computer
         screen = bytes(computer.cpu.memory[0xC000:0x10000])
-        offset = computer.word(OFFSET)
-        if 'stepping' in self.program.variables:        # a step that the chip has not been told of yet
-            offset -= 2 * computer.peek(self.program.variables['stepping'][0])[0]
+        offset = computer.fw_offset                     # where the chip was last told the screen starts
+        base = computer.fw_base << 8                    # and which of two screens it shows (FLIP)
+        if base != 0xC000:
+            screen = bytes(computer.cpu.memory[base:base + 0x4000])
         out = bytearray(160 * 200)
         line_of_pens = bytearray(160)
         for row in range(25):

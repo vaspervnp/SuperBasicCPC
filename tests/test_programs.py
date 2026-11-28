@@ -90,11 +90,19 @@ class Errors(unittest.TestCase):
         ('incbin "NOSUCH.BIN"', 21, 1, 8),
         ('dim a(30000)', 22, 1, 1),
         ('if a$ + b$ = c$ + d$ then print 1', 24, 1, 1),
-        ('include "x"', 25, 1, 1),
+        ('include "x"', 21, 1, 1),                      # no such file
+        ('include 5', 1, 1, 1),
+        ('include "PART.SB" : print 1', 1, 1, 1),       # and nothing else in the line
+        ('a = 1 : include "PART.SB"', 25, 1, 9),        # nor anything before it
+        ('a = 1\ninclude "NESTED.SB"', 25, 2, 1),       # nor an INCLUDE in a file that is included
+        ('a = 1\n\ninclude "WRONG.SB"', 1, 3, 1),       # an error in a file is at the INCLUDE
+        ('include "OPEN.SB"\nprint 1', 15, 1, 1),
+        ('include "LONGLINE.SB"', 3, 1, 1),
+        ('include "PART.SB"\ninclude "PART.SB"', 10, 2, 1),
         ('load "x"', 1, 1, 9),
         ('save 1, 2, 3', 7, 1, 1),
         ('x = @a(1)', 11, 1, 6),
-        ('x = bank', 25, 1, 5),
+        ('x = bank', 1, 1, 5),
         ('env 1', 13, 1, 1),
         ('x = music', 1, 1, 5),
         ('every 50 goto a\n:a', 1, 1, 10),
@@ -131,6 +139,18 @@ class Errors(unittest.TestCase):
             self.assertEqual((error.number, error.line, error.column), (number, line, column),
                              '%r: %s' % (source, error))
 
+    def test_a_file_that_is_included_runs_as_if_it_were_there(self):
+        source = ('total = 1\ninclude "PART.SB"\nfor i = 1 to LIMIT : twice i : next\n'
+                  'include "MORE.SB"\nthrice 2\nprint total; peek(@table + 2)\n')
+        program = compile_source(source, runtime_entries(), PROGRAMS)
+        self.assertEqual(Computer().run(program.code)[:-1], ['more', '373'])
+        with open(os.path.join(PROGRAMS, 'PART.SB'), 'rb') as f:
+            part = f.read().split(b'\x1a')[0].decode('latin-1').replace('\r\n', '\n')
+        with open(os.path.join(PROGRAMS, 'MORE.SB'), 'rb') as f:
+            more = f.read().split(b'\x1a')[0].decode('latin-1').replace('\r\n', '\n')
+        whole = source.replace('include "PART.SB"\n', part).replace('include "MORE.SB"\n', more)
+        self.assertEqual(compile_source(whole, runtime_entries()).code, program.code)
+
     def test_too_many_blocks(self):
         source = '\n'.join(['if x then'] * 17)
         with self.assertRaises(CompileError) as caught:
@@ -157,11 +177,11 @@ class CommandLine(unittest.TestCase):
                 image = f.read()
             with open(listing) as f:
                 text = f.read()
-        # The runtime's jump table at #0100, the program at #2000.
+        # The runtime's jump table at #0100, the program at #2400.
         self.assertEqual(image[0], 0xC3)
-        self.assertEqual(image[0x1F00], 0x21)           # ld hl,variables
+        self.assertEqual(image[0x2300], 0x21)           # ld hl,variables
         computer = Computer()
-        self.assertEqual(computer.run(image[0x1F00:])[:-1], ['1899 primes'])
+        self.assertEqual(computer.run(image[0x2300:])[:-1], ['1899 primes'])
         self.assertIn('print count; " primes"', text)
         self.assertIn('call SB_PRINT_INT', text)
 

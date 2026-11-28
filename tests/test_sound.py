@@ -153,5 +153,102 @@ a: t1 v15 s-8 o6 c x3 r1 n0 s0 c2
             self.assertEqual(done.stdout, ':blip\n  bytes &31, &01, &38, &01, &FF\n')
 
 
+PERIOD = {'C-1': 856, 'D-1': 762, 'E-1': 678, 'G-1': 570, 'A-1': 508, 'C-2': 428, 'D-2': 381, 'E-2': 339,
+          'F-2': 320, 'G-2': 285, 'A-2': 254, 'C-3': 214, 'A#2': 240}
+
+
+def module(patterns, order, title='test tune', samples=((b'lead', 48), (b'bass', 64), (b'snare', 40))):
+    """The bytes of a module: patterns of {(row, channel): (note, sample, effect, value)}."""
+    data = bytearray(title.encode().ljust(20, b'\0'))
+    for number in range(31):
+        name, volume = samples[number] if number < len(samples) else (b'', 0)
+        data += name.ljust(22, b'\0') + bytes([0, 16, 0, volume, 0, 0, 0, 1])
+    data += bytes([len(order), 127]) + bytes(order).ljust(128, b'\0') + b'M.K.'
+    for pattern in patterns:
+        for row in range(64):
+            for channel in range(4):
+                note, sample, effect, value = pattern.get((row, channel), (None, 0, 0, 0))
+                period = PERIOD[note] if note else 0
+                data += bytes([(sample & 0xF0) | period >> 8, period & 255, (sample & 15) << 4 | effect, value])
+    return bytes(data)
+
+
+class Tracker(unittest.TestCase):
+    """tools/sbmod.py: the notes of a module, as a tune."""
+
+    def song(self):
+        first = {(0, 0): ('C-2', 1, 0xF, 3),        # three frames to a row
+                 (2, 0): ('E-2', 1, 0, 0), (4, 0): ('G-2', 0, 0, 0), (8, 0): ('C-3', 1, 0xC, 32),
+                 (10, 0): (None, 0, 0xC, 0),        # the end of that note
+                 (0, 1): ('C-1', 2, 0, 0), (8, 1): ('G-1', 2, 0, 0),
+                 (4, 2): ('C-2', 3, 0, 0), (12, 2): ('C-2', 3, 0, 0),
+                 (0, 3): ('A-2', 1, 0, 0),          # the fourth channel is left out
+                 (15, 1): (None, 0, 0xD, 0)}        # on to the next pattern
+        second = {(0, 0): ('A-1', 1, 0, 0), (0, 1): ('A-1', 2, 0xF, 6), (3, 0): ('A#2', 1, 0, 0),
+                  (7, 2): (None, 0, 0xB, 0)}        # and round again
+        return module([first, second], [0, 1])
+
+    def test_the_text(self):
+        import sbmod
+        text = sbmod.convert(self.song(), 'jig', sounds={2: ('@', 2), 3: ('x', 7)})
+        lines = [line for line in text.split('\n') if line and not line.startswith("'")]
+        self.assertEqual(lines[:2], ['tune jig', 'tempo 3'])
+        self.assertEqual(lines[2], 'a: @1 v11 o4 c8 e8 g4 v7 o5 c8 r4. | t6 v11 o3 a8. o4 a#4 r16')
+        self.assertEqual(lines[3], 'b: @2 v15 o3 c2 g2 | t6 a2')
+        self.assertEqual(lines[4], 'c: r4 x7 v9 o4 c2 c4 | t6 r2')
+        self.assertIn('sample 3 "snare": a drum, x7', text)
+        self.assertIn('24 rows of its channels 1, 2, 3', text)
+
+    def test_what_it_plays(self):
+        """Through sbmusic.py and the runtime: the notes of the module at
+        the frames the module has them."""
+        import sbmod
+        text = sbmod.convert(self.song(), 'jig', sounds={2: ('@', 2), 3: ('x', 7)})
+        tune = sbmusic.source(sbmusic.convert(text))
+        writes = play('music @jig\n' + frames(16 * 3 + 8 * 6 + 3) + 'end\n' + tune)
+        tones = {}                                      # frame -> the period channel A was given
+        for frame, written in enumerate(writes):
+            low = [value for register, value in written if register == 0]
+            high = [value for register, value in written if register == 1]
+            if low:
+                tones[frame] = low[-1] | (tones.get('high', 0) if not high else high[-1]) << 8
+            if high:
+                tones['high'] = high[-1]
+        tones.pop('high', None)
+        want = {0: 239, 6: 190, 12: 160, 24: 119,       # C4 E4 G4 at three frames a row, then C5
+                48: 284, 66: 134,                       # A3, A#4 at six
+                96: 239}                                # and round: C4 again
+        self.assertEqual(tones, want)
+
+    def test_options_and_wrong_files(self):
+        import sbmod
+        text = sbmod.convert(self.song(), 'jig', channels=(4, 2), octave=5, once=True)
+        self.assertIn('once\n', text)
+        self.assertIn('a: @1 v11 o5 a1 | t6 r2', text)
+        self.assertIn('b: @1 v15 o4 c2 g2', text)
+        self.assertNotIn('c:', text)
+        sbmusic.convert(text)
+        for data in (b'', b'x' * 2000, self.song()[:1500]):
+            with self.assertRaises(sbmod.ModError):
+                sbmod.convert(data, 'x')
+        with self.assertRaises(sbmod.ModError):
+            sbmod.convert(self.song(), 'x', channels=(5,))
+        with self.assertRaises(sbmod.ModError):
+            sbmod.convert(self.song(), 'x', octave=8)
+
+    def test_from_the_command_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'My Tune.mod')
+            with open(path, 'wb') as f:
+                f.write(self.song())
+            tool = os.path.join(ROOT, 'tools', 'sbmod.py')
+            out = subprocess.run([sys.executable, tool, path, '--sample', '3=x7'], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn('tune my_tune\n', out.stdout)
+            self.assertIn('x7', out.stdout)
+            bad = subprocess.run([sys.executable, tool, path, '--sample', '3'], capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

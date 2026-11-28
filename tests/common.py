@@ -8,7 +8,7 @@ from z80test import DONE, Machine, read_symbols  # noqa: E402,F401
 
 RUNTIME = os.path.join(ROOT, 'build', 'runtime', 'runtime')
 RUNTIME_START = 0x0100
-PROGRAM_START = 0x2000
+PROGRAM_START = 0x2400
 
 FIRMWARE = {
     'KM_READ_CHAR': 0xBB09,
@@ -18,15 +18,21 @@ FIRMWARE = {
     'TXT_OUTPUT': 0xBB5A,
     'TXT_CLEAR_WINDOW': 0xBB6C,
     'TXT_SET_CURSOR': 0xBB75,
+    'TXT_GET_CURSOR': 0xBB78,
     'TXT_SET_PEN': 0xBB90,
+    'TXT_GET_PEN': 0xBB93,
     'TXT_SET_PAPER': 0xBB96,
+    'TXT_GET_PAPER': 0xBB99,
     'SCR_SET_MODE': 0xBC0E,
     'SCR_SET_OFFSET': 0xBC05,
+    'SCR_SET_BASE': 0xBC08,
+    'SCR_GET_LOCATION': 0xBC0B,
     'SCR_SET_INK': 0xBC32,
     'SCR_SET_BORDER': 0xBC38,
     'KL_ROM_WALK': 0xBCCB,
     'KL_NEW_FRAME_FLY': 0xBCD7,
     'KL_DEL_FRAME_FLY': 0xBCDD,
+    'KL_L_ROM_ENABLE': 0xB906,
     'KL_L_ROM_DISABLE': 0xB909,
     'KL_ROM_RESTORE': 0xB90C,
     'CAS_IN_OPEN': 0xBC77,
@@ -41,6 +47,20 @@ FIRMWARE = {
 }
 
 
+ROM_SHAPES = 0x3800      # eight bytes for each character, in the lower ROM
+
+
+def glyph(code):
+    """The eight bytes of a character in the tests' own font: no two alike,
+    none the inverse of another, and a space is blank."""
+    if code == 32:
+        return bytes(8)
+    return bytes([code, code ^ 0x55, 0x01, code >> 1, 0x80 | code >> 2, 0, code, 0x7E])
+
+
+FONT = b''.join(glyph(code) for code in range(256))
+
+
 def signed(value):
     return value - 0x10000 if value & 0x8000 else value
 
@@ -50,8 +70,15 @@ def word(value):
 
 
 class Runtime(Machine):
-    """self.text collects what TXT OUTPUT was given; self.calls lists every
-    other firmware call as (name, a, bc, de, hl).
+    """self.text collects what the runtime was given to print, self.firm
+    what of it went to the firmware's TXT OUTPUT (the rest the runtime
+    draws itself, in the tests' own font); self.calls lists every other
+    firmware call as (name, a, bc, de, hl).
+
+    Of the firmware's text there is the cursor, the pen and the paper, and
+    where the screen starts: what a program can ask for. TXT OUTPUT moves
+    the cursor and draws nothing; at the last row it stays there, and the
+    screen is not rolled.
 
     The keyboard is what the test says it is: self.keys holds the numbers
     of the keys that are down, self.joysticks the bits of the two
@@ -62,7 +89,19 @@ class Runtime(Machine):
         super().__init__()
         self.load(RUNTIME + '.bin', RUNTIME_START, RUNTIME + '.sym')
         self.text = []
+        self.firm = []
         self.calls = []
+        self.fw_cursor = [1, 1]         # column, row
+        self.fw_pen, self.fw_paper, self.fw_offset = 1, 0, 0
+        self.fw_base = 0xC0             # the high byte of the screen that is shown
+        self.under_rom = None           # the memory the lower ROM lies over, while it is in
+        self.font = FONT                # the shapes of the characters in that ROM
+        self.trap(self.address('RT_PRINT_CHR'), self._print_chr)
+        # A runtime that no program was started on can still print: the
+        # routine that copies a character's shape, where rt_time_ptr says
+        # (start.asm puts the real one in the central area).
+        self.poke(0x0042, [0x80, 0xBE])
+        self.poke(0xBE82, bytes([0xCD, 0x06, 0xB9, 0x01, 0x08, 0x00, 0xED, 0xB0, 0xC3, 0x0C, 0xB9]))
         self.keys = set()
         self.joysticks = [0, 0]
         self.typed = []
@@ -89,9 +128,86 @@ class Runtime(Machine):
         else:
             cpu.f = 0x00
 
+    def _print_chr(self, cpu):
+        """The runtime is asked to print: note it, and let it (its first
+        instruction is PUSH HL)."""
+        self.text.append(cpu.a)
+        cpu.sp = (cpu.sp - 2) & 0xFFFF
+        self.poke(cpu.sp, [cpu.hl & 255, cpu.hl >> 8])
+        return self.address('RT_PRINT_CHR') + 1
+
+    def _note(self, name, cpu):
+        self.calls.append((name, cpu.a, cpu.bc, cpu.de, cpu.hl))
+
+    def _txt_output(self, cpu):
+        self.firm.append(cpu.a)
+        column, row = self.fw_cursor
+        if cpu.a == 13:
+            column = 1
+        elif cpu.a == 10:
+            row = min(row + 1, 25)
+        elif cpu.a >= 32:
+            if column > 80 >> (3 - self.peek(0x0040 + 25)[0]) or row > 25:     # rt_xshift
+                column, row = 1, min(row + 1, 25)
+            column += 1
+        self.fw_cursor = [column, row]
+
+    def _txt_set_cursor(self, cpu):
+        self._note('TXT_SET_CURSOR', cpu)
+        self.fw_cursor = [cpu.hl >> 8, cpu.hl & 255]
+
+    def _txt_get_cursor(self, cpu):
+        cpu.hl = self.fw_cursor[0] << 8 | self.fw_cursor[1]
+        cpu.a = 0
+
+    def _txt_set_pen(self, cpu):
+        self._note('TXT_SET_PEN', cpu)
+        self.fw_pen = cpu.a
+
+    def _txt_get_pen(self, cpu):
+        cpu.a = self.fw_pen
+
+    def _txt_set_paper(self, cpu):
+        self._note('TXT_SET_PAPER', cpu)
+        self.fw_paper = cpu.a
+
+    def _txt_get_paper(self, cpu):
+        cpu.a = self.fw_paper
+
+    def _txt_clear_window(self, cpu):
+        self._note('TXT_CLEAR_WINDOW', cpu)
+        self.fw_cursor = [1, 1]
+
+    def _scr_set_mode(self, cpu):
+        self._note('SCR_SET_MODE', cpu)
+        self.poke(0xC000, bytes(0x4000))                        # the firmware clears the screen
+        self.fw_cursor, self.fw_offset = [1, 1], 0
+
+    def _scr_set_offset(self, cpu):
+        self._note('SCR_SET_OFFSET', cpu)
+        self.fw_offset = cpu.hl & 0x7FE
+
+    def _scr_set_base(self, cpu):
+        self.fw_base = cpu.a & 0xC0
+
+    def _scr_get_location(self, cpu):
+        cpu.hl, cpu.a = self.fw_offset, 0xC0
+
+    def _kl_l_rom_enable(self, cpu):
+        self.under_rom = self.peek(ROM_SHAPES, len(self.font))
+        self.poke(ROM_SHAPES, self.font)
+        cpu.a = 0
+
+    def _kl_rom_restore(self, cpu):
+        if self.under_rom is None:
+            self._note('KL_ROM_RESTORE', cpu)
+        else:
+            self.poke(ROM_SHAPES, self.under_rom)
+            self.under_rom = None
+
     def _recorder(self, name):
-        if name == 'TXT_OUTPUT':
-            return lambda cpu: self.text.append(cpu.a)
+        if hasattr(self, '_' + name.lower()):
+            return getattr(self, '_' + name.lower())
         if name == 'KM_TEST_KEY':
             return self._test_key
         if name == 'KM_GET_JOYSTICK':
@@ -100,14 +216,7 @@ class Runtime(Machine):
             return self._read_char
         if name == 'MC_SOUND_REGISTER':
             return lambda cpu: self.sound.append((cpu.a, cpu.bc & 255))
-        if name.startswith('CAS_'):
-            return getattr(self, '_' + name.lower())
-
-        def record(cpu):
-            self.calls.append((name, cpu.a, cpu.bc, cpu.de, cpu.hl))
-            if name == 'SCR_SET_MODE':                          # the firmware clears the screen
-                self.poke(0xC000, bytes(0x4000))
-        return record
+        return lambda cpu: self._note(name, cpu)
 
     # The disc, as far as LOAD and SAVE use it.
 

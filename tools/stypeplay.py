@@ -270,7 +270,7 @@ class Player(Film):
         if now != self.seen:
             self.seen = now
             self.told.append('%6.1fs  lives %d level %d stage %d warden %d orb %d  score %d'
-                             % ((number / 50,) + now + (computer.word(self.program.variables['score'][0]),)))
+                             % ((number / 50,) + now + (int(''.join(map(str, reversed(self.array('figure')[:5])))),)))
         phase = 0 if self.byte('stepping') else (self.byte('beat') + 1) & 3
         if phase == 1:
             self.hands()

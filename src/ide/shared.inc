@@ -7,10 +7,10 @@ RUN_ENTRY       equ RUNTIME_START+3  ; the runtime's SB_RUN
 TEXT_SIZE       equ #8000       ; the source text: extra pages 2 and 3
 WINDOW          equ #4000
 
-; Buffers in base memory, outside the window. #1C00-#1FFF belongs to the
-; runtime of a running program, and is free while none runs.
-XBUF            equ #1F00       ; 256 bytes: one stored line, on its way in or out
-KEPT            equ #1E00       ; 256 bytes: the open line as it was stored
+; Buffers in base memory, outside the window. The 1.5K below a program
+; belongs to the runtime of a running program, and is free while none runs.
+XBUF            equ PROGRAM_START-256   ; 256 bytes: one stored line, on its way in or out
+KEPT            equ PROGRAM_START-512   ; 256 bytes: the open line as it was stored
 
 ; The routines of the system page (system.asm puts them there).
 SYS_CODE        equ #0080

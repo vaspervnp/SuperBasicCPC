@@ -16,19 +16,14 @@
 ' until fire or the space bar is pressed.
 '
 ' The display chip moves the screen (SCROLL), a character every fourth
-' turn. A step brings in at the right the column that left at the left,
-' a row higher: ROOF_IN and LAND_IN draw only where that is not the rock
-' that comes. A star is plotted once and goes round with the screen, a
-' row higher each time, until it leaves at the top.
-'
-' The sprites are drawn in the order they stand on the screen, the highest
-' first: SPRITES starts while the beam is above the screen, and so each is
-' ready before the beam comes to it (ARRANGE).
+' turn; ROOF_IN and LAND_IN draw what a step brings. The sprites are drawn
+' from the top of the screen down (ARRANGE). docs/LANGUAGE.md, section 7,
+' says why.
 
 const HIGH = 16                 ' the land is never above this row,
 const DEEP = 23                 ' nor below this one: the last row is the board's
 const LOW = 8                   ' the roof of the hollow never comes below this row
-const WIDE = 14                 ' the score board is seven cells: its bytes across
+const WIDE = 16                 ' the score board is eight cells: its bytes across
 const EDGE = 156                ' where the last column of the screen is
 const PACE = 4                  ' turns to a step
 const LAP = 448                 ' columns to a warden
@@ -46,10 +41,12 @@ const BACK = 4                  ' and on its way back
 dim byte floor(255), roof(255)  ' the rock, column by column, round and round: the first
                                 ' row of the land, and the first row under the roof
 dim byte rock(145), air(145)    ' pictures of a column of rock and of nothing
-dim byte hud(113)               ' the picture of the score board
-dim byte figure(5), stale(5)    ' the four of the score, the lives, the charge; which have changed
+dim byte hud(129)               ' the picture of the score board
+dim byte figure(6), stale(6)    ' the five of the score, the lives, the charge; which have changed
+dim byte top(4)                 ' the best score, figure by figure as the score is
 dim byte ex(1), ey(1), ek(1)    ' the foes, two at most: where, and what
 dim byte et(1), eb(1)           ' the turns each has lived, the top of a drifter's swing
+dim byte ep(1)                  ' the row where a bolt sent now would meet each (the pilot's)
 dim pic_e(1)                    ' and its picture
 byte at                         ' the column of the rock at the right of the screen
 byte fl, rf, since              ' the rock as it is being made
@@ -89,7 +86,8 @@ auto = 1
   centre "X  THROW THE ORB", 15, 6
   centre "OR A JOYSTICK", 17, 14
   centre "FIRE OR SPACE", 20, 1
-  centre "BEST " + str$(best), 23, 9
+  locate 6, 23 : pen 9 : print "BEST ";
+  for i = 4 to 0 step -1 : print chr$(48 + top(i)); : next
   n = 0
 :waiting_for_fire
   frame
@@ -113,10 +111,10 @@ auto = 1
   for i = 0 to 39 : dig i : whole i, i : next
   at = 39
   for i = 1 to 28 : plot rnd(160), 12 + rnd(108), 13 + rnd(2) : next
-  score = 0 : lives = 3
-  for i = 0 to 3 : figure(i) = 0 : stale(i) = 0 : show 4 - i, 0 : next
-  figure(4) = lives : stale(4) = 0 : show 6, lives
-  figure(5) = 10 : stale(5) = 0 : show 5, 10
+  lives = 3
+  for i = 0 to 4 : figure(i) = 0 : stale(i) = 0 : show 5 - i, 0 : next
+  figure(5) = lives : stale(5) = 0 : show 7, lives
+  figure(6) = 10 : stale(6) = 0 : show 6, 10
   blit @hud(0), 0, 192
   what = 0 : zon = 0 : ek(0) = 0 : ek(1) = 0
   x = 16 : y = 80 : dx = 0 : dy = 0 : safe = 0
@@ -180,7 +178,13 @@ auto = 1
   sprites
   if auto then goto title
   music @over
-  if score > best then best = score
+  ' the first figure from the left that is not the best's says which is more
+  i = 4
+:.left
+  if figure(i) = top(i) and i > 0 then i = i - 1 : goto .left
+  if figure(i) > top(i) then
+    for i = 0 to 4 : top(i) = figure(i) : next
+  endif
   pen 2 : locate 6, 12 : print "GAME OVER";
   pause 200
   goto title
@@ -255,7 +259,7 @@ proc dig(byte w)
     endif
   endif
   floor(w) = fl : roof(w) = rf
-  if (w and 15) = 0 then score = score + 1 : bump 0
+  if (w and 15) = 0 then bump 0
 endproc
 
 ' The rock of column C of the screen, which shows column W.
@@ -300,28 +304,30 @@ proc foot_in
   if roof(w) = 0 then rock(1) = 8 : blit @rock(0), EDGE, 192
 endproc
 
-' One more in a figure of the score: 0 is the units, 1 the tens.
+' One more in a figure of the score: 0 is the units, 1 the tens. The
+' score is its five figures and nothing else, and it stops at 99999.
 proc bump(byte d)
 :.carry
   figure(d) = figure(d) + 1 : stale(d) = 1
   if figure(d) < 10 then return
   figure(d) = 0 : d = d + 1
-  if d < 4 then goto .carry
+  if d < 5 then goto .carry
+  for d = 0 to 4 : figure(d) = 9 : stale(d) = 1 : next
 endproc
 
 ' The board's picture is brought up to date, one figure in a turn: the
 ' score, the lives, and between them the heart, or the charge as it grows.
 proc board
   local byte d
-  for d = 0 to 5
+  for d = 0 to 6
     if stale(d) then
       stale(d) = 0 : fresh = 1
-      if d = 5 then
-        show 5, figure(5)
-      elseif d = 4 then
-        show 6, figure(4)
+      if d = 6 then
+        show 6, figure(6)
+      elseif d = 5 then
+        show 7, figure(5)
       else
-        show 4 - d, figure(d)
+        show 5 - d, figure(d)
       endif
       return
     endif
@@ -349,23 +355,47 @@ proc trigger
   if (joy(0) and JOY_FIRE) or key(KEY_SPACE) then fire = 1
 endproc
 
-' The program's own flying: level with a foe to shoot it, out of the way
-' of one that is near and of what the foes shoot. It taps fire, holds it
-' when there is nothing to shoot, and throws the orb at a foe that is far
-' and level with it, and at a warden.
+' The program's own flying. A drifter swings faster than the ship climbs:
+' the ship waits at an end of its swing, shoots when the drifter will be
+' there as the bolt is, and leaves the swing before the drifter comes.
+' The rest it shoots level, and it keeps out of the way of what is near.
 proc pilot
-  local byte e
-  local goal, d
-  goal = 70 : dx = 0 : dy = 0 : pull = 0
-  fire = 1 - fire
-  if ek(0) = 0 and ek(1) = 0 and won = 0 then fire = 1
+  local byte e, k, away, near, shot, some
+  local goal, d, lo, hi, top, bottom
+  goal = 70 : dx = 0 : dy = 0 : pull = 0 : away = 0 : near = 255 : shot = 0 : some = 0
+  d = at - 39 + (x + 12) / 4 : d = d and 255
+  top = roof(d) * 8 + 16 : bottom = floor(d) * 8 - 20
   for e = 0 to 1
-    if ek(e) and ek(e) <> BURST then
-      goal = ey(e)
+    k = ek(e) : ep(e) = 255
+    if k and k <> BURST then
       d = ey(e) - y
-      if pod = 1 and ek(e) < BURST and ex(e) > x + 60 and d > -4 and d < 4 then pull = 1
-      if ek(e) < BURST and ex(e) < x + 44 and d > -10 and d < 11 then
-        if d > 0 then goal = y - 8 else goal = y + 8
+      if k = DRIFTER then
+        some = 1
+        lo = eb(e) : hi = lo + (36 >> stage)
+        ' the end to wait at (LO) and the way out (HI), where there is room
+        if (lo - 11 >= top and y + y < lo + hi) or hi + 11 > bottom then
+          hi = lo - 11 : lo = lo + 4
+        else
+          lo = hi - 4 : hi = hi + 11
+        endif
+        if ex(e) < x + 56 then
+          if ex(e) < near then near = ex(e) : away = 1 : goal = hi
+        elseif away = 0 then
+          goal = lo
+        endif
+        ' where it will be when a bolt sent now is there: about a tenth
+        d = ex(e) - x - 16 : d = et(e) + (d >> 4) + (d >> 5)
+        ep(e) = eb(e) + (peek(@swing + (d and 31)) >> stage)
+      else
+        if away = 0 then goal = ey(e)
+        if k < BURST then
+          some = 1 : ep(e) = ey(e)
+          if pod = 1 and ex(e) > x + 60 and d > -4 and d < 4 then pull = 1
+          if ex(e) < x + 44 and d > -10 and d < 11 then
+            away = 1
+            if d > 0 then goal = y - 8 else goal = y + 8
+          endif
+        endif
       endif
     endif
   next
@@ -373,8 +403,12 @@ proc pilot
     ' where the warden will be when a bolt sent now gets there
     d = peek(@sway + (((wt + 12) >> 1) and 63))
     goal = 37 + (d >> 1) + (d >> 2)
-    if x < 80 then dx = 2
+    ' near the eye; the jaw comes forward
+    if stage = 0 and x < 80 then dx = 2
+    if stage and x < 40 then dx = 2
     if pod = 1 and (wt and 124) = 64 then pull = 1
+  elseif x > 16 then
+    dx = -2
   endif
   if zon then
     d = zy - y
@@ -382,11 +416,26 @@ proc pilot
       if d > 2 then goal = y - 8 else goal = y + 8
     endif
   endif
-  d = at - 39 + (x + 12) / 4 : d = d and 255
-  if goal > floor(d) * 8 - 20 then goal = floor(d) * 8 - 20
-  if goal < roof(d) * 8 + 16 then goal = roof(d) * 8 + 16
-  if goal > y + 1 then dy = 2
-  if goal < y - 1 then dy = -2
+  if goal > bottom then goal = bottom
+  if goal < top then goal = top
+  ' a bolt meets what is from 3 above the ship to 4 below it
+  if goal > y + 4 then dy = 2
+  if goal < y - 3 then dy = -2
+  for e = 0 to 1
+    d = ep(e) - y - dy
+    if ep(e) < 255 and d > -4 and d < 5 then shot = 1
+  next
+  if won then
+    fire = 1 - fire
+  elseif some = 0 then
+    fire = 1
+  elseif charge >= FULL then
+    fire = 1 - shot
+  elseif fire then
+    fire = 0
+  else
+    fire = shot
+  endif
 endproc
 
 ' The ship moves. With the orb on its nose it is another picture.
@@ -434,11 +483,11 @@ proc shots
     if was = 0 and what = 0 then what = BOLT : sx = n : sy = y + 3 : pic_b = @bolt : sfx 3, @zap
     if charge < FULL then
       charge = charge + 1
-      if (charge and 15) = 0 then figure(5) = 10 + (charge >> 4) : stale(5) = 1
+      if (charge and 15) = 0 then figure(6) = 10 + (charge >> 4) : stale(6) = 1
     endif
   else
     if charge >= FULL then what = BEAM : sx = n : sy = y + 3 : pic_b = @ray : sfx 3, @surge
-    if charge >= 16 then figure(5) = 10 : stale(5) = 1
+    if charge >= 16 then figure(6) = 10 : stale(6) = 1
     charge = 0
   endif
   was = fire
@@ -579,7 +628,6 @@ endproc
 proc kill(byte e)
   local n
   for n = 1 to ek(e) : bump 1 : next
-  score = score + ek(e) * 10
   kills = kills + 1
   et(e) = 0
   if kills = 6 then
@@ -624,7 +672,6 @@ proc take(byte e)
   ek(e) = 0
   if pod then
     for n = 1 to 5 : bump 1 : next
-    score = score + 50
   else
     pod = 1
   endif
@@ -638,10 +685,10 @@ proc hurt
     pod = 0 : safe = 30
   else
     lives = lives - 1
-    figure(4) = lives : stale(4) = 1
+    figure(5) = lives : stale(5) = 1
     safe = 60
   endif
-  charge = 0 : figure(5) = 10 : stale(5) = 1
+  charge = 0 : figure(6) = 10 : stale(6) = 1
   sfx 3, @ouch
 endproc
 
@@ -722,7 +769,7 @@ proc wound(byte n)
   wflash = 4
   if wlife > n then wlife = wlife - n : return
   won = 0 : wlife = 0 : zon = 0
-  bump 2 : bump 2 : score = score + 200
+  bump 2 : bump 2
   sfx 3, @boom
   stage = 1 - stage : colours
   if stage = 0 then level = level + 1

@@ -95,16 +95,19 @@ SB_MUSIC:       jp rt_music
 SB_LOAD:        jp rt_load
 SB_SAVE:        jp rt_save
 SB_SCROLL:      jp rt_scroll
+SB_PRESHIFT:    jp rt_preshift
+SB_FLIP:        jp rt_flip
+SB_BANK:        jp rt_bank
 
         include 'runtime/start.asm'
         include 'runtime/math.asm'
         include 'runtime/random.asm'
-        include 'runtime/print.asm'
         include 'runtime/screen.asm'
         include 'runtime/strings.asm'
         include 'runtime/flow.asm'
         include 'runtime/fixed.asm'
         include 'runtime/gfx.asm'
+        include 'runtime/print.asm'
         include 'runtime/blit.asm'
         include 'runtime/sprites.asm'
         include 'runtime/tiles.asm'
@@ -112,6 +115,7 @@ SB_SCROLL:      jp rt_scroll
         include 'runtime/sound.asm'
         include 'runtime/timers.asm'
         include 'runtime/files.asm'
+        include 'runtime/bank.asm'
 
 RUNTIME_END:
         assert RUNTIME_END<=RUNTIME_LIMIT

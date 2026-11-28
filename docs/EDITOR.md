@@ -74,7 +74,7 @@ pairs replaced: the two bytes met most often next to each other become one
 new byte, again and again, until all 256 are in use. A byte of the stored
 help is then the end of a card (0), the end of a line (1), a character (2
 to 96) or a pair (97 to 255), each half of which may be a pair again; the
-deepest goes six down. The 5.5K of the ten cards take 3.0K that way, table
+deepest goes six down. The 5.7K of the ten cards take 3.2K that way, table
 and all, and the routine that unfolds them is 48 bytes.
 
 The tests go through every card in both widths and compare the screen
@@ -222,19 +222,19 @@ repeats 25 times a second, is kept up with.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 0, `&4000` | 12.3K | The editor's code and tables; 3.2K of it is the help |
+| Extra page 0, `&4000` | 12.5K | The editor's code and tables; 3.2K of it is the help |
 | after it | 3.3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
 | Extra pages 2, 3 | 32K | The text |
-| Extra page 1, `&4000` | 13K | The compiler, and 3K for its names |
+| Extra page 1, `&4000` | 14.3K | The compiler and its variables ([COMPILER.md](COMPILER.md)) |
 | `&0080`–`&00DF` | 96 | The routines of the system page |
 | `&00E0`–`&00EE` | 15 | What the editor tells the compiler, and is told |
-| `&1E00`–`&1EFF` | 256 | The stored form of the open line |
-| `&1F00`–`&1FFF` | 256 | A stored line on its way to or from the text |
-| `&2000`–`&27FF` | 2K | AMSDOS's buffer while a file is open |
-| `&2800`–`&97FF` | 28K | The clipboard |
+| `&2200`–`&22FF` | 256 | The stored form of the open line |
+| `&2300`–`&23FF` | 256 | A stored line on its way to or from the text |
+| `&2400`–`&2BFF` | 2K | AMSDOS's buffer while a file is open |
+| `&2C00`–`&97FF` | 27K | The clipboard |
 | the 4.6K below the top of free memory | | The stack; while the compiler runs, its tokens and trees below it |
 
-The editor takes all of its 16K page but 412 bytes. `&1C00`–`&1FFF` belongs to the
+The editor takes all of its 16K page but 191 bytes. `&1E20`–`&23FF` belongs to the
 runtime of a running program, which sets it up again each time it starts.
 The clipboard lies where a compiled program does: `f5` and `f9` empty it
 (`f6` does not).

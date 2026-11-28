@@ -4,7 +4,7 @@ A BASIC for the **Amstrad CPC 6128** made for games: a built-in full-screen
 editor, **labels instead of line numbers**, and a compiler that produces native
 Z80 code.
 
-> **Status:** M0 to M6 are done. A game is written, compiled and run on the
+> **Status:** M0 to M7 are done, and M8 but for a real CPC. A game is written, compiled and run on the
 > CPC itself, in an emulator: the editor ([docs/EDITOR.md](docs/EDITOR.md)),
 > and behind `f5` a compiler that gives, byte for byte, what the reference
 > compiler on the PC gives ([docs/COMPILER.md](docs/COMPILER.md)). The
@@ -17,13 +17,18 @@ Z80 code.
 > ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). `f9` writes the game to the disc
 > as one file that `RUN"NAME` starts, and a program run from the editor is
 > checked: a subscript out of range takes the cursor to its line. The larger
-> language is being added (M7): procedures with parameters and variables of
+> language of M7 is in: procedures with parameters and variables of
 > their own, labels of their own, `left$`, `right$`, `mid$`, `val`, arrays
 > of strings, the timers `every` and `after`, and sound with envelopes,
 > effects and music are there (nobody has listened to the music yet: the
 > emulator ran silent), and so is scrolling through the display chip. The
 > second game, [examples/glimmer.sb](examples/glimmer.sb), uses them: a
 > cave that scrolls by, with music, at 50 turns a second in Caprice32.
+> The rest of M7 is in as well: the runtime prints its own text, two to
+> four times as fast as the firmware; `preshift` gives sprites at any pixel,
+> `flip` a second screen to draw on, `bank` the memory beyond 64K,
+> `include` a program in several files, and `tools/sbmod.py` reads the
+> notes of a tracker's module.
 > Nothing has been run on a real CPC yet. The order of work is in
 > [MILESTONES.md](MILESTONES.md).
 
@@ -188,19 +193,19 @@ peek dpeek len asc chr$ str$ hex$`. `sin` and `cos` use a table and an angle of
 
 | Group | Commands |
 |---|---|
-| Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle), `scroll across,down` (the display chip moves the screen) |
+| Screen | `mode`, `ink`, `border`, `pen`, `paper`, `cls`, `locate`, `print`, `plot`, `line`, `fill` (rectangle), `scroll across,down` (the display chip moves the screen), `flip` (two screens: draw on the one that is not shown) |
 | Timing | `frame` (wait for flyback), `time` (frame counter), `pause n` |
 | Sprites, low level | `blit img,x,y` (opaque), `blitm` (masked), `blitx` (XOR) |
-| Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)` |
+| Sprites, manager | `sprite n,img,x,y`, `spriteoff n`, `sprites` (draws them all, saving and restoring the background), `collide(a,b)`, `preshift img,room` (a picture at every pixel of a byte) |
 | Tiles | `tileset img,w,h`, `tile x,y,n`, `drawmap map,w,h`, `mapget(x,y)` |
 | Input | `key(n)`, `joy(n)`, `inkey$` |
 | Sound | `sound channel,period,volume,frames`; envelopes (`env`), effects over the music (`sfx`) and tunes of three channels (`music`), played by the interrupt ([docs/SOUND.md](docs/SOUND.md)) |
-| Data | `data`/`read`/`restore label`, `incbin "file"`, `pixels` and `pixelsm` (pictures as rows of pens); `load name$, address` and `save name$, address, length` for files of the disc |
+| Data | `data`/`read`/`restore label`, `incbin "file"`, `pixels` and `pixelsm` (pictures as rows of pens); `load name$, address` and `save name$, address, length` for files of the disc; `bank from,address,to,address,length` copies to and from the memory beyond 64K; `include "FILE"` |
 | Machine | `poke`, `dpoke`, `call`, `inline` (machine code bytes in place) |
 
-Sprite coordinates are in pixels. In the first version drawing is aligned to a
-byte (steps of 2 pixels in Mode 0); pixel accuracy with pre-shifted sprites is
-in M7.
+Sprite coordinates are in pixels. A picture is drawn at the byte its `x`
+falls in (steps of 2 pixels in Mode 0, of 4 in Mode 1); a set made of it by
+`preshift` is drawn at the pixel.
 
 ### What it is not
 
@@ -309,8 +314,9 @@ it out ([docs/CODEGEN.md](docs/CODEGEN.md), section 12).
 
 The findings behind this map, and what is still unmeasured, are in
 [docs/MEMORY.md](docs/MEMORY.md). The runtime starts at `&0100` and the
-program at `&2000`, both for good: with the game library in, the runtime is
-3.7K, and its tables lie in the last 1K below the program.
+program at `&2400`: the runtime is 6.6K, and its tables lie in the last
+1.5K below the program. (Until the end of M7 the program started at `&2000`;
+the text printer needed the room.)
 
 The base 64K (the same layout from the editor and in a stand-alone binary):
 
@@ -318,14 +324,14 @@ The base 64K (the same layout from the editor and in a stand-alone binary):
 |---|---|
 | `&0000–&003F` | RST vectors (firmware) |
 | `&0040–&00FF` | System page: bank switching, system variables |
-| `&0100–&1FFF` | Runtime library (3.7K so far), its tables at the end |
-| `&2000– →` | The compiled program, then its variables and arrays |
-| `← –&ABDB` | Stack, growing down |
-| `&ABDC–&ABFB` | The frame counter and what the firmware needs to keep it |
+| `&0100–&23FF` | Runtime library (6.6K), its tables at the end |
+| `&2400– →` | The compiled program, then its variables and arrays |
+| `← –&ABD0` | Stack, growing down |
+| `&ABD1–&ABFB` | The frame counter and what the firmware needs to keep it; the routine that reads the shape of a character from the ROM |
 | `&ABFC–&BFFF` | AMSDOS and the firmware's areas |
 | `&C000–&FFFF` | Screen memory |
 
-That leaves about 35K for the program (code, data, stack) on a 6128 with no
+That leaves about 34K for the program (code, data, stack) on a 6128 with no
 ROMs other than AMSDOS. The top of free memory is not a constant: every extra
 ROM takes some, so the runtime reads it from the firmware at start-up.
 
@@ -343,8 +349,9 @@ small routines in the system page that copy one line at a time to a buffer
 outside the window.
 
 **Known limit:** on a 128K machine the extra banks are taken by the IDE. A game
-that wants the same banks for its own data (M7) must be built to disc and tested
-on its own, or developed on a machine with a memory expansion.
+that keeps data of its own there with `bank` must be built to disc and tested
+on its own (run from the editor it stops with *Banks 1 to 4 hold the editor*),
+or use the banks from 5 up of a machine with a memory expansion.
 
 ## Building SuperBasic itself
 
@@ -358,6 +365,7 @@ SuperBasic is written on a PC and tested in an emulator.
 | Python 3 with the `z80` package | The reference compiler `tools/sbc.py`; tests of Z80 routines and of compiled programs |
 | Pillow | `tools/sbpic.py`, which turns an image into a picture; its tests are skipped without it. Also `tools/sbvideo.py` |
 | ffmpeg | `tools/sbvideo.py` only: a video of a program as it runs in the emulator of the tests |
+| `tools/sbmusic.py`, `tools/sbmod.py` | A text of notes to the bytes of a tune; the notes of a tracker's module to that text ([docs/SOUND.md](docs/SOUND.md)) |
 | Caprice32 (snap) | Running the disc; headless runs with screenshots |
 
 ```
@@ -435,4 +443,13 @@ Decisions to be closed by measuring, not on paper:
 
 ## Licence
 
-Not chosen yet.
+MIT: [LICENSE](LICENSE). It covers everything in this repository: the
+editor, the compiler, the runtime, the tools, the documents and the three
+games. A program built with `f9` or `tools/sbc.py` has the runtime in its
+file: it may be given out or sold, and what the licence asks of a copy of
+the runtime, that its notice goes along, it asks of such a file too.
+
+Nothing of Amstrad's is in the repository or on the disc: the characters
+`print` draws are read from the machine's own ROM as a program runs. RASM,
+iDSK and Caprice32 are other people's programs under their own licences,
+and are not included.

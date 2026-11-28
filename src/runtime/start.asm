@@ -6,7 +6,8 @@
 RT_C_BLOCK      equ 0           ; frame flyback block for KL NEW FRAME FLY
 RT_C_TICK       equ 12          ; the event routine
 RT_C_COUNT      equ 30          ; word: frames since start-up
-RT_CENTRAL_SIZE equ 32
+RT_C_SHAPE      equ 32          ; the routine that copies a character's shape out of the lower ROM
+RT_CENTRAL_SIZE equ 43
 
 ; rt_start: entry for RUN". The firmware has shut the background ROMs
 ; down; bring them back (AMSDOS among them), keeping the current drive.
@@ -85,6 +86,18 @@ rt_run:
         ld hl,RT_TIMERS
         ld bc,RT_TIMERS_SIZE
         call rt_clear_bytes
+        xor a
+        ld (rt_page),a
+        ; the text goes on where the firmware's is, in its colours
+        call TXT_GET_CURSOR
+        dec h
+        dec l
+        ld (x_row),hl
+        call TXT_GET_PEN
+        ld (x_pen),a
+        call TXT_GET_PAPER
+        ld (x_paper),a
+        call rt_text_stale
         jp PROGRAM_START
 
 ; What goes to the central area. The two addresses in the routine are
@@ -102,11 +115,17 @@ rt_central_image:
         pop af
         jp KL_ROM_RESTORE
         defw 0
+        call KL_L_ROM_ENABLE    ; HL = the shape, DE = where it goes
+        ld bc,8
+        ldir
+        jp KL_ROM_RESTORE
 rt_central_image_end:
         assert rt_central_image_end-rt_central_image==RT_CENTRAL_SIZE
 
 ; rt_end: the END statement, and the end of the program text.
 rt_end:
+        call rt_one_screen
+        call rt_text_sync       ; what comes after the program is written after its text
         ld hl,(rt_mem_top)
         ld de,1-RT_CENTRAL_SIZE
         add hl,de

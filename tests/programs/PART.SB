@@ -1,0 +1,8 @@
+' a part of a program, kept in a file of its own
+const LIMIT = 5
+proc twice(n)
+  total = total + n * 2
+endproc
+:table
+bytes 1, 2, 3
+

@@ -45,7 +45,7 @@ RUN"SB
 | `STARCAT.BIN`, `GLIMMER.BIN`, `STYPE.BIN` | The three games as `f9` builds them: `RUN"STARCAT`, `RUN"GLIMMER` and `RUN"STYPE` start them from BASIC, with no editor |
 | `BENCH.SB`, `BENCH.BAS` | The benchmark of [BENCHMARKS.md](BENCHMARKS.md) in SuperBasic, and the same in Locomotive BASIC: `RUN"BENCH` |
 
-The disc has 30K free: a program can be worked on and built there. To
+The disc has 23K free: a program can be worked on and built there. To
 work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
 `SBCP.BIN` to it. They are read once, when the editor starts.
 
@@ -126,6 +126,7 @@ count: it was not timed).
   | *Out of data* | A `read` with no `data` left |
   | *Stack full* | `gosub` without `return`, over and over; or a program with no memory left |
   | *Cannot read or write the file* | `load` or `save`: no such file, the disc full, no room for the 2K a file needs while it is open |
+  | *Banks 1 to 4 hold the editor* | `bank` with one of the four banks the editor, the compiler and the text live in. Built with `f9` the program has them |
 
 - **`CTRL-W` after a run** asks for the name of a variable and shows what
   it held: `x`, `t(3)`, `m(1,2)`. Not a parameter or a `local` of a
@@ -144,8 +145,8 @@ it, and the text is then gone.
 `f9` asks for a name, compiles the program without the checks, and writes
 it to the disc as one file: the runtime and the program together. `.BIN` is
 added to a name with no ending. The status line then says how long the file
-is: its first 7.9K are the runtime and the room the runtime works in, the
-rest is the program.
+is: its first 8,960 bytes are the runtime and the room the runtime works
+in, the rest is the program.
 
 ```
 RUN"NAME
@@ -162,7 +163,11 @@ tried.)
 - Files that the program reads as it runs (`load`) must be on the disc it
   is run from. A file taken in with `incbin` is part of the program
   already.
-- A program, its variables and its stack have about 35K together.
+- A program, its variables and its stack have about 34K together.
+- The second 64K of the machine is the program's own once it is built:
+  `bank` copies to and from it. Run from the editor the same program
+  stops with *Banks 1 to 4 hold the editor*, so a game that keeps its
+  levels there is tried built.
 
 ## 6. Files
 
@@ -189,6 +194,16 @@ Files are read and written a character at a time, which is slow: the 6.6K
 of the first game loads in 7.5 seconds, and a text that fills the memory in
 36.
 
+A program may be in several files: a line `include "PART.SB"` stands for
+the lines of that file, which the compiler reads from the disc when it
+comes to the line. The file is a text like any other, written and saved
+in the editor; the text that has the `include` lines is the one to have
+in the editor for `f5`. Three things to know: a mistake in a file is
+shown at the line of its `include`, not in the file; the disc is read
+three times over at each `f5` or `f6`, a character at a time (not timed
+yet; by the figures above, some seconds for each K of the file); and the
+disc with the files must be in the drive.
+
 ## 7. Working on a PC
 
 Everything the CPC does with a program, a PC does faster, and an emulator
@@ -209,6 +224,7 @@ starts Caprice32 with it.
 | `tools/sbc.py` | The compiler: a `.sb` text to a `.bin` or a `.dsk` |
 | `tools/sbpic.py` | An image file to the `pixels` or `pixelsm` lines of a picture, or of a set of tiles |
 | `tools/sbmusic.py` | A text of notes to the `bytes` of a tune or a sound effect ([SOUND.md](SOUND.md)) |
+| `tools/sbmod.py` | The notes of a tracker's module (`.MOD`) to that text of notes |
 | `tools/sbtext.py` | A text file to the form the CPC's editor loads |
 | `tools/sbhelp.py` | The cards of `f1`, `src/ide/help.txt`, to what the editor holds (`make` runs it) |
 | `tools/sbvideo.py` | A video of a program in mode 0, with its sound, as it runs in the Z80 emulator of the tests: not a recording of a CPC, and its first lines say what differs |
@@ -224,8 +240,9 @@ on the screen says so: the game is only slower.
 
 - **Count.** `time` counts frames. Let the program count its own turns and
   print both numbers when it ends: they should be the same.
-- **Do not print in the loop.** A character takes a seventh of a frame.
-  Draw a score as tiles, or as a picture.
+- **Print little in the loop.** A frame is twelve characters in mode 0,
+  twenty-three in mode 1, twenty-eight in mode 2, and nothing else. Print
+  the figure that changed, or draw a score as tiles.
 - **Use bytes** (`byte n`, `dim byte m(...)`) for counters and for maps:
   they are worked with in about half the time.
 - **Spread the work.** What happens rarely need not happen in one turn: a
@@ -244,8 +261,10 @@ time.
 | | |
 |---|---|
 | The text in the editor | 32,000 bytes in its stored form |
-| A program compiled on the CPC | 30K with the list of its names, which has 6.6K at most |
-| A program, its variables and its stack | About 35K |
+| A program compiled on the CPC | 29K with the list of its names, which has 6.6K at most; 2K less of both with an `include` |
+| A program, its variables and its stack | About 34K |
+| A program with `flip` | 7K of code and data below the second screen, 10K of variables above it |
+| Memory for `bank` | 64K on a 6128, when the program is built; more with an expansion |
 | A string | 255 characters; 40 unless `dim` says otherwise |
 | An array | Two dimensions |
 | Sprites | 16 |
@@ -254,7 +273,7 @@ time.
 
 A program too large for the compiler on the CPC (*Program too large*, *Too
 many names*) may still compile with `tools/sbc.py` on a PC, which has only
-the 35K to keep to. The whole list is in [LANGUAGE.md](LANGUAGE.md),
+the 34K to keep to. The whole list is in [LANGUAGE.md](LANGUAGE.md),
 section 10, and [COMPILER.md](COMPILER.md).
 
 ## 10. When the machine says no
@@ -308,10 +327,12 @@ and all of it on a real drive.
 ## 11. What is not there
 
 - Undo; a direct mode; floating point.
-- `bank` and `include`: the compiler knows the words and says *Not in this
-  version yet*.
-- Sprites placed to the pixel: in mode 0 a picture moves in steps of two
-  pixels across.
-- Music from a tracker: tunes are written as text for `tools/sbmusic.py`.
+- A file that is included including another; an error shown inside an
+  included file.
+- `flip` together with `scroll`, and `flip` in a program of more than 7K.
+- Pictures without a mask placed to the pixel: `preshift` is for masked
+  ones.
+- A tracker's samples and effects: `tools/sbmod.py` takes the notes of a
+  module, and the sounds are envelopes ([SOUND.md](SOUND.md)).
 - A real CPC. Everything was done in emulators, without sound: nobody has
   heard the music.

@@ -3,7 +3,7 @@
 ; It is loaded into extra page 1 and runs there, in the window at
 ; #4000-#7FFF with #C5 selected. It reads the stored lines of the source
 ; text from extra pages 2 and 3 and writes the program into base memory
-; from #2000 up, through the routines of the system page (ide/system.asm).
+; from PROGRAM_START up, through the routines of the system page (ide/system.asm).
 ;
 ; It is tools/sbcompiler.py over again, routine for routine, and must give
 ; the same bytes: the tests compile every program with both. Like that one
@@ -45,6 +45,7 @@ MAX_PROCEDURES  equ 127
 INNER_BLOCKS    equ 16          ; of 128 labels of the compiler's own
 STRING_CAPACITY equ 40
 STACK_ROOM      equ 256         ; what a program needs above its variables
+SECOND_SCREEN   equ #4000       ; the 16K where FLIP has its other screen
 OWN_STACK       equ 1536        ; what the compiler needs above the program
 
 ; A token: four bytes.
@@ -215,8 +216,17 @@ cc_clear:
         ld de,(c_lit_size)
         add hl,de
         jr c,cc_large
-        ld (c_var_base),hl
         ld (CP_END),hl
+        ld a,(c_flip)
+        or a
+        jr z,cc_vars
+        ld de,SECOND_SCREEN+1   ; FLIP has its other screen there: the program ends below it,
+        or a
+        sbc hl,de
+        jr nc,cc_large
+        ld hl,SECOND_SCREEN+#4000       ; and its variables start above it
+cc_vars:
+        ld (c_var_base),hl
         ld de,(c_var_size)
         ld (c_var_final),de
         ld (CP_VARS),de
@@ -227,7 +237,7 @@ cc_clear:
         jr c,cc_large
         ex de,hl                ; DE = where the program's stack must not come
         ld hl,(CP_TOP)
-        ld bc,-31               ; the runtime keeps 32 bytes at the top
+        ld bc,-42               ; the runtime keeps 43 bytes at the top
         add hl,bc
         or a
         sbc hl,de
@@ -390,6 +400,9 @@ crp_closed:
 ; c_next_line: the next stored line of the text, to XBUF.
 ; Out: carry if there are no more
 c_next_line:
+        ld a,(c_inc)
+        or a
+        jp nz,cnl_file
         ld hl,(c_text_at)
         ld de,(CP_GAP)
         or a
@@ -422,8 +435,119 @@ cnl_here:
         ccf
         ret nc                  ; an empty line
         ld (c_last_line),hl
+        ld a,(XBUF+2)
+        cp TK_INCLUDE
+        jr z,cnl_include
         or a
         ret
+
+; INCLUDE "FILE", and nothing else in the line: the lines of that file come
+; next, each read from the disc and stored by the editor's own routine. All
+; of them count as the line of the INCLUDE. AMSDOS wants 2K while the file
+; is open: it gets them below the names, the first time.
+cnl_include:
+        ld hl,XBUF+3
+        call cnl_blank
+        cp '"'
+        jr nz,cnl_wrong
+        inc hl
+        push hl
+        ld b,0
+cnl_name:
+        ld a,(hl)
+        inc hl
+        or a
+        jr z,cnl_wrong
+        cp '"'
+        jr z,cnl_named
+        inc b
+        jr cnl_name
+cnl_named:
+        call cnl_blank
+        or a
+        jr nz,cnl_wrong
+        ld hl,(c_inc_room)
+        ld a,h
+        or l
+        jr nz,cnl_open
+        ld hl,(c_heap)
+        ld de,-2048
+        add hl,de
+        ld (c_heap),hl
+        ld (c_inc_room),hl
+        ld a,h
+        cp #80                  ; below that is the window, which is not base memory
+        ld a,22
+        jr c,cnl_failed
+cnl_open:
+        ex de,hl
+        pop hl                  ; HL = the name, B = its length, DE = the 2K
+        call CAS_IN_OPEN
+        ld a,21
+        jr nc,cnl_failed
+        ld a,1
+        ld (c_inc),a
+; The next line of the file. c_inc is 2 once the file has ended.
+cnl_file:
+        dec a
+        jr nz,cnl_close
+        ld hl,KEPT
+        ld d,a
+cnl_char:
+        push hl
+        push de
+        call CAS_IN_CHAR
+        pop de
+        pop hl
+        jr nc,cnl_ended
+        cp #1A                  ; the end of a text, however AMSDOS hands it over
+        jr z,cnl_last
+        cp 10
+        jr z,cnl_char
+        cp 13
+        jr z,cnl_store
+        ld (hl),a
+        inc hl
+        inc d
+        jr nz,cnl_char
+        ld a,3
+cnl_failed:
+        jp c_error_line
+cnl_wrong:
+        ld a,1
+        jr cnl_failed
+cnl_ended:
+        cp #1A
+        jr z,cnl_last
+        and #7F
+        cp #0F
+        ld a,29                 ; it cannot be read
+        jr nz,cnl_failed
+cnl_last:
+        ld a,2
+        ld (c_inc),a
+        ld a,d
+        or a
+        jr z,cnl_close          ; (what came after the last CR is a line too)
+cnl_store:
+        ld hl,KEPT
+        ld e,0
+        call x_keyword          ; the editor stores the D characters at HL, at XBUF
+        jr c,cnl_failed
+        or a
+        ret
+cnl_close:
+        call CAS_IN_CLOSE
+        xor a
+        ld (c_inc),a
+        jp c_next_line
+; A = the first character from HL on that is not a space.
+cnl_blank:
+        ld a,(hl)
+        cp ' '
+        ret nz
+        inc hl
+        jr cnl_blank
 
 ; c_progress: a sign of life, every sixteen lines: the border changes.
 c_progress:
@@ -532,6 +656,14 @@ c_error_line:
 c_error_at:
         ld (CP_ERROR),a
         ld b,a
+        ld a,(c_inc)
+        or a
+        jr z,cea_place
+        ld c,#FF                ; in a file that was included: the line of its INCLUDE
+        push bc
+        call CAS_IN_ABANDON
+        pop bc
+cea_place:
         ld a,c
         ld (CP_POS),a
         ld hl,(c_line)
@@ -552,6 +684,9 @@ c_pass:         defs 1
 c_debug:        defs 1          ; not 0: the program is for the editor, and checked as it runs
 c_line:         defs 2          ; the number of the line being compiled, from 1
 c_last_line:    defs 2          ; the last line that is not empty
+c_flip:         defs 1          ; FLIP is used
+c_inc:          defs 1          ; 1: the lines come from a file that was included; 2: it has ended
+c_inc_room:     defs 2          ; the 2K AMSDOS has for such a file, once there was one
 c_text_at:      defs 2          ; the place in the text of the next line
 c_here:         defs 2          ; where the next byte of code goes
 c_over:         defs 1          ; the program has outgrown the memory

@@ -2,12 +2,12 @@
 firmware as the editor asks for."""
 import os
 
-from common import ROOT, Runtime
+from common import ROOT, Runtime, glyph  # noqa: F401
 
 IDE = os.path.join(ROOT, 'build', 'ide', 'ide')
 IDE_START = 0x4000
 WINDOW, PAGE = 0x4000, 0x4000
-XBUF = 0x1F00
+XBUF = 0x2300
 ROM_MATRICES = 0x3800
 ROWS, COLS, SPARE = 25, 80, 48
 
@@ -51,14 +51,6 @@ def ctrl(letter):
     return ord(letter.upper()) - 64
 
 
-def glyph(code):
-    """The eight bytes of a character in the tests' own font: no two alike,
-    none the inverse of another, and a space is blank."""
-    if code == 32:
-        return bytes(8)
-    return bytes([code, code ^ 0x55, 0x01, code >> 1, 0x80 | code >> 2, 0, code, 0x7E])
-
-
 class Ide(Runtime):
     """self.keys: what KM WAIT KEY will give, in turn; a call into the
     editor comes back when they have run out. self.files: the disc, name
@@ -88,8 +80,6 @@ class Ide(Runtime):
         self.writing = None
         self.closed = []                                # how each file was left
         self.flybacks = 0
-        for code in range(256):
-            self.poke(ROM_MATRICES + code * 8, glyph(code))
         self.glyphs = {glyph(code): code for code in range(32, 256)}
         for name, address in FIRMWARE.items():
             self.trap(address, getattr(self, '_' + name.lower(), None))
@@ -144,16 +134,11 @@ class Ide(Runtime):
     def _scr_set_mode(self, cpu):
         self.mode = cpu.a
         self.offset = 0
+        self.fw_cursor = [1, 1]
         self.cpu.set_memory_block(0xC000, bytes(0x4000))
 
     def _mc_wait_flyback(self, cpu):
         self.flybacks += 1
-
-    def _kl_l_rom_enable(self, cpu):
-        cpu.a = 0
-
-    def _txt_output(self, cpu):
-        self.text.append(cpu.a)
 
     def _name(self, cpu):
         return bytes(self.peek(cpu.hl, cpu.bc >> 8)).decode('latin-1').upper()

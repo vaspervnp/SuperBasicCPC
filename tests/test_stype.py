@@ -12,6 +12,7 @@ from common import ROOT, Computer, runtime_entries
 from sbcompiler import compile_source
 from screen import encode
 import sbmusic
+import sbtokens
 
 GAME = os.path.join(ROOT, 'examples', 'stype.sb')
 KEY_SPACE, KEY_A, KEY_X = 47, 69, 63
@@ -81,6 +82,10 @@ class Game:
     def array(self, name):
         return self.computer.peek(*self.program.variables[name])
 
+    def score(self):
+        """The score: the game holds it as the five figures of the board."""
+        return int(''.join(str(figure) for figure in reversed(self.array('figure')[:5])))
+
     def in_a_turn(self):
         """Called from FRAME: is it the FRAME of the game's loop?"""
         back = self.computer.word(self.computer.cpu.sp)
@@ -116,7 +121,7 @@ class Game:
         for column in range(40):
             w = (at - 39 + column) & 255
             for row in range(25):
-                if row == 24 and column < 7:
+                if row == 24 and column < 8:
                     continue
                 if any(x < column * 4 + 4 and column * 4 < x + across and y < row * 8 + 8 and row * 8 < y + down
                        for x, y, across, down in boxes):
@@ -186,7 +191,7 @@ class Watch:
         self.last, self.frame = now, number
         self.turns += 1
         self.steps += game.byte('stepping')
-        self.score = max(self.score, game.integer('score'))
+        self.score = max(self.score, game.score())
         self.kinds |= set(game.array('ek'))
         self.sent.add(game.byte('what'))
         self.orbs.add(game.byte('pod'))
@@ -308,6 +313,7 @@ class SType(unittest.TestCase):
             seen['turns'] += 1
             turn = seen['turns']
             seen['lives'].append(game.byte('lives'))
+            seen['score'] = game.score()
             computer.keys, computer.joysticks = set(), [0, 0]
             if turn < 12:                               # climb
                 computer.joysticks = [JOY_UP, 0]
@@ -320,7 +326,7 @@ class SType(unittest.TestCase):
             elif turn < 120:                            # hold
                 computer.keys = {KEY_SPACE}
                 seen['charge'].append(game.byte('charge'))
-                seen['bar'].add(game.array('figure')[5])
+                seen['bar'].add(game.array('figure')[6])
             elif turn < 150:                            # and let go
                 if game.byte('what') == BEAM:
                     seen['beam'].append(game.byte('sx'))
@@ -354,6 +360,80 @@ class SType(unittest.TestCase):
         text = computer.printed()
         self.assertIn('GAME OVER', text)
         self.assertIn('S-TYPE', text)
+        # the title that came after says the score of that game
+        self.assertGreater(seen['score'], 0)
+        self.assertIn('BEST %05d' % seen['score'], text)
+        self.assertEqual(text.count('BEST 00000'), 1)
+
+    def test_the_score_has_five_figures_and_stops_at_the_last(self):
+        """A point comes every sixteen columns. After 09999 the board shows
+        10000, and after 99999 it stays there."""
+        game = Game()
+        computer = game.computer
+        figures, board = game.program.variables['figure'][0], game.program.variables['hud'][0]
+        seen = dict(turns=0, after=[], last=[])
+
+        def on_turn(number):
+            seen['turns'] += 1
+            turn = seen['turns']
+            if turn == 5:
+                computer.poke(figures, [9, 9, 9, 9, 0])
+            elif 5 < turn < 100:
+                seen['after'].append(game.score())
+                if turn > 80 and not any(game.array('stale')):
+                    # each figure of the board, from the left, is what the game holds
+                    held = game.array('figure')
+                    for cell in range(5):
+                        picture = computer.peek(game.program.labels['figures'] + held[4 - cell] * 16, 16)
+                        shown = b''.join(computer.peek(board + 2 + line * 16 + (1 + cell) * 2, 2)
+                                         for line in range(8))
+                        self.assertEqual(shown, picture, cell)
+                    seen['shown'] = True
+            elif turn == 100:
+                computer.poke(figures, [8, 9, 9, 9, 9])
+            elif turn > 100:
+                seen['last'].append(game.score())
+
+        game.play(on_turn, 1200)
+        self.assertTrue(seen.get('shown'))
+        self.assertEqual(seen['after'][0], 9999)
+        self.assertEqual(seen['after'][-1], 10000)
+        self.assertEqual(sorted(set(seen['after'])), [9999, 10000])
+        self.assertGreater(len(seen['last']), 700)              # foes were shot after it was full
+        self.assertEqual(sorted(set(seen['last'])), [99998, 99999])
+
+    def test_the_program_flies_the_whole_round(self):
+        """The game as it is, playing by itself: its first game goes over
+        the moon and through the hollow, past both wardens."""
+        game = Game()
+        computer = game.computer
+        seen = dict(lives=0, level=0, hurts=0, frames=0)
+
+        def on_frame(number):                   # the end of a game is not a turn of it
+            lives = game.byte('lives')
+            if lives < seen['lives']:
+                seen['hurts'] += 1
+                if lives == 0:
+                    seen['level'], seen['frames'] = game.byte('level'), number
+                    raise Enough
+            seen['lives'] = lives
+            if number > 7000:
+                raise Enough
+
+        computer.on_frame = on_frame
+        try:
+            computer.run(game.program.code, max_ticks=900_000_000)
+        except Enough:
+            pass
+        self.assertGreater(seen['frames'], 4000)                # it came to its end,
+        self.assertEqual(seen['level'], 2)                      # which is after the second warden,
+        self.assertEqual(seen['hurts'], 1)                      # where the game takes its lives: no blow before
+
+    def test_the_editor_has_room_for_it(self):
+        """The editor holds 32K of stored lines and adds none when fewer
+        than 520 bytes are free: the game leaves room to work on it."""
+        stored = sum(len(sbtokens.tokenize(line)) + 1 for line in game_source().split('\n')[:-1])
+        self.assertLessEqual(stored, 0x8000 - 520 - 700)
 
     def test_the_tunes_are_what_the_tool_writes(self):
         with open(os.path.join(ROOT, 'examples', 'stype.txt')) as f:
