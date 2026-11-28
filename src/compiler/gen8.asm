@@ -862,6 +862,13 @@ gci_pair:
         jp c_flag_of
 
 ; c_hl_below: compare HL with a constant, signed.
+;
+; HL + (32768 - k), as signed numbers, goes over the top exactly when
+; HL >= k, if k is above 0; and HL + (-32768 - k) goes under the bottom
+; exactly when HL < k, if k is below 0. The two sums are the same 16 bits,
+; and ADC HL says in P/V whether it overflowed: one addition, against two
+; for the comparison through the carry. Where the value of the comparison
+; is wanted (c_keep_carry) the carry is kept, for JR.
 ; In: HL = the constant. Out: A = the flag for HL below it
 c_hl_below:
         ld a,h
@@ -880,6 +887,24 @@ chb_zero:
         ld a,F_NZ
         ret
 chb_compare:
+        ld a,(c_keep_carry)
+        or a
+        jr nz,chb_carry
+        push hl
+        ex de,hl
+        ld hl,#8000
+        sbc hl,de               ; (OR has cleared the carry)
+        ld a,#11                ; ld de,32768 - k
+        call c_emit_op_word
+        call c_emits
+        defb 3,#B7,#ED,#5A      ; or a / adc hl,de
+        pop hl
+        bit 7,h
+        ld a,F_PE               ; below 0: an overflow says HL is below it
+        ret nz
+        inc a                   ; above 0: no overflow does
+        ret
+chb_carry:
         call c_emits
         defb 5,#7C,#EE,#80,#67,#11      ; ld a,h / xor 128 / ld h,a / ld de,
         ld a,h

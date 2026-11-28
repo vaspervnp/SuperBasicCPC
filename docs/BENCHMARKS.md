@@ -9,18 +9,18 @@ Times in frames (fiftieths of a second); smaller is better.
 
 | Part | What it does | Locomotive BASIC | SuperBasic | Times faster |
 |---|---|---|---|---|
-| LOOP | An empty `for` loop, 30,000 turns | 659 | 42 | 16 |
-| ARITH | `a = i * 3 - i / 4 + (i and 15)`, 10,000 times | 2360 | 52 | 45 |
-| MULVAR | Two variables multiplied, 5,000 times | 669 | 45 | 15 |
-| DIVVAR | `c = i / d + i mod d`, 5,000 times | 954 | 176 | 5 |
-| GOSUB | A subroutine that adds one, 10,000 calls | 1053 | 25 | 42 |
-| ARRAY | Fill and add up 1,000 integers, 5 times | 1307 | 33 | 40 |
-| SIEVE | The sieve of Eratosthenes on 8,191 flags | 5194 | 91 | 57 |
+| LOOP | An empty `for` loop, 30,000 turns | 659 | 37 | 18 |
+| ARITH | `a = i * 3 - i / 4 + (i and 15)`, 10,000 times | 2360 | 51 | 46 |
+| MULVAR | Two variables multiplied, 5,000 times | 669 | 44 | 15 |
+| DIVVAR | `c = i / d + i mod d`, 5,000 times | 954 | 178 | 5 |
+| GOSUB | A subroutine that adds one, 10,000 calls | 1053 | 24 | 44 |
+| ARRAY | Fill and add up 1,000 integers, 5 times | 1307 | 31 | 42 |
+| SIEVE | The sieve of Eratosthenes on 8,191 flags | 5194 | 86 | 60 |
 | POKE | The whole screen memory, a byte at a time | 1044 | 23 | 45 |
-| BOUNCE | A point moved and turned at four edges, 5,000 steps | 2088 | 39 | 54 |
-| | **All nine** | **15328** | **526** | **29** |
+| BOUNCE | A point moved and turned at four edges, 5,000 steps | 2088 | 35 | 60 |
+| | **All nine** | **15328** | **509** | **30** |
 
-All nine parts take 5 minutes 7 seconds in Locomotive BASIC and 10.5 seconds
+All nine parts take 5 minutes 7 seconds in Locomotive BASIC and 10.2 seconds
 in SuperBasic.
 
 ## What was measured
@@ -57,21 +57,31 @@ And where SuperBasic has an advantage that is part of its design:
   time, not the reading of the program, and compiling gains less. Dividing by
   a constant power of two is compiled as shifts and does not go there; nor
   does multiplying by any constant up to 255.
-- **LOOP shows the overhead of `for`** on an integer variable: about 28
+- **LOOP shows the overhead of `for`** on an integer variable: about 25
   microseconds a turn. By the T-state counts of `make costs`, a byte variable
-  takes two thirds of that.
+  takes four fifths of that.
 - The nine parts are small loops. A game spends much of its frame in the
   sprite and tile routines of the runtime, which are not measured here:
   [CODEGEN.md](CODEGEN.md), section 10, has their costs, and
   [MILESTONES.md](../MILESTONES.md), under M3, how the first game's frame is
   spent.
-- The figures are of the end of M2. The routines they run through have not
-  changed since.
+- The SuperBasic figures are of M8, the Locomotive ones of M2: its program
+  and its machine have not changed. At the end of M2 SuperBasic took 526
+  frames (42, 52, 45, 176, 25, 33, 91, 23, 39). What changed in M8 is how an
+  integer is compared with a constant, which every `for` with a constant
+  limit does at each turn ([CODEGEN.md](CODEGEN.md), section 8): 17 frames
+  less over the nine parts, 3%, and most where the loop is most of the work.
+  DIVVAR is two frames slower than it was: the division has asked since M6
+  whether it divides by zero.
+- A pass that remembers what the registers hold, and leaves out a load of
+  what is there already, was tried on paper before any of this: over the
+  code of both games it would take away about 1% of the bytes. It was not
+  written.
 - Nothing here was run on a real CPC.
 
 ## Size
 
-The benchmark program compiles to 1,157 bytes of code and data, to which
+The benchmark program compiles to 1,106 bytes of code and data, to which
 every SuperBasic program adds the runtime: 1,054 bytes at the end of M2 and
 3,912 with the game library of M3 and the checks of M6 (5,735 with what M7
 has added so far), in the 6.3K kept for it below the program.

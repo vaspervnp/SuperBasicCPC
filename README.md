@@ -12,8 +12,8 @@ Z80 code.
 > joystick, sound, fixed point). The first game,
 > [examples/starcatch.sb](examples/starcatch.sb), keeps 50 turns a second in
 > Caprice32, and compiles there in under four seconds. Over nine small
-> benchmarks compiled code runs 29 times faster than Locomotive BASIC with
-> integer variables, from 5 to 57 times
+> benchmarks compiled code runs 30 times faster than Locomotive BASIC with
+> integer variables, from 5 to 60 times
 > ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). `f9` writes the game to the disc
 > as one file that `RUN"NAME` starts, and a program run from the editor is
 > checked: a subscript out of range takes the cursor to its line. The larger
@@ -283,7 +283,9 @@ sprite 0,@ship,x,y →   load the arguments, call rt_sprite
 
 Optimisations from the start: constant expressions computed at compile time,
 8-bit operations for `byte`, shifts instead of multiplying or dividing by powers
-of 2, compare and branch in one step. Peephole optimisation in M8.
+of 2, compare and branch in one step. Since M8 a comparison with a constant
+is three instructions, and a `gosub` or a call that is the last thing before
+a `return` is a jump ([docs/CODEGEN.md](docs/CODEGEN.md), sections 8 and 9).
 
 **Debug and release.** Running from the editor (`f5`) checks for `ESC` at every
 `frame` and wherever the program can go round again, and checks subscripts,

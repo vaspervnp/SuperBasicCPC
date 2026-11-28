@@ -286,7 +286,8 @@ class Concat(Node):
 STRING_FUNCTIONS = ('chr$', 'str$', 'hex$', 'inkey$', 'left$', 'right$', 'mid$')
 SLICES = ('left$', 'right$', 'mid$')    # they give their string in a buffer of their own
 MIRROR = {'<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=', '<>': '<>'}
-INVERSE = {'z': 'nz', 'nz': 'z', 'c': 'nc', 'nc': 'c', 'always': 'never', 'never': 'always'}
+INVERSE = {'z': 'nz', 'nz': 'z', 'c': 'nc', 'nc': 'c', 'always': 'never', 'never': 'always',
+           'pe': 'po', 'po': 'pe'}                 # the overflow of a signed sum: there, not there
 
 
 def is_string(node):
@@ -579,6 +580,8 @@ class Compiler:
         self.inner_count = 0
         self.blocks = []
         self.current = []           # the listing of the line being compiled
+        self.last_call = None       # where the code was after a CALL, if that was written last
+        self.keep_carry = False     # a comparison is wanted as a value
         # Every program begins by clearing its variables and pointing READ
         # at the first DATA item.
         self.line_number = 0
@@ -619,6 +622,22 @@ class Compiler:
     def emit(self, text, *code):
         self.current.append((self.here, bytes(code), text))
         self.out += bytes(code)
+        # A CALL as the last thing written: RETURN can make a jump of it.
+        self.last_call = None
+        if len(code) == 3 and code[0] == 0xCD and text.startswith('call'):
+            self.last_call, self.last_listed = self.here, self.current
+
+    def leave(self):
+        """RETURN, ENDPROC. If what was written last is a CALL, and nothing
+        comes here from elsewhere, that call becomes a jump: what it calls
+        comes back for both."""
+        if self.last_call == self.here:
+            address, code, text = self.last_listed[-1]
+            self.last_listed[-1] = (address, b'\xC3' + code[1:], 'jp' + text[4:])
+            self.out[-3] = 0xC3
+            self.last_call = None
+        else:
+            self.emit('ret', 0xC9)
 
     def raw(self, data, text):
         for i in range(0, len(data), 8):
@@ -629,7 +648,7 @@ class Compiler:
 
     def jump(self, opcode_name, target_text, address):
         opcode = {'jp': 0xC3, 'jp z': 0xCA, 'jp nz': 0xC2, 'jp c': 0xDA, 'jp nc': 0xD2,
-                  'call': 0xCD}[opcode_name]
+                  'jp pe': 0xEA, 'jp po': 0xE2, 'call': 0xCD}[opcode_name]
         separator = ',' if ' ' in opcode_name else ' '
         self.emit(opcode_name + separator + target_text, opcode, *self.word(address))
 
@@ -642,6 +661,7 @@ class Compiler:
         return self.inner_count - 1
 
     def place(self, label):
+        self.last_call = None                   # something comes here from elsewhere
         if self.pass_number == 1:
             self.inner_addresses[label] = self.here
         else:
@@ -693,6 +713,7 @@ class Compiler:
         if name in self.labels_defined:
             self.lex.error(6, position, shown_name(name))
         self.labels_defined.add(name)
+        self.last_call = None                   # something comes here from elsewhere
         if self.pass_number == 1:
             self.label_addresses[name] = self.here
             self.label_data[name] = len(self.data_pool)
@@ -1046,7 +1067,9 @@ class Compiler:
     def gen_truth(self, node):
         """A comparison as a value: -1 or 0."""
         if isinstance(node, Cmp):
+            kept, self.keep_carry = self.keep_carry, True      # a JR follows: no overflow for it
             flag = self.gen_cmp(node)
+            self.keep_carry = kept
             self.emit('ld hl,0', 0x21, 0, 0)       # leaves the flags alone
             if flag == 'always':
                 self.emit('dec hl', 0x2B)
@@ -1573,12 +1596,24 @@ class Compiler:
         return 'c' if op == '<' else 'nc'
 
     def hl_below_constant(self, value):
-        """Compare HL with a constant, signed; -> the flag for HL < value."""
+        """Compare HL with a constant, signed; -> the flag for HL < value.
+
+        HL + (32768 - k), as signed numbers, goes over the top exactly when
+        HL >= k, if k is above 0; and HL + (-32768 - k) goes under the
+        bottom exactly when HL < k, if k is below 0. The two sums are the
+        same 16 bits, and ADC HL says in P/V whether it overflowed: one
+        addition, against two for the comparison through the carry. Where
+        the value of the comparison is wanted the carry is kept, for JR."""
         if value == -32768:
             return 'never'
         if value == 0:
             self.emit('bit 7,h', 0xCB, 0x7C)
             return 'nz'
+        if not self.keep_carry:
+            self.emit('ld de,%d' % u16(0x8000 - value), 0x11, *self.word(0x8000 - value))
+            self.emit('or a', 0xB7)
+            self.emit('adc hl,de', 0xED, 0x5A)
+            return 'pe' if value < 0 else 'po'
         self.emit('ld a,h', 0x7C)
         self.emit('xor 128', 0xEE, 0x80)
         self.emit('ld h,a', 0x67)
@@ -1800,7 +1835,7 @@ class Compiler:
         self.jump('call', name, self.address_of(addr))
 
     def st_return(self, position):
-        self.emit('ret', 0xC9)
+        self.leave()
 
     # Files.
 
@@ -1905,7 +1940,7 @@ class Compiler:
 
     def st_endproc(self, position):
         block = self.block('proc', position)
-        self.emit('ret', 0xC9)
+        self.leave()
         self.place(block.skip)
         self.blocks.pop()
         self.scope = 0

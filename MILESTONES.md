@@ -422,7 +422,31 @@ when one needs them.
 
 ## M8 — Finishing and version 1.0
 
-- [ ] Peephole optimisation, and the benchmarks run again
+- [x] Peephole optimisation, and the benchmarks run again. What a peephole
+      pass usually does, remembering what the registers hold and leaving
+      out a load of what is there already, was measured first on the code
+      of both games: about 1% of the bytes, because each statement loads
+      its own operands and stores its result. It was not written. Two
+      things the measuring showed were worth more, and both compilers have
+      them, byte for byte the same:
+  - an integer compared with a constant, as every `for` with a constant
+    limit does at each turn, is `ld de` / `or a` / `adc hl,de` and a jump
+    on the overflow flag: 6 bytes and 29 T-states where it was 9 and 40.
+    A turn of an empty `for` went from 88 T-states to 77;
+  - a `gosub`, a procedure call or a call of the runtime that is the last
+    thing before a `return` or an `endproc` is a jump: a byte and 17
+    T-states less, and nothing on the stack. In the code the editor runs
+    this happens only when both are on one line, because each line stores
+    its number first; a routine that ends by calling itself on the line
+    before its `return` is still *Stack full* under `f5` and goes round
+    for ever built with `f9`.
+
+  The nine benchmarks in Caprice32: 509 frames, from 526; against
+  Locomotive BASIC 30 times faster, from 29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+  Star Catcher compiles to 2,462 bytes from 2,492, Glimmer to 4,700 from
+  4,742. Glimmer was compiled again on the CPC in Caprice32 and ran; the
+  frames of neither game were counted again, the code being the same but
+  shorter.
 - [x] User manual, command reference, a "your first game" guide:
       [docs/MANUAL.md](docs/MANUAL.md), [docs/REFERENCE.md](docs/REFERENCE.md),
       [docs/GUIDE.md](docs/GUIDE.md). The guide's programs were typed into

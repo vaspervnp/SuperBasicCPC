@@ -126,6 +126,8 @@ F_C             equ 2
 F_NC            equ 3
 F_ALWAYS        equ 4
 F_NEVER         equ 5
+F_PE            equ 6       ; a signed sum overflowed,
+F_PO            equ 7       ; or did not
 
 ; HL, DE = fields of the node at IX.
         macro NA_HL
@@ -331,7 +333,9 @@ c_run_pass:
         ld (c_inner_count),hl
         ld (c_line),hl
         ld (c_text_at),hl
+        ld (c_last_call),hl
         xor a
+        ld (c_keep_carry),a
         ld (c_block_count),a
         ld (c_scope),a
         ld (c_local),a
@@ -578,6 +582,8 @@ c_extra:        defs 1          ; 0, or what the table has after a name of a pro
 c_scope:        defs 1          ; the number of the procedure the line is in, or 0
 c_local:        defs 1          ; not 0: the names being declared are the procedure's own
 c_proc_count:   defs 1          ; the procedures of the program
+c_last_call:    defs 2          ; emit.asm: c_here after a CALL, while that is the last thing written and nothing comes there
+c_keep_carry:   defs 1          ; gen.asm: a comparison is wanted as a value, with its answer in the carry
 c_var_start:    defs 2          ; the bytes of their parameters: the variables start with them
 c_hc_slices:    defs 1          ; nodes.asm: LEFT$, RIGHT$ and MID$ count as joined strings
 cp_left:        defs 1          ; procs.asm: parameters still without a value

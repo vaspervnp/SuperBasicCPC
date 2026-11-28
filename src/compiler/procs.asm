@@ -239,8 +239,7 @@ spc_header:
 st_endproc:
         ld a,TK_PROC
         call c_block
-        ld a,#C9
-        call c_emit
+        call c_leave
         ld l,(ix+B_L1)
         ld h,(ix+B_L1+1)
         call c_place

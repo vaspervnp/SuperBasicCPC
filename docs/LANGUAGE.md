@@ -212,7 +212,10 @@ zero counts as true.
 A label may be used before the line that defines it. Jumping into or out of a
 loop or an `if` block is allowed: no loop keeps anything on the stack. A
 `gosub` does, so a subroutine must end with `return`. How deep `gosub`s may
-nest depends only on the memory left for the stack.
+nest depends only on the memory left for the stack. A `gosub` or a call of a
+procedure that is the last thing before a `return` or an `endproc` keeps
+nothing there: it is compiled as a jump ([CODEGEN.md](CODEGEN.md), section
+9). Run from the editor, that is so only when both are on one line.
 
 ### Decisions
 

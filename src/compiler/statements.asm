@@ -23,6 +23,8 @@ c_define_label:
         push bc
         call c_label
         pop bc
+        ld de,0                 ; something comes here from elsewhere
+        ld (c_last_call),de
         ld a,(c_pass)
         dec a
         ret nz
@@ -613,8 +615,7 @@ st_gosub:
         jp c_call
 
 st_return:
-        ld a,#C9
-        jp c_emit
+        jp c_leave
 
 st_end:
         ld hl,SB_END

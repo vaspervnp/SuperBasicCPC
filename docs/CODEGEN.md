@@ -448,8 +448,8 @@ worked out, and perhaps in one of them, when that is worked out.
 ## 8. Comparisons and conditions
 
 A comparison is compiled to code that sets the flags, and gives the **flag
-that holds when it is true**: `z`, `nz`, `c`, `nc`, or the answer itself,
-*always* or *never*, when no code is needed.
+that holds when it is true**: `z`, `nz`, `c`, `nc`, `pe`, `po`, or the answer
+itself, *always* or *never*, when no code is needed.
 
 First, if the left operand is a constant and the right is not, the operands
 change places and the comparison is mirrored (`<` with `>`, `<=` with `>=`).
@@ -492,7 +492,24 @@ When both operands are byte nodes, the flags of *x* − *y* come from:
 | *L* `<` *R*, *L* `>=` *R* | pair, then **signed compare** | `c`, `nc` |
 
 **Below** *k*, for `HL` < *k*: *never* if *k* is −32768; `bit 7,h`, true on
-`nz`, if *k* is 0; otherwise, true on `c`:
+`nz`, if *k* is 0; otherwise
+
+```
+        ld de,&8000 - k
+        or a
+        adc hl,de
+```
+
+true on `pe` if *k* is below 0 and on `po` if it is above. The sum goes out
+of the range of a signed number exactly when `HL` is on one side of *k*: for
+a *k* above 0 what is added is 32768 − *k*, and the sum passes 32767 when
+`HL` is *k* or more; for a *k* below 0 what is added is negative, and the sum
+passes −32768 when `HL` is below *k*. `adc` is used because `add hl,de` does
+not set the overflow flag. This is 6 bytes and 29 T-states.
+
+Where the truth is wanted **as a value** (below), the flag must be one that
+`jr` can test, and `jr` knows nothing of `pe` and `po`. There the older
+sequence is written, 9 bytes and 40 T-states, true on `c`:
 
 ```
         ld a,h
@@ -582,7 +599,7 @@ expression in 16 bits, *e₈* in 8 bits.
 | `:name` | no code |
 | `goto name` | `jp name` |
 | `gosub name` | `call name` |
-| `return` | `ret` |
+| `return` | `ret`; or see **A call that is the last thing done** |
 | `end` | `jp SB_END` |
 | `on e goto a, b, …` | *e*, `call SB_ON_GOTO`, a byte with the number of labels (at most 127), their addresses |
 | `on e gosub a, b, …` | the same with `SB_ON_GOSUB` |
@@ -592,8 +609,8 @@ expression in 16 bits, *e₈* in 8 bits.
 | Statement | Code |
 |---|---|
 | `proc name(…)` | `jp L`, to after its `endproc`; the label `name` is the byte after the jump |
-| `endproc` | `ret`, then `L:` |
-| `return` | `ret` |
+| `endproc` | `ret`, then `L:`; or see below |
+| `return` | `ret`; or see below |
 | `local …` | no code |
 | `name a, b, …` | for each argument in turn, what assigning it to its parameter would be; then `call name` |
 
@@ -607,6 +624,41 @@ parameters.
 
 A compiler reads the `proc` lines before its first pass, so that a call
 above the procedure knows how many parameters there are and what each is.
+
+### A call that is the last thing done
+
+When the last thing written before a `return` or an `endproc` is a `call`,
+of a label, of a procedure or of the runtime, and no label has been placed
+since, the `call` is made a `jp` and no `ret` is written: what was called
+returns for both.
+
+```
+:hit                            :hit
+  lives = lives - 1               ...
+  gosub show                      jp show
+return
+```
+
+That is one byte and 17 T-states less (27 for a `call` and its `ret`, 10 for
+a `jp`), and no return address on the stack, so a routine that ends by
+calling itself goes round for ever without filling it.
+
+A compiler keeps one address for this: where the code stood just after the
+last `call` it wrote. Anything else written moves the code on, so the
+address no longer matches; placing a label clears it, because a jump to
+that label would arrive at a `return` that is no longer there. So
+
+```
+if a then gosub one else gosub two
+return
+```
+
+keeps its `ret`: the `endif` of the line placed a label.
+
+In the code the editor runs, each line begins by storing its number
+(section 12), so the `call` is the last thing written only when the `return`
+is on its own line: `gosub show : return`. A program compiled by `f9` has no
+such lines and the rule holds across lines.
 
 ### Files
 
@@ -809,14 +861,15 @@ takes about a quarter more. `x`, `y`, `z`, `i`, `j` are integers, `b` a byte,
 | `x = y and 15` | 47 |
 | `poke &C000, b` | 26 |
 | `if x = y then`, not taken | 65 |
-| `if x < 10 then`, not taken | 66 |
+| `if x < 10 then`, not taken | 55 |
 | `if x < y then`, not taken | 91 |
 | `if b < 10 then`, not taken | 30 |
 | `if x < y and y < z then`, the first false | 91 |
 | `gosub` and `return` | 27 |
-| `for i = 1 to n` … `next`, a turn | 88 |
+| `gosub`, the last thing before a `return` | 10 |
+| `for i = 1 to n` … `next`, a turn | 77 |
 | `for b = 1 to n` … `next`, a turn | 60 |
-| `while x < n` … `wend`, a turn, with its `x = x + 1` | 114 |
+| `while x < n` … `wend`, a turn, with its `x = x + 1` | 103 |
 | `x = a(i)`, `a(i) = x` | 88 |
 | `b = m(i)` | 57 |
 | `x = g(i, j)` | 171 |
@@ -999,5 +1052,5 @@ the program ends as with `END`.
 A subscript with its check is no longer known to be a byte, so an element of
 a byte array is reached with 16-bit code.
 
-Star Catcher is 3,299 bytes that way instead of 2,492, and a turn of it takes
+Star Catcher is 3,272 bytes that way instead of 2,462, and a turn of it takes
 15% longer.

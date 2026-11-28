@@ -145,7 +145,15 @@ c_truth:
         ld a,(ix+N_TYPE)
         cp N_CMP
         jr nz,ct_long
+        ld a,(c_keep_carry)     ; a JR follows: the answer in the carry, not as an overflow
+        push af
+        ld a,1
+        ld (c_keep_carry),a
         call g_cmp
+        ld c,a
+        pop af
+        ld (c_keep_carry),a
+        ld a,c
         push af
         call c_emits
         defb 3,#21,0,0          ; ld hl,0: leaves the flags alone

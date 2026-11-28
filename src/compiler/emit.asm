@@ -62,11 +62,39 @@ c_emit_word:
         ld a,h
         jr c_emit
 
-; c_call: a call of the runtime.
-; In: HL = the entry. Destroys: AF
+; c_call: a call: of the runtime, of a subroutine, of a procedure. RETURN
+; can make a jump of the last thing written if that is one (c_leave).
+; In: HL = the address. Destroys: AF
 c_call:
         ld a,#CD
-        jp C_EMIT_OP_WORD
+        call C_EMIT_OP_WORD
+        push hl
+        ld hl,(c_here)
+        ld (c_last_call),hl
+        pop hl
+        ret
+
+; c_leave: RETURN, ENDPROC. If a CALL was written last and nothing comes
+; here from elsewhere, the call becomes a jump: what it calls comes back
+; for both.
+; Destroys: AF, DE, HL
+c_leave:
+        ld hl,(c_last_call)
+        ld de,(c_here)
+        or a
+        sbc hl,de
+        ld a,#C9
+        jp nz,c_emit
+        ld (c_last_call),hl     ; 0: once only
+        ld a,(c_pass)
+        dec a
+        ret z                   ; the first pass has written nothing
+        ex de,hl
+        dec hl
+        dec hl
+        dec hl
+        ld a,#C3
+        jp x_poke
 
 ; c_emits: the bytes that follow the call of this: how many, then they.
 ; Destroys: AF
@@ -206,6 +234,8 @@ c_inner_slot:
 ; c_place: label HL is here.
 ; Destroys: AF, DE, HL
 c_place:
+        ld de,0                 ; something comes here from elsewhere
+        ld (c_last_call),de
         ld a,(c_pass)
         dec a
         ret nz
@@ -254,7 +284,7 @@ c_jr_code:
         push hl
         ld hl,c_jr_codes
         jr cjc_look
-c_jp_codes:     defb #CA,#C2,#DA,#D2,#C3
+c_jp_codes:     defb #CA,#C2,#DA,#D2,#C3,0,#EA,#E2      ; z, nz, c, nc, always, (never), pe, po
 c_jr_codes:     defb #28,#20,#38,#30
 
 ; --- addresses ------------------------------------------------------------------

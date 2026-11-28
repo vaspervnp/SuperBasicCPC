@@ -74,9 +74,9 @@ compiles.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 1, `&4000` | 13.2K | The compiler's code and tables |
+| Extra page 1, `&4000` | 13.5K | The compiler's code and tables |
 | after it | 0.5K | Its variables |
-| after them, to `&7FFF` | 2.2K | Free: what is still to be added to the language goes here |
+| after them, to `&7FFF` | 1.9K | Free: what is still to be added to the language goes here |
 | `&1F00`–`&1FFF` | 256 | The stored line being compiled |
 | below the stack, 1.5K down | 2K | The trees of one statement: 256 nodes of 8 bytes. AMSDOS's buffer while `incbin` reads a file |
 | below that | 1K | The tokens of one line |
@@ -132,7 +132,7 @@ are the error *Expression too complex* (27).
 
 ## What it takes
 
-In Caprice32, with Star Catcher (209 lines, 6.6K of text, 2,492 bytes
+In Caprice32, with Star Catcher (209 lines, 6.6K of text, 2,462 bytes
 compiled):
 
 | | Frames | Seconds |
@@ -151,7 +151,7 @@ fills the 32K (1,043 lines, 32.9K compiled) would take 39 seconds by the same
 count; it was not run in Caprice32.
 
 The second game, [examples/glimmer.sb](../examples/glimmer.sb), is 455
-lines, a third of them pictures and music: 4,742 bytes compiled (6,782 with
+lines, a third of them pictures and music: 4,700 bytes compiled (6,752 with
 the checks) and 1,621 of variables. Both passes take 32.0 million T-states
 in the emulator, about ten seconds on a CPC by the same count. In
 Caprice32 it was loaded, compiled with `f5` and run; the time was not
@@ -208,7 +208,7 @@ What the tests found, in the order they found it:
 
 - Nothing was run on a real CPC.
 - `incbin` from a disc was tried in Caprice32 with one small file, and with one of 3K that has a sector that cannot be read.
-- The compiler's page has 2.2K left for the rest of M7.
+- The compiler's page has 1.9K left.
 - `CTRL-W` does not show a parameter or a `local` of a procedure, nor an
   array of strings.
 - RASM 3.2.5 would not assemble `cp '='` at one place of
