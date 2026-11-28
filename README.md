@@ -356,7 +356,8 @@ SuperBasic is written on a PC and tested in an emulator.
 | [iDSK](https://github.com/cpcsdk/idsk) | Creating the disc image and putting files on it |
 | `tools/dsk_ext.py` | Completing the image as an Extended DSK |
 | Python 3 with the `z80` package | The reference compiler `tools/sbc.py`; tests of Z80 routines and of compiled programs |
-| Pillow | `tools/sbpic.py`, which turns an image into a picture; its tests are skipped without it |
+| Pillow | `tools/sbpic.py`, which turns an image into a picture; its tests are skipped without it. Also `tools/sbvideo.py` |
+| ffmpeg | `tools/sbvideo.py` only: a video of a program as it runs in the emulator of the tests |
 | Caprice32 (snap) | Running the disc; headless runs with screenshots |
 
 ```

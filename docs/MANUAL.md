@@ -211,6 +211,8 @@ starts Caprice32 with it.
 | `tools/sbmusic.py` | A text of notes to the `bytes` of a tune or a sound effect ([SOUND.md](SOUND.md)) |
 | `tools/sbtext.py` | A text file to the form the CPC's editor loads |
 | `tools/sbhelp.py` | The cards of `f1`, `src/ide/help.txt`, to what the editor holds (`make` runs it) |
+| `tools/sbvideo.py` | A video of a program in mode 0, with its sound, as it runs in the Z80 emulator of the tests: not a recording of a CPC, and its first lines say what differs |
+| `tools/stypeplay.py` | The same of S-Type, with a script that holds the joystick and plays |
 
 The README says what must be installed for them and for `make`.
 
