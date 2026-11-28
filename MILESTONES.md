@@ -454,8 +454,16 @@ when one needs them.
       them and every example of the reference with both compilers, and fly
       the guide's ship with a joystick. Nobody but their author has read
       them yet
-- [ ] Help inside the editor (`f1`). A page of the editor's keys has been
-      there since M4; nothing on the language
+- [x] Help inside the editor (`f1`): ten cards of 40 columns, two of the
+      editor's keys and eight of the language (every statement and
+      function with what it takes, the names of keys and joystick, the 27
+      colours), two side by side in 80 columns and one in 40
+      ([docs/EDITOR.md](docs/EDITOR.md)). Their 5.5K are stored in 3.0K,
+      pairs of bytes replaced by one, and the editor's page now has 412
+      bytes left. Seen in Caprice32 in both widths; the tests compare
+      every card on the screen with the text it was made from. It does not
+      start at the word under the cursor. Found on the way: the message
+      for a text read in part was a character short, its full stop.
 - [ ] A real CPC 6128
 - [x] Behaviour with a full disc, full memory, read errors. Eleven cases
       in Caprice32 on discs made for them (`make trouble`), and the same in

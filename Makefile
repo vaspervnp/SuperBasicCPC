@@ -95,6 +95,7 @@ IDE      := $(BUILD)/ide/ide.bin
 IDE_DSK  := $(BUILD)/sbide.dsk
 IDE_DISC := $(BUILD)/ide/disc
 KEYWORDS := $(BUILD)/gen/keywords.inc
+HELP     := $(BUILD)/gen/help.inc
 COMPILER := $(BUILD)/compiler/compiler.bin
 TOKENS   := $(BUILD)/gen/tokens.inc
 ENTRIES  := $(BUILD)/gen/entries.inc
@@ -103,7 +104,11 @@ $(KEYWORDS): src/tokens.def tools/sbtokens.py
 	@mkdir -p $(dir $@)
 	$(PYTHON) tools/sbtokens.py --asm > $@
 
-$(IDE): $(wildcard src/ide/*.asm src/ide/*.inc) src/firmware.inc $(KEYWORDS) $(ENTRIES)
+$(HELP): src/ide/help.txt tools/sbhelp.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sbhelp.py src/ide/help.txt > $@
+
+$(IDE): $(wildcard src/ide/*.asm src/ide/*.inc) src/firmware.inc $(KEYWORDS) $(ENTRIES) $(HELP)
 	$(call asm,src/ide/ide.asm,$@,$(BUILD)/ide/ide.sym,-I $(BUILD)/gen)
 
 # The compiler: extra page 1. It has the tokens and the runtime's entries

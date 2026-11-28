@@ -670,40 +670,150 @@ nv_entry:
         ret
 
 ; --- help
+;
+; Cards of 24 lines of 40 columns (src/ide/help.txt, packed by
+; tools/sbhelp.py): two side by side in 80 columns, one in 40. Any key
+; goes on to the next ones, cursor up or left back, and ESC or the end of
+; the cards to the text.
+
+HP_WIDE         equ 40
 
 hp_help:
-        ld hl,hp_text
         xor a
-hp_row:
-        ld (vw_at),a
-        ld b,(hl)
-        inc hl
-        push hl
-        push bc
-        ld a,(sc_width)
-        cp b
-        jr nc,hp_row_fits
-        ld b,a                  ; in mode 1, the left half of the page
-hp_row_fits:
-        ld d,b
+hp_show:
+        ld (hp_first),a
         ld e,0
-        ld c,0
-        ld a,(vw_at)
-        call sc_part
-        pop bc
-        pop hl
-        ld e,b
-        ld d,0
-        add hl,de
-        ld a,(vw_at)
+        call hp_card
+        ld a,(sc_width)
+        cp 2*HP_WIDE
+        jr c,hp_shown
+        ld a,(hp_first)
         inc a
-        cp TEXT_ROWS
-        jr c,hp_row
-        ld hl,msg_key
+        ld e,HP_WIDE
+        call hp_card
+hp_shown:
+        ld hl,msg_help
         call vw_say
         call KM_WAIT_KEY
+        cp #FC                  ; ESC
+        jp z,vw_all
+        ld b,a
+        ld a,(sc_width)         ; the cards on a screen: two in 80 columns, one in 40
+        rlca
+        rlca
+        and 1
+        inc a
+        ld c,a
+        ld a,b
+        ld hl,hp_first
+        cp #F0                  ; cursor up
+        jr z,hp_back
+        cp #F2                  ; cursor left
+        jr z,hp_back
+        ld a,(hl)
+        add a,c
+        cp HP_CARDS
+        jr c,hp_show
         jp vw_all
+hp_back:
+        ld a,(hl)
+        sub c
+        jr nc,hp_show
+        xor a
+        jr hp_show
 
+; Draw card A, or nothing if there is no such card, from column E on.
+hp_card:
+        ld hl,hp_col
+        ld (hl),e
+        ld hl,0
+        ld (hp_len),hl          ; and hp_at: no characters yet, row 0
+        cp HP_CARDS
+        jr nc,hp_card_rest
+        ld hl,hp_text
+        or a
+        jr z,hp_card_next
+        ld b,a
+hp_card_skip:
+        ld a,(hl)
+        inc hl
+        or a
+        jr nz,hp_card_skip
+        djnz hp_card_skip
+hp_card_next:
+        ld a,(hl)
+        inc hl
+        or a
+        jr z,hp_card_rest
+        call hp_put
+        jr hp_card_next
+hp_card_rest:
+        ld a,(hp_at)            ; the last line, and the rows after it
+        cp TEXT_ROWS
+        ret nc
+        call hp_row
+        jr hp_card_rest
+
+; One byte of the stored help, A: a character for the row, the end of a
+; row, or a pair of bytes each of which is one of these.
+; Destroys: AF, BC, DE
+hp_put:
+        cp HP_PAIRS_FROM
+        jr nc,hp_pair
+        dec a
+        jr z,hp_row
+        add a,31                ; 2 is the space
+        push hl
+        ld hl,hp_len
+        ld e,(hl)
+        inc (hl)
+        ld d,0
+        ld hl,d_buf
+        add hl,de
+        ld (hl),a
+        pop hl
+        ret
+hp_pair:
+        push hl
+        sub HP_PAIRS_FROM
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,hp_pairs
+        add hl,de
+        ld a,(hl)
+        inc hl
+        push hl
+        call hp_put
+        pop hl
+        ld a,(hl)
+        call hp_put
+        pop hl
+        ret
+
+; The row that was put together is drawn, and the next one is begun.
+hp_row:
+        push hl
+        ld a,(hp_len)
+        ld b,a
+        ld a,(hp_col)
+        ld e,a
+        add a,HP_WIDE
+        ld d,a
+        ld c,0
+        ld hl,d_buf
+        ld a,(hp_at)
+        call sc_part
+        ld hl,hp_at
+        inc (hl)
+        xor a
+        ld (hp_len),a
+        pop hl
+        ret
+
+        include 'help.inc'
+
+msg_help:       defb 33,' A key: more. ESC: out. Up: back.'   ; 40 columns show the first 24
 msg_marking:    defb 45,' Marking. COPY copies, CTRL-X cuts, ESC ends.'
 msg_copied:     defb 33,' In the clipboard. CTRL-V pastes.'
 msg_clip_full:  defb 42,' The clipboard is full: not all was taken.'
@@ -714,29 +824,3 @@ msg_replaced:   defb 10,' replaced.'
 msg_line:       defb 13,' Go to line: '
 msg_no_labels:  defb 24,' No labels in this text.'
 msg_labels:     defb 42,' Labels. Up, down; RETURN goes; ESC stays.'
-
-hp_text:
-        defb 28,' SuperBasic CPC - the editor'
-        defb 0
-        defb 80,' Cursor keys       move                  SHIFT + left, right  start, end of line'
-        defb 80,' SHIFT + up, down  a screen up, down     CTRL + up, down      start, end of text'
-        defb 79,' RETURN            split the line        TAB                  to an even column'
-        defb 77,' DEL               delete backwards      CLR                  delete forwards'
-        defb 76,' CTRL-D            delete the line       CTRL-O               over or insert'
-        defb 0
-        defb 80,' COPY              mark a block from this line; COPY again copies what is marked'
-        defb 52,' CTRL-X            cut the marked lines, or this one'
-        defb 46,' CTRL-V            paste them before this line'
-        defb 31,' ESC               stop marking'
-        defb 0
-        defb 78,' f2  save          f3  load              f4  catalogue        CTRL-N  new text'
-        defb 80,' f7  labels        f8  find              CTRL-L  find again   CTRL-G  go to line'
-        defb 56,' CTRL-R  replace the one at the cursor and find the next'
-        defb 45,' CTRL-A  replace every one from the cursor on'
-        defb 0
-        defb 79,' f5  run   f6  look for errors   f9  build a file   CTRL-W  a value   ESC  stop'
-        defb 0
-        defb 80,' A line is checked as the cursor leaves it: keywords are shown in small letters.'
-        defb 0
-        defb 0
-        defb 0

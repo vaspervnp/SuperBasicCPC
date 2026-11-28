@@ -1,11 +1,14 @@
 """The editor's files, blocks, finding and replacing, labels."""
 import os
+import re
 import unittest
 
 from common import ROOT
-from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F1, F2, F3, F4, F7, F8, LOOK, RETURN,
+from ide import (CLR, COPY, CTRL_DOWN, CTRL_UP, DEL, DOWN, ESC, F0, F1, F2, F3, F4, F7, F8, LEFT, LOOK, RETURN,
                  SHIFT_RIGHT, UP, Ide, ctrl)
 
+import sbcompiler
+import sbhelp
 import sbtokens
 
 STATUS = 24
@@ -214,14 +217,83 @@ class Files(ToolCase):
         self.assertIn('CATALOGUE A.SB', m.printed())
         self.assertEqual(m.rows(0, 2), ['typed', 'text', ''])
 
-    def test_help(self):
+
+
+class Help(ToolCase):
+    """f1: the cards of src/ide/help.txt, two side by side in 80 columns
+    and one in 40."""
+
+    def screens(self, count, *first_keys):
+        """Go through the help with a key; -> the screens it showed."""
         m = self.m
+        m.looks.clear()
+        m.type(*first_keys, F1, *[LOOK, ' '] * count, LOOK)
+        self.assertTrue(all('A key: more. ESC: out.' in screen[STATUS] for screen in m.looks[:-1]))
+        self.assertNotIn('A key: more. ESC: out.', m.looks[-1][STATUS])      # and it has ended
+        return m.looks[:-1]
+
+    def test_every_card_in_80_columns(self):
+        cards = sbhelp.cards()
         self.write('typed')
-        m.type(F1, LOOK, 'x')
-        help_page = m.looks.pop()
-        self.assertIn('SuperBasic CPC - the editor', help_page[0])
-        self.assertTrue(any('f7  labels' in row for row in help_page))
-        self.assertEqual(m.rows(0, 2), ['typed', '', ''])
+        seen = self.screens((len(cards) + 1) // 2)
+        self.assertEqual(len(seen), (len(cards) + 1) // 2)
+        for number, screen in enumerate(seen):
+            left = cards[2 * number]
+            right = cards[2 * number + 1] if 2 * number + 1 < len(cards) else []
+            for row in range(24):
+                want = (left[row] if row < len(left) else '').ljust(40)
+                want += right[row] if row < len(right) else ''
+                self.assertEqual(screen[row].rstrip(), want.rstrip(), (number, row))
+        self.assertEqual(self.m.rows(0, 2), ['typed', '', ''])     # the text is back
+        self.m.type('!')
+        self.assertEqual(self.text(), ['typed!'])
+
+    def test_every_card_in_40_columns(self):
+        cards = sbhelp.cards()
+        self.write('typed')
+        seen = self.screens(len(cards), F0)
+        self.assertEqual(len(seen), len(cards))
+        for card, screen in zip(cards, seen):
+            for row in range(24):
+                self.assertEqual(screen[row].rstrip(), card[row] if row < len(card) else '', row)
+        self.assertEqual(self.m.rows(0, 2), ['typed', '', ''])
+
+    def test_back_and_out(self):
+        m = self.m
+        cards = sbhelp.cards()
+        self.write('typed')
+        m.type(F1, ' ', ' ', LOOK, UP, LOOK, LEFT, LOOK, UP, UP, UP, LOOK, ' ', LOOK, ESC, LOOK, 'x')
+        tops = [screen[0][:40].strip() for screen in m.looks]
+        self.assertEqual(tops, [cards[n][0].strip() for n in (4, 2, 0, 0, 2)] + ['typed'])
+        self.assertEqual(self.text(), ['typedx'])
+
+    def test_an_odd_card_has_nothing_beside_it(self):
+        """What the screen before it had at the right is gone."""
+        m = self.m
+        cards = sbhelp.cards()
+        if len(cards) % 2 == 0:
+            self.skipTest('the cards are in pairs')
+        m.type(F1, *[' '] * (len(cards) // 2), LOOK, ESC)
+        self.assertTrue(all(len(row.rstrip()) <= 40 for row in m.looks[-1][:24]))
+
+    def test_the_cards(self):
+        """Every keyword of the language is on a card, and every name it
+        provides; the stored help is what the tool says it is."""
+        cards = sbhelp.cards()
+        text = '\n'.join('\n'.join(card) for card in cards[2:])
+        for keyword in sbtokens.KEYWORDS:
+            if keyword in ('bank', 'include'):                  # not in this version
+                continue
+            self.assertRegex(text, r'(?<![a-z])' + re.escape(keyword) + r'(?![a-z$])', keyword)
+        for name in sbcompiler.PREDEFINED:
+            self.assertIn(name if name in ('true', 'false') else name.upper(), text)
+        plain = sbhelp.stream(cards)
+        data, pairs = sbhelp.pack(plain)
+        self.assertEqual(sbhelp.unpack(data, pairs), cards)
+        m = self.m
+        self.assertEqual(list(m.peek('HP_TEXT', len(data))), data)
+        self.assertEqual(list(m.peek('HP_PAIRS', 2 * len(pairs))), [code for pair in pairs for code in pair])
+        self.assertLessEqual(sbhelp.depth(pairs), 16)           # four bytes of stack for each
 
 
 class Blocks(ToolCase):

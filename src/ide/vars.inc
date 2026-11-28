@@ -76,6 +76,10 @@ n_top:          defs 1
 n_at:           defs 1
 n_table:        defs 4*NV_MOST  ; for each label, its line's number and place
 b_cut:          defs 1
+hp_first:       defs 1          ; the card at the left of the screen
+hp_col:         defs 1          ; the column a card is drawn from
+hp_len:         defs 1          ; the characters of its row so far
+hp_at:          defs 1          ; and the row (it follows hp_len)
 
 ; build.asm
 bd_text:        defs 70         ; what there is to say: a length byte, then the words

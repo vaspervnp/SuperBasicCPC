@@ -32,7 +32,7 @@ machine.
 | `CTRL-V` | Paste what was copied or cut, before the cursor's line |
 | `ESC` | Stop marking |
 | `f0` | 80 columns (mode 2), or 40 columns with colours (mode 1) |
-| `f1` | A page of these keys |
+| `f1` | Help: these keys, then the language (below) |
 | `f2`, `f3` | Save, load. The name is asked for; `ESC` leaves the question |
 | `f4` | The disc's catalogue |
 | `CTRL-N` | A new, empty text |
@@ -55,6 +55,31 @@ only `Y` goes on.
 
 At an error of the compiler ([COMPILER.md](COMPILER.md)) the cursor goes to
 the line and the column where it is, and the status line says what it is.
+
+## Help
+
+`f1` shows cards of 24 lines of 40 columns: two side by side in 80
+columns, one in 40. The first two are the editor's keys; the other eight
+are the language, each statement and function with what it takes, the
+names the language has and the 27 colours:
+
+![Help: pictures and sprites, keys and sound](img/help.png)
+
+Any key goes on to the next cards, cursor up or left goes back, and `ESC`,
+or a key at the last cards, comes back to the text, which is as it was.
+
+The cards are [src/ide/help.txt](../src/ide/help.txt), with a line of
+`----` between two. `tools/sbhelp.py` stores them for the editor with their
+pairs replaced: the two bytes met most often next to each other become one
+new byte, again and again, until all 256 are in use. A byte of the stored
+help is then the end of a card (0), the end of a line (1), a character (2
+to 96) or a pair (97 to 255), each half of which may be a pair again; the
+deepest goes six down. The 5.5K of the ten cards take 3.0K that way, table
+and all, and the routine that unfolds them is 48 bytes.
+
+The tests go through every card in both widths and compare the screen
+with the file; they also look for every keyword of the language, and every
+name it has, on the cards.
 
 ## A line is stored as the cursor leaves it
 
@@ -197,8 +222,8 @@ repeats 25 times a second, is kept up with.
 
 | Where | Size | |
 |---|---|---|
-| Extra page 0, `&4000` | 9.5K | The editor's code and tables |
-| after it | 3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
+| Extra page 0, `&4000` | 12.3K | The editor's code and tables; 3.2K of it is the help |
+| after it | 3.3K | Its variables: the open line, a line on its way to the screen, the labels, the characters of the firmware |
 | Extra pages 2, 3 | 32K | The text |
 | Extra page 1, `&4000` | 13K | The compiler, and 3K for its names |
 | `&0080`–`&00DF` | 96 | The routines of the system page |
@@ -209,7 +234,7 @@ repeats 25 times a second, is kept up with.
 | `&2800`–`&97FF` | 28K | The clipboard |
 | the 4.6K below the top of free memory | | The stack; while the compiler runs, its tokens and trees below it |
 
-The editor takes 13K of its 16K page. `&1C00`–`&1FFF` belongs to the
+The editor takes all of its 16K page but 412 bytes. `&1C00`–`&1FFF` belongs to the
 runtime of a running program, which sets it up again each time it starts.
 The clipboard lies where a compiled program does: `f5` and `f9` empty it
 (`f6` does not).
@@ -239,3 +264,5 @@ writes over it.
 - The firmware's own messages about a disc ("Retry, Ignore or Cancel?") are
   written over the screen; the editor draws everything again afterwards.
 - There is no undo.
+- `f1` does not look at the word under the cursor: the help always starts
+  at its first card.

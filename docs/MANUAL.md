@@ -66,7 +66,7 @@ The keys used most:
 | `DEL`, `CLR` | Delete backwards, forwards |
 | `CTRL-D` | Delete the line |
 | `COPY`, then `COPY` or `CTRL-X`; `CTRL-V` | Mark lines, and copy or cut them; paste |
-| `f1` | A page of all the keys |
+| `f1` | Help: the keys, then the language. A key goes on, cursor up goes back, `ESC` leaves |
 | `f2`, `f3`, `f4` | Save, load, the disc's catalogue |
 | `f5`, `f6`, `f9` | Compile and run; look for errors only; build to disc |
 | `f7` | The list of labels: choose one and go there |
@@ -200,6 +200,7 @@ starts Caprice32 with it.
 | `tools/sbpic.py` | An image file to the `pixels` or `pixelsm` lines of a picture, or of a set of tiles |
 | `tools/sbmusic.py` | A text of notes to the `bytes` of a tune or a sound effect ([SOUND.md](SOUND.md)) |
 | `tools/sbtext.py` | A text file to the form the CPC's editor loads |
+| `tools/sbhelp.py` | The cards of `f1`, `src/ide/help.txt`, to what the editor holds (`make` runs it) |
 
 The README says what must be installed for them and for `make`.
 

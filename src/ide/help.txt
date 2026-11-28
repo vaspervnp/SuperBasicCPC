@@ -1,0 +1,219 @@
+ SuperBasic CPC - the editor
+
+ Cursor keys         move
+ SHIFT + left, right start, end of line
+ SHIFT + up, down    a screen up, down
+ CTRL + up, down     start, end of text
+ RETURN              split the line
+ TAB                 to an even column
+ DEL                 delete backwards
+ CLR                 delete forwards
+ CTRL-D              delete the line
+ CTRL-O              type over or insert
+
+ COPY    mark a block from this line;
+         COPY again copies it
+ CTRL-X  cut the marked lines, or this
+ CTRL-V  paste them before this line
+ ESC     stop marking
+
+ A line is checked as the cursor
+ leaves it: keywords are shown in
+ small letters.
+----
+ Files, finding, running
+
+ f0  80 columns, or 40 with colours
+ f1  these pages
+ f2  save           f3  load
+ f4  catalogue      CTRL-N  new text
+
+ f7  labels         f8  find
+ CTRL-L  find again
+ CTRL-G  go to a line
+ CTRL-R  replace the one at the cursor
+         and find the next
+ CTRL-A  replace every one from the
+         cursor on
+
+ f5  compile and run, with checks
+ f6  look for errors only
+ f9  build a file that RUN" starts
+ ESC stops a program that runs
+ CTRL-W  what a variable holds after
+         a run
+
+ The language is on the next pages.
+----
+ A program
+
+ :name             a label, first on
+                   its line
+ a : b             two statements
+ ' text  rem text  a comment
+ 123  &FF  &X1010  1.5      numbers
+
+ x      whole, -32768 to 32767
+ x!     fixed point, in sixteenths:
+        -2048 to 2047.9375
+ x$     a string, 40 characters
+ byte a, b         bytes, 0 to 255
+ const NAME = e    a number with a name
+ dim a(n), b(n, m)      a(0) to a(n)
+ dim byte a(n)     an array of bytes
+ dim a$ * n        a string of n
+ dim a$(n) * c     an array of strings
+ v = e             let is left out
+ data item, ...
+ read v, ...       the next items
+ restore [name]    read from there
+ true  false       -1, 0
+----
+ Decisions, loops, procedures
+
+ if c then s [else s]      on one line
+ if c then
+   ...
+ elseif c then
+   ...
+ else
+   ...
+ endif
+ for v = a to b [step k] ... next
+ while c ... wend
+ repeat ... until c
+ exit for  exit while  exit repeat
+ goto name
+ gosub name ... return
+ on e goto n1, n2, ...
+ on e gosub n1, n2, ...
+ proc name(a, b$) ... endproc
+ local a, b$       in a procedure
+ name a, b         calls it
+ return            leaves it
+ end               stops the program
+----
+ The screen
+
+ mode n     0: 160 x 200, 16 pens
+            1: 320 x 200, 4 pens
+            2: 640 x 200, 2 pens
+ ink pen, colour [, colour2]
+ border colour [, colour2]
+ paper n           behind the text
+ pen n             of the text
+ cls
+ locate column, row     both from 1
+ print item; item ... [;]
+ frame             wait for the frame
+ pause n           wait n frames
+ plot x, y, pen
+ line x1, y1, x2, y2, pen
+ fill x, y, w, h, pen
+ scroll across, down
+       then frame, then draw the edge
+
+ x counts pixels from the left,
+ y lines from the top.
+----
+ Colours, for ink and border
+
+  0 Black           1 Blue
+  2 Bright blue     3 Red
+  4 Magenta         5 Mauve
+  6 Bright red      7 Purple
+  8 Bright magenta  9 Green
+ 10 Cyan           11 Sky blue
+ 12 Yellow         13 White
+ 14 Pastel blue    15 Orange
+ 16 Pink           17 Pastel magenta
+ 18 Bright green   19 Sea green
+ 20 Bright cyan    21 Lime
+ 22 Pastel green   23 Pastel cyan
+ 24 Bright yellow  25 Pastel yellow
+ 26 Bright white
+
+ Pens: 16 in mode 0, 4 in mode 1,
+ 2 in mode 2. Two colours flash.
+----
+ Pictures, sprites, tiles
+
+ :ship bytes 4, 8  a picture: its size,
+                   bytes across, lines
+ pixels 0, "..33..", ...      its rows
+        for mode 0; 0 to F is a pen
+ pixelsm 0, ...    "." is a hole
+ bytes b, ...      words w, ...
+ incbin "FILE.EXT" a file as bytes
+ blit @p, x, y     covers
+ blitm @p, x, y    masked
+ blitx @p, x, y    XOR
+ sprite n, @p, x, y     n: 0 to 15
+ spriteoff n
+ sprites           after frame: draws
+                   them all
+ collide(a, b)     do two sprites touch
+ tileset @p, w, h  bytes across, lines
+ tile column, row, n
+ drawmap @map, columns, rows
+ mapget(column, row)
+----
+ Keys, sound, time
+
+ key(n)     true while key n is down
+ KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT
+ KEY_SPACE KEY_RETURN KEY_ESC KEY_COPY
+ KEY_SHIFT KEY_CTRL
+ KEY_Q KEY_A KEY_O KEY_P KEY_Z KEY_X
+ joy(n)     joystick 0 or 1, in bits:
+ JOY_UP JOY_DOWN JOY_LEFT JOY_RIGHT
+ JOY_FIRE JOY_FIRE2
+ inkey$     a key pressed, or ""
+
+ sound channel, period, volume [, n]
+            62500 / period Hz, n frames
+ env n, attack, decay, sustain, release
+ sfx channel, @stream
+ music @tune       music 0 stops it
+ every n gosub name     n in frames
+ after n gosub name     once
+ time       frames since the start
+----
+ Numbers and strings
+
+ abs(x)  sgn(x)  min(a, b)  max(a, b)
+ rnd(n)            0 to n - 1
+ randomize [seed]
+ int(x!)           the whole part
+ sin(a)  cos(a)    a turn is 256
+ sin(a, r)         r times the sine
+ len(s$)  asc(s$)  val(s$)
+ chr$(n)  str$(x)  hex$(n [, digits])
+ left$(s$, n)  right$(s$, n)
+ mid$(s$, p [, n])      p from 1
+
+ From the tightest:
+ ( )    - before a value    * /    mod
+ + -    << >>    = <> < > <= >=
+ not    and    or    xor
+
+ A comparison gives -1 or 0. + joins
+ strings too.
+----
+ Memory and the disc
+
+ peek(a)   poke a, value     a byte
+ dpeek(a)  dpoke a, value    16 bits
+ @name      where a label's data is
+ @name(i)   an element of an array
+ call address
+ inline b, ...     machine code
+ load name$, address
+ save name$, address, length
+
+ What stops a program run with f5:
+ Subscript out of range
+ Division by zero
+ Out of data
+ Stack full
+ Cannot read or write the file

@@ -27,7 +27,8 @@ the name of the file (none yet), the line and the column of the cursor, and
 how much room is left.
 
 The function keys are the ones of the numeric keypad, `f0` to `f9`. `f1`
-shows a page of all the keys, at any time.
+shows all the keys at any time, and after them the whole language on a
+few pages: what each statement takes, the names of the keys, the colours.
 
 ## 1. Two lines
 
