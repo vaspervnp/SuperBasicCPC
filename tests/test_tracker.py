@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 from common import ROOT, Computer, runtime_entries
-from tracker import (BAR_ON, COPY, DEL, DOWN, ESC, LAST_BAR, LEFT, RETURN, SPACE, TAB, UP,
+from tracker import (BAR_ON, COPY, DEL, DOWN, ESC, FIRST_BAR, LAST_BAR, LEFT, RETURN, SPACE, TAB, UP,
                      Tracker, frames)
 import dskread
 import sbmus
@@ -98,6 +98,8 @@ class Keys(unittest.TestCase):
         tune = tracker.tune()
         self.assertEqual((tune.notes[0][16], tune.notes[0][49]), (C4, C4 + 2))     # the same step of the last bar
         self.assertEqual(tracker.value('bar'), 3)
+        tracker.type(FIRST_BAR, 'd')                                # and the first step of the first
+        self.assertEqual((tracker.tune().notes[0][0], tracker.value('bar'), tracker.value('cr')), (C4 + 4, 0, 1))
 
     def test_what_is_on_the_screen(self):
         tracker = Tracker()

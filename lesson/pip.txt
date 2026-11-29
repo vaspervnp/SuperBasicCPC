@@ -1,0 +1,202 @@
+' The sprites of the lesson's game (lesson.md): tools/sbspr.py makes PIP.SPR of
+' this text, to the same bytes the sprite editor saves for the same
+' pictures. Eleven pictures of 8 pixels by 16 lines in mode 0, with the
+' colours of the tiles.
+'
+'  0 Pip stands    4 to 7 the same four, looking left
+'  1 Pip walks     8 a snowman
+'  2 Pip walks     9 the snowman, leaning
+'  3 Pip jumps    10 the star, for the top of the tree
+'
+' A pen is a hexadecimal digit, and . is pen 0: the hole of a sprite.
+
+mode 0
+size 8 16
+inks 0 26 6 24 18 9 20 11 15 13 3 12 1 25 16 23
+picture                 ' 0 Pip stands
+..1.....
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..ECEC..
+..EEEEE.
+.444444.
+E444444E
+.BB33BB.
+.444444.
+..4444..
+..2..2..
+..2..2..
+.AA.AA..
+picture                 ' 1 Pip walks
+..1.....
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..ECEC..
+..EEEEE.
+.444444.
+E444444.
+.BB33BBE
+.444444.
+..4444..
+.22..2..
+2....2..
+AA...AA.
+picture                 ' 2 Pip walks
+..1.....
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..ECEC..
+..EEEEE.
+.444444.
+.444444E
+EBB33BB.
+.444444.
+..4444..
+...22...
+...22...
+..AAAA..
+picture                 ' 3 Pip jumps
+.1......
+..22....
+..2222..
+.222222.
+.111111.
+E.EEEE.E
+E.ECEC.E
+4.EEEEE4
+44444444
+.444444.
+.BB33BB.
+.444444.
+..4444..
+.22.22..
+AA...2..
+.....AA.
+picture                 ' 4 Pip stands, looking left
+.....1..
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..CECE..
+.EEEEE..
+.444444.
+E444444E
+.BB33BB.
+.444444.
+..4444..
+..2..2..
+..2..2..
+..AA.AA.
+picture                 ' 5 Pip walks, looking left
+.....1..
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..CECE..
+.EEEEE..
+.444444.
+.444444E
+EBB33BB.
+.444444.
+..4444..
+..2..22.
+..2....2
+.AA...AA
+picture                 ' 6 Pip walks, looking left
+.....1..
+...22...
+..2222..
+.222222.
+.111111.
+..EEEE..
+..CECE..
+.EEEEE..
+.444444.
+E444444.
+.BB33BBE
+.444444.
+..4444..
+...22...
+...22...
+..AAAA..
+picture                 ' 7 Pip jumps, looking left
+......1.
+....22..
+..2222..
+.222222.
+.111111.
+E.EEEE.E
+E.CECE.E
+4EEEEE.4
+44444444
+.444444.
+.BB33BB.
+.444444.
+..4444..
+..22.22.
+..2...AA
+.AA.....
+picture                 ' 8 a snowman
+..9999..
+..9999..
+.999999.
+..1111..
+..C11C..
+..1881..
+..1111..
+.222222.
+.111111.
+11191111
+11111111
+11191111
+11111111
+11191111
+.111111.
+..1111..
+picture                 ' 9 the snowman, leaning
+...9999.
+...9999.
+..999999
+..1111..
+..C11C..
+..1881..
+..1111..
+.222222.
+.1111112
+11191111
+11111111
+11191111
+11111111
+11191111
+.111111.
+..1111..
+picture                 ' 10 the star
+...3....
+...3....
+..333...
+..333...
+33333333
+.3D3333.
+..3D33..
+..3333..
+..3333..
+.33..33.
+.3....3.
+3......3
+........
+........
+........
+........

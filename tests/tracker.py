@@ -92,7 +92,8 @@ class Keyed(Computer):
                 self._go_on(4_000_000_000)
             else:
                 self.started = True
-                self.run(bytes(self.program.code), max_ticks=4_000_000_000)
+                # A program that ends has its text from run().
+                return '\r\n'.join(self.run(bytes(self.program.code), max_ticks=4_000_000_000))
         except OutOfKeys:
             pass
         return self.printed()

@@ -270,15 +270,78 @@ def to_text(thing):
     return '\n'.join(lines) + '\n'
 
 
+# --- as an image, to look at on a PC
+
+def colour(ink):
+    """The red, green and blue of one of the CPC's 27 colours."""
+    level = (0, 128, 255)
+    return level[ink // 3 % 3], level[ink // 9], level[ink % 3]
+
+
+def png(rows):
+    """A PNG file of rows of (r, g, b)."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    raw = b''.join(b'\0' + bytes(value for pixel in row for value in pixel) for row in rows)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(rows[0]), len(rows), 8, 2, 0, 0, 0)) \
+        + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+
+
+def image_of(sheet, land=None, zoom=2, gap=None):
+    """The pictures of a sheet side by side, or a map drawn with them, as
+    rows of (r, g, b). A pixel is as wide as it is on the CPC: in mode 0
+    twice its height."""
+    wide = (4 if sheet.mode == 0 else 2) * zoom // 2
+    if land is None:
+        gap = 2 if gap is None else gap
+        cells = [list(range(len(sheet.pictures)))]
+    else:
+        gap = 0
+        cells = land.cells
+    edge = colour(13) if gap else None
+    rows = []
+    for line in cells:
+        for y in range(sheet.height):
+            row = []
+            for number in line:
+                picture = sheet.pictures[number] if number < len(sheet.pictures) else sheet.empty()
+                for pen in picture[y]:
+                    row += [colour(sheet.inks[pen])] * wide
+                row += [edge] * gap
+            rows += [row] * zoom
+        if gap:
+            rows += [[edge] * len(rows[0])] * gap
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      usage='sbspr.py TEXT.TXT OUT.SPR|.TIL|.PIC|.MAP\n'
-                                           '       sbspr.py --text FILE')
+                                           '       sbspr.py --text FILE\n'
+                                           '       sbspr.py TEXT.TXT OUT.PNG --png [SHEET.TXT]')
     parser.add_argument('source')
     parser.add_argument('out', nargs='?')
     parser.add_argument('--text', action='store_true', help='a file of the editor\'s as text')
+    parser.add_argument('--png', metavar='SHEET.TXT', nargs='?', const='',
+                        help='write OUT as a PNG image of the pictures of TEXT; with a sheet named here, '
+                             'TEXT is a map and the image is the map drawn with that sheet')
+    parser.add_argument('--zoom', type=int, default=4, help='how large the image is (default 4)')
     args = parser.parse_args()
     try:
+        if args.png is not None:
+            with open(args.source, encoding='latin-1') as f:
+                thing = from_text(f.read())
+            land = None
+            if args.png:
+                land = thing
+                with open(args.png, encoding='latin-1') as f:
+                    thing = from_text(f.read())
+            with open(args.out, 'wb') as f:
+                f.write(png(image_of(thing, land, args.zoom)))
+            return 0
         if args.text:
             with open(args.source, 'rb') as f:
                 data = f.read()

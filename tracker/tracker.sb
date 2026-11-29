@@ -51,7 +51,7 @@ say "ESC, then M: a melody made for you"
   if k = 242 or k = 243 or k = 9 then gosub across : goto main
   if k = 244 then turn bar - 1 : goto main
   if k = 245 then turn bar + 1 : goto main
-  if k = 248 then turn 0 : goto main
+  if k = 248 then cr = 0 : turn 0 : goto main        ' the start of the tune
   if k = 249 then turn bars - 1 : goto main
   if k = 32 then place STOP : goto main
   if k = 127 or k = 16 then place 0 : goto main

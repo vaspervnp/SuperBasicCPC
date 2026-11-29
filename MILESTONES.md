@@ -802,8 +802,57 @@ the compilers changed for it.
       lines more. Nobody has drawn a picture in it by hand, nothing was
       timed, and nothing ran on a real CPC.
 
+## After that — the three discs on one
+
+- [x] **`build/sbone.dsk`** (`make one`): `RUN"SB`, `RUN"TRACKER` and
+      `RUN"SPRITES` from one disc, and `RUN"DISC` to choose among them
+      with a key ([disc/disc.bas](disc/disc.bas), in Locomotive BASIC);
+      with the texts of the examples and of
+      the two small programs, the tune, the pictures and the map, and 24K
+      free. All that the three discs have is 249K and a disc is 178K: the
+      texts of the tracker and of the sprite editor (42K) and what `f9`
+      builds of a text stay where they were. A test holds every file to
+      the one on its own disc, and the sums to what is written here.
+
 Room after it: the editor's page has 197 bytes left, the compiler's 324,
 the runtime 100.
+
+## After that — a lesson that makes a game
+
+- [x] **[lesson.md](lesson.md)**: a script for a video, from an empty disc
+      to a finished game. *Pip and the Star* is a small Christmas
+      metroidvania: six rooms of 20 by 11 tiles, boots that open the way
+      up and a candle that opens the way through the ice, seven presents,
+      three hearts, a snowman to a room, a tune of eight bars. The
+      pictures are drawn in the sprite editor, the world in its map
+      editor, the tune typed into the tracker, and the program written in
+      nine steps that each run.
+- [x] **The game in steps.** [lesson/pip.steps](lesson/pip.steps) is the
+      program with a note on its lines of the step each belongs to;
+      [tools/sblesson.py](tools/sblesson.py) writes the program as it
+      stands after each step, and the last is
+      [lesson/pip.sb](lesson/pip.sb), 10,386 bytes built.
+- [x] **Two discs** (`make lesson`): `build/sbwork.dsk`, the three programs
+      and 102K free, to film the lesson on; `build/sblesson.dsk`, with the
+      game, its files and `STEP1.SB` to `STEP8.SB`, 40K free.
+- [x] **The lesson is held to what runs** (`tests/test_lesson.py`): its
+      code blocks to the step programs, both ways; the keys of its tune,
+      typed into the tracker, to `SONG.MUS` byte for byte; its ink changes
+      and its first room, typed into the sprite editor, to the files. Each
+      step does what the lesson says to see, and a player written in the
+      tests plays the game from the title to the star on the tree with
+      every present and no heart lost.
+- [x] **In Caprice32**: the game from its disc, the screenshots of the
+      lesson, and 1,500 turns in 1,531 frames beside a snowman. A turn
+      looks at the snowman on odd turns and at what Pip touches on even
+      ones, to fit a frame.
+- [x] **The tracker**: `CTRL` and cursor up now goes to the first step of
+      the first bar, not only to the bar. Six bytes of text, and the built
+      tracker came out 264 bytes smaller: the packer no longer takes a
+      number in the program for the address of a part of the runtime.
+- [ ] Not done: nobody has played the game by hand, followed the lesson
+      from its first line to its last on a machine, or listened to its
+      sounds; nothing ran on a real CPC.
 
 ---
 

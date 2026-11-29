@@ -97,6 +97,8 @@ make run-ide                            # the editor: build/sbide.dsk, RUN"SB
 make release                            # build/superbasic.dsk: the editor, the examples, the three games built
 make tracker                            # build/sbtrack.dsk, the second disc: RUN"TRACKER makes tunes
 make sprites                            # build/sbsprite.dsk, the third: RUN"SPRITES draws sprites and maps
+make one                                # build/sbone.dsk: the editor, the tracker and the sprite editor on one disc
+make lesson                             # build/sblesson.dsk and build/sbwork.dsk: the game of lesson.md, and a disc to make it on
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -160,6 +162,29 @@ a page that loads the three files and walks a sprite over the map.
 [docs/SPRITES.md](docs/SPRITES.md) has it all.
 
 ![The sprite editor in Caprice32](docs/img/sprites.png)
+
+`build/sbone.dsk` (`make one`) is the three discs on one, as far as one
+disc goes. `RUN"DISC` asks which to start: the editor (`RUN"SB`), the
+tracker (`RUN"TRACKER`) or the sprite editor (`RUN"SPRITES`). Beside them
+are the texts of every example, the tune, the pictures and the map, and
+there is 24K free to work in.
+The texts of the tracker and of the sprite editor, and the programs that
+`f9` builds of the texts, stay on their own discs: with them it would be
+249K on a disc of 178K ([docs/MANUAL.md](docs/MANUAL.md), section 2).
+
+**[lesson.md](lesson.md)** makes a whole game with all of this, from an
+empty disc: *Pip and the Star*, a small Christmas metroidvania of six
+rooms. It is written to be filmed: the pictures in the sprite editor, the
+world in the map editor, the tune in the tracker, and the program in nine
+steps that each run and each show a few things of the language. `make
+lesson` builds `build/sbwork.dsk`, the three programs and 102K free to
+work in, and `build/sblesson.dsk`, the same with the finished game
+(`RUN"PIP`), its pictures, map and tune, and the program as it stands
+after each step; that one has 40K free. The game's files are in
+[lesson/](lesson/), and a player in the tests plays it from the title to
+the end.
+
+![Pip and the Star](docs/img/lesson-cave.png)
 
 ## Goals
 
@@ -439,6 +464,14 @@ make hear     that tune played in Caprice32, recorded as
 make sprites  build/sbsprite.dsk, the third disc: the sprite and map
               editor, pictures, a map and a program that shows them;
               make run-sprites boots it
+make one      build/sbone.dsk: the editor, the tracker and the sprite
+              editor on one disc, with the texts, the tune, the pictures
+              and the map; make run-one boots it with RUN"DISC, which
+              asks which of the three to start
+make lesson   build/sblesson.dsk, the game of lesson.md with its files
+              and the program after each step, and build/sbwork.dsk, the
+              three programs alone, to make the game on; make run-lesson
+              starts the game
 make trouble  the editor on discs that are full or cannot be read, in
               Caprice32, a screenshot of each case
 make test     the runtime, compiled programs, the editor and the compiler

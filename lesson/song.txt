@@ -1,0 +1,38 @@
+' The tune of the lesson's game (lesson.md): tools/sbmus.py makes SONG.MUS of
+' this text, to the same bytes the tracker saves when the tune is typed as
+' the lesson says. Eight bars in C major (the tracker's scale Happy).
+
+speed 6
+scale 1 key 0
+
+a: e4@2 .  e4  .  g4  .  e4  .  c4  .  d4  .  e4  .  .   .
+b: c2@5 .  .   .  g2  .  .   .  c2  .  .   .  g2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: f4   .  f4  .  a4  .  f4  .  d4  .  e4  .  f4  .  .   .
+b: f2   .  .   .  a2  .  .   .  f2  .  .   .  a2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: g4   .  g4  .  c5  .  g4  .  e4  .  g4  .  a4  .  g4  .
+b: c2   .  .   .  g2  .  .   .  c2  .  .   .  g2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: e4   .  d4  .  c4  .  d4  .  e4  .  .   .  .   .  =   .
+b: g2   .  .   .  d2  .  .   .  g2  .  .   .  g2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: c5   .  b4  .  a4  .  g4  .  a4  .  g4  .  e4  .  .   .
+b: a2   .  .   .  e2  .  .   .  a2  .  .   .  e2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: f4   .  e4  .  d4  .  c4  .  d4  .  e4  .  g4  .  .   .
+b: d2   .  .   .  a2  .  .   .  d2  .  .   .  a2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: a4   .  g4  .  e4  .  g4  .  c5  .  .   .  d5  .  c5  .
+b: f2   .  .   .  c2  .  .   .  g2  .  .   .  g2  .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .
+
+a: g4   .  e4  .  d4  .  e4  .  c4  .  .   .  .   .  =   .
+b: c2   .  .   .  g2  .  .   .  c2  .  .   .  =   .  .   .
+c: k    .  .   .  s   .  .   .  k   .  k   .  s   .  .   .

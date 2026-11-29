@@ -55,6 +55,32 @@ The disc has 26K free: a program can be worked on and built there. To
 work on a disc of your own, copy `SB.BIN`, `SBRT.BIN`, `SBED.BIN` and
 `SBCP.BIN` to it. They are read once, when the editor starts.
 
+**All of it on one disc.** `make one` writes `build/sbone.dsk`, and
+
+```
+RUN"DISC
+```
+
+on it asks which of three programs to start: `1` the editor, `2` the
+tracker, `3` the sprite editor. (`DISC.BAS` is twelve lines of Locomotive
+BASIC that `RUN` the one chosen; each still starts by its own name.) The
+disc has the four
+files of the editor and the compiler, the tracker (`RUN"TRACKER`,
+[TRACKER.md](TRACKER.md)) and the sprite and map editor (`RUN"SPRITES`,
+[SPRITES.md](SPRITES.md)), with the texts of all the programs above and of
+`PLAYMUS.SB` and `SHOW.SB`, the tune `DEMO.MUS`, and the pictures and the
+map `DEMO.SPR`, `DEMO.TIL` and `DEMO.MAP`. It has 24K free. The three discs
+together are 249K and a disc holds 178K, so some things stay on their own
+discs: the texts of the tracker and of the sprite editor (42K: with them
+the disc would be 18K too small), the three games as `f9` builds them,
+`PLAYMUS.BIN`, `SHOW.BIN` and `BENCH.BAS`. `f9` makes any of those five
+programs again from its text on this disc.
+
+**A whole game, step by step.** [lesson.md](../lesson.md) makes one from
+an empty disc with the three programs: its pictures, its map, its tune,
+and its program in nine steps. `make lesson` writes the two discs it
+uses.
+
 `make release` writes this disc as `build/superbasic.dsk`: an Extended DSK
 image that fits the 40 tracks of a real 3" disc. `make run-release` starts
 Caprice32 with it. (`make ide` writes `build/sbide.dsk`, the same without

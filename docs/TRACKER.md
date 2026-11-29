@@ -99,7 +99,7 @@ the notes that are in the tune stay as they are.
 | Cursor up, down | A step up or down; past the end of a bar, the next bar. |
 | Cursor left, right, `TAB` | Another voice. |
 | `SHIFT` + cursor up, down | The bar before, the bar after. |
-| `CTRL` + cursor up, down | The first bar, the last bar. |
+| `CTRL` + cursor up, down | The first step of the first bar; the last bar. |
 | `1` to `8` | The sound of the notes typed from now on; it is heard. |
 | `,` `.` | The octave of the keys, down and up (2 to 6). |
 | `-` `=` | The tune slower, faster. |
@@ -246,12 +246,12 @@ the disc is [tracker/demo.txt](../tracker/demo.txt).
 
 | File | |
 |---|---|
-| `TRACKER.BIN` | The tracker: `RUN"TRACKER`. 16,334 bytes, of which 5K is the runtime it uses. |
+| `TRACKER.BIN` | The tracker: `RUN"TRACKER`. 16,070 bytes, of which 5K is the runtime it uses. |
 | `DEMO.MUS` | A tune of four bars. In the tracker: `ESC` `L` `DEMO` `RETURN`, then `COPY`. |
 | `PLAYMUS.BIN` | `RUN"PLAYMUS` plays `DEMO.MUS`. |
 | `TRACKER.SB`, `PLAYMUS.SB` | The texts of the two, for the editor (they are on this disc, the editor on the other). |
 
-The disc has 133K free, and a disc's directory holds 64 files: room for 59
+The disc has 134K free, and a disc's directory holds 64 files: room for 59
 tunes.
 
 The tracker reaches the disc through three small routines of its own

@@ -1,0 +1,357 @@
+' PIP AND THE STAR
+' A Christmas game for the Amstrad CPC, written in SuperBasic.
+' lesson.md tells how it is made, a step at a time.
+
+const TILE_COUNT = 16           ' the pictures in LAND.TIL
+const TILE_SIZE = 64            ' each 4 screen bytes by 16 lines
+const SPRITE_SIZE = 130         ' a masked picture of that size: 2 + 2 * 64
+const ROOM_W = 20               ' a room is 20 tiles across
+const ROOM_H = 11               ' and 11 down
+const WORLD_W = 60              ' the world is three rooms across
+const WORLD_H = 22              ' and two down
+
+dim byte tiles(1048)            ' LAND.TIL: 16 * 64 bytes, and 25 that say what they are
+dim byte pics(1454)             ' PIP.SPR: 11 * 130, and 25
+dim byte world(1325)            ' WORLD.MAP: 60 * 22 cells, and 6
+dim byte room(219)              ' the room that is on the screen: 20 * 11
+dim blank$ * 19                 ' spaces, to wipe a line with
+dim byte first(1319)            ' the world as it was, for the next game
+dim byte song(1023)             ' SONG.MUS
+dim flx(19), fly(19)            ' twenty flakes of snow
+byte hearts, hurt, over, foe, safe
+
+mode 0 : border 0
+gosub fetch
+:again
+gosub title
+gosub new_game
+
+' A turn of the game: fifty of them a second.
+:turn
+  frame : sprites
+  gosub controls
+  gosub walk
+  gosub fall
+  ' A turn must fit in a frame: the snowman takes his step in one turn,
+  ' and what Pip touches is looked at in the next.
+  if turns and 1 then gosub snowman else gosub things
+  gosub draw_pip
+  turns = turns + 1
+  if hurt then hurt = hurt - 1
+  if over = 0 then goto turn
+  gosub the_end
+  goto again
+
+' --- the title
+
+:title
+  cls
+  music @song(0)
+  pen 3 : locate 3, 9 : print "PIP AND THE STAR";
+  pen 1 : locate 3, 12 : print "A CHRISTMAS GAME";
+  pen 6 : locate 4, 14 : print "IN SUPERBASIC";
+  pen 2 : locate 5, 20 : print "PRESS SPACE";
+  blitm @pics(0), 76, 124
+  ' Snow: twenty flakes fall down the top of the screen, for as long as
+  ' nobody presses SPACE or fire.
+  for i = 0 to 19 : flx(i) = rnd(160) : fly(i) = rnd(56) : next
+  repeat
+    frame
+    for i = 0 to 19
+      plot flx(i), fly(i), 0
+      fly(i) = fly(i) + 1
+      if fly(i) > 55 then fly(i) = 0 : flx(i) = rnd(160)
+      plot flx(i), fly(i), 1
+    next
+  until key(KEY_SPACE) or (joy(0) and JOY_FIRE)
+  return
+
+' --- what is on the disc
+
+:fetch
+  pen 1 : locate 4, 12 : print "ONE MOMENT...";
+  load "LAND.TIL", @tiles(0)
+  load "PIP.SPR", @pics(0)
+  load "WORLD.MAP", @world(0)
+  load "SONG.MUS", @song(0)
+  ' The colours the pictures were drawn in are the last sixteen bytes of
+  ' their file.
+  for p = 0 to 15 : ink p, tiles(TILE_COUNT * TILE_SIZE + 9 + p) : next
+  tileset @tiles(0), 4, 16
+  blank$ = "                   "
+  ' How many presents are there to find? Tile 5 is a present.
+  total = 0
+  for i = 0 to WORLD_W * WORLD_H - 1
+    first(i) = world(i)
+    if world(i) = 5 then total = total + 1
+  next
+  return
+
+' --- the rooms
+
+' The room rx, ry of the world goes to the screen. The world is one long
+' row of cells; corner is where this room's first cell is in it.
+proc show_room
+  local c, r, t
+  corner = ry * ROOM_H * WORLD_W + rx * ROOM_W
+  foe = 0
+  for r = 0 to ROOM_H - 1
+    for c = 0 to ROOM_W - 1
+      t = world(corner + r * WORLD_W + c)
+      ' Tile 13 is not drawn: it says where the room's snowman starts.
+      if t = 13 then foe = 1 : fx = c * 8 : fy = r * 16 : fd = 1 : t = 0
+      room(r * ROOM_W + c) = t
+    next
+  next
+  drawmap @room(0), ROOM_W, ROOM_H
+  safe = 0
+  if foe then sprite 1, @pics(0) + 8 * SPRITE_SIZE, fx, fy else spriteoff 1
+endproc
+
+' --- a new game
+
+:new_game
+  for i = 0 to WORLD_W * WORLD_H - 1 : world(i) = first(i) : next
+  star = 0
+  spriteoff 2
+  hearts = 3 : hurt = 0 : over = 0
+  gifts = 0 : boots = 0 : candle = 0
+  rx = 0 : ry = 0
+  x = 64 : face = 0
+  y! = 144 : vy! = 0 : yi = 144
+  cls
+  show_room
+  gosub status
+  return
+
+' --- Pip
+
+' What the player wants: dx is -1 for left and 1 for right, jmp is 1 to
+' jump. O, P and SPACE, or a joystick. face says which way Pip looks: his
+' pictures looking left are four after those looking right.
+:controls
+  dx = 0
+  jmp = 0
+  j = joy(0)
+  if key(KEY_O) or (j and JOY_LEFT) then dx = -1 : face = 4
+  if key(KEY_P) or (j and JOY_RIGHT) then dx = 1 : face = 0
+  if key(KEY_SPACE) or (j and JOY_FIRE) then jmp = 1
+  return
+
+' A step to the side, if nothing is in the way.
+:walk
+  if dx = 0 then return
+  nx = x + dx
+  ' Off the edge of the screen is the room next door.
+  if nx < 0 then
+    if rx = 0 then return
+    rx = rx - 1 : x = 152
+    show_room
+    return
+  endif
+  if nx > 152 then
+    if rx = 2 then return
+    rx = rx + 1 : x = 0
+    show_room
+    return
+  endif
+  ' Pip is 8 pixels wide and 16 lines high: the side he walks towards must
+  ' be free at his head and at his feet.
+  edge = nx
+  if dx > 0 then edge = nx + 7
+  wall edge, yi : h = hit
+  wall edge, yi + 15
+  if h or hit then return
+  x = nx
+  return
+
+' Is the pixel px, py inside something solid? hit says. Tiles 1 to 4 are
+' solid: snow, bricks, ice and wood.
+proc wall(px, py)
+  local c, r, t
+  c = px >> 3 : r = py >> 4
+  t = mapget(c, r)
+  hit = t >= 1 and t <= 4
+  ' With the candle, ice melts at a touch.
+  if t = 3 and candle then
+    tile c, r, 0
+    world(corner + r * WORLD_W + c) = 0
+    sfx 2, @melt_sound
+    hit = 0
+  endif
+endproc
+
+' Up and down. y! and vy! count sixteenths: where Pip is, and how fast he
+' falls. Every turn he falls a quarter of a line faster.
+:fall
+  vy! = vy! + 0.25
+  if vy! > 4 then vy! = 4
+  if jmp and ground then
+    vy! = -3.5
+    if boots then vy! = -4.75
+    sfx 2, @jump_sound
+  endif
+  y! = y! + vy!
+  yi = y!
+  if vy! < 0 then
+    ' Going up: his head stops at a ceiling.
+    wall x, yi : h = hit
+    wall x + 7, yi
+    if h or hit then y! = (yi and &FFF0) + 16 : vy! = 0
+    ground = 0
+  else
+    ' Going down: his feet stop on the ground.
+    wall x, yi + 16 : h = hit
+    wall x + 7, yi + 16
+    ground = h or hit
+    if ground then y! = yi and &FFF0 : vy! = 0
+  endif
+  yi = y!
+  ' Out of the top of the screen is the room above, out of the bottom the
+  ' room below.
+  if yi < -8 and ry > 0 then
+    ry = ry - 1 : y! = y! + 176 : yi = y!
+    show_room
+  endif
+  if yi > 168 and ry < 1 then
+    ry = ry + 1 : y! = y! - 176 : yi = y!
+    show_room
+  endif
+  ' The first ground he stands on in a room is where he comes back to.
+  if ground and safe = 0 then homex = x : homey = yi : safe = 1
+  return
+
+' Which picture of Pip: 0 standing, 1 and 2 walking, 3 in the air.
+:draw_pip
+  f = 0
+  if dx then f = 1 + ((time >> 3) and 1)
+  if ground = 0 then f = 3
+  ' For two seconds after he is hurt he flickers.
+  if hurt and (turns and 2) then spriteoff 0 : return
+  sprite 0, @pics(0) + (face + f) * SPRITE_SIZE, x, yi
+  return
+
+' --- things to find
+
+' What is in the cell Pip's middle is in?
+:things
+  c = (x + 4) >> 3 : r = (yi + 8) >> 4
+  t = mapget(c, r)
+  if t >= 5 and t <= 7 then on t - 4 gosub gift, new_boots, new_candle
+  if t = 8 then gosub new_star
+  if t >= 9 and t <= 12 then gosub tree
+  if t = 14 then gosub ouch
+  if foe and hurt = 0 then if collide(0, 1) then gosub ouch
+  return
+
+' What was in the cell c, r is gone: from the screen and the room (TILE
+' does both), and from the world, so that it is still gone when Pip comes
+' back.
+:take
+  tile c, r, 0
+  world(corner + r * WORLD_W + c) = 0
+  return
+
+:gift
+  gosub take
+  gifts = gifts + 1
+  sfx 2, @gift_sound
+  goto status
+
+:new_boots
+  gosub take
+  boots = 1
+  say "BOOTS: JUMP HIGHER"
+  goto status
+
+:new_candle
+  gosub take
+  candle = 1
+  say "A CANDLE MELTS ICE"
+  goto status
+
+:new_star
+  gosub take
+  star = 1
+  say "THE STAR! NOW HOME"
+  goto status
+
+' Home, with the star: it goes on top of the tree, and that is the end.
+:tree
+  if star = 0 then return
+  sprite 2, @pics(0) + 10 * SPRITE_SIZE, 36, 119
+  say "MERRY CHRISTMAS!"
+  sfx 2, @win_sound
+  over = 2
+  return
+
+' The line under the room: hearts, presents, and what Pip carries.
+:status
+  pen 2 : locate 1, 23
+  for i = 1 to 3
+    if i <= hearts then print chr$(228); else print " ";
+  next
+  pen 1 : locate 5, 23 : print "GIFTS "; gifts; "/"; total;
+  if boots then tile 16, 11, 6
+  if candle then tile 17, 11, 7
+  if star then tile 18, 11, 8
+  return
+
+' A message on the bottom line. It is wiped three seconds later.
+proc say(t$)
+  pen 3 : locate 1, 25 : print t$; left$(blank$, 19 - len(t$));
+  after 150 gosub hush
+endproc
+
+:hush
+  locate 1, 25 : print blank$;
+  return
+
+' --- the snowmen
+
+' A room has one snowman or none. He takes a step every other turn, until
+' something is in his way or the ground ends, and then turns round.
+:snowman
+  if foe = 0 then return
+  t = mapget((fx + 4 + fd * 5) >> 3, fy >> 4)
+  u = mapget((fx + 4 + fd * 5) >> 3, (fy >> 4) + 1)
+  if (t >= 1 and t <= 4) or u < 1 or u > 4 then fd = -fd else fx = fx + fd
+  sprite 1, @pics(0) + (8 + ((turns >> 4) and 1)) * SPRITE_SIZE, fx, fy
+  return
+
+' A snowman or the spikes: a heart is lost, and Pip is back where he came
+' into the room.
+:ouch
+  if hurt then return
+  hearts = hearts - 1
+  hurt = 100
+  sfx 2, @ouch_sound
+  x = homex : y! = homey : yi = homey : vy! = 0
+  if hearts = 0 then over = 1 : say "NO HEARTS LEFT"
+  goto status
+
+' The game is over, one way or the other. A key, and it starts again.
+:the_end
+  frame : sprites
+  after 0 gosub hush
+  pause 100
+  while inkey$ <> "" : wend
+  while inkey$ = "" : wend
+  spriteoff 0 : spriteoff 1
+  spriteoff 2
+  sprites
+  music 0
+  return
+
+' --- sounds: a stream of bytes each, as docs/SOUND.md has them
+
+:jump_sound
+  bytes &A3, 1, &8C, &A2, &F4, &FF, 49, 5, &FF
+:gift_sound
+  bytes &A3, 2, &8E, 61, 1, 68, 2, &FF
+:melt_sound
+  bytes &A3, 1, &8D, &A0, &84, 73, 4, &FF
+:ouch_sound
+  bytes &A3, 2, &8F, &A2, 24, 0, 37, 6, &FF
+:win_sound
+  bytes &A3, 4, &8F, 49, 1, 53, 1, 56, 1, 61, 3, &FF

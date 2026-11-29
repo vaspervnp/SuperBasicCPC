@@ -12,6 +12,13 @@
 #   make sprites  build/sbsprite.dsk, the third disc: the sprite and map
 #                 editor (RUN"SPRITES), pictures and a map made with it,
 #                 and a program that shows them
+#   make one      build/sbone.dsk: the editor and the compiler, the tracker and
+#                 the sprite editor, and every text, tune, picture and map of
+#                 the three discs that fits beside them
+#   make lesson   the game of lesson.md: build/sblesson.dsk with the game, its
+#                 pictures, map and tune and the program after each step of
+#                 the lesson, and build/sbwork.dsk, the same disc with only
+#                 the three programs on it, to make the game on
 #   make hear     that disc's tune played in Caprice32, its sound recorded:
 #                 build/demo_tune.wav to listen to, and the notes measured
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
@@ -42,8 +49,8 @@ SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
 .PHONY: all run shot test test-packed costs tokens probe bench clean ide run-ide shot-ide trouble release run-release \
-	tracker run-tracker hear sprites run-sprites
-all: $(DSK) ide release tracker sprites
+	tracker run-tracker hear sprites run-sprites one run-one lesson run-lesson
+all: $(DSK) ide release tracker sprites one lesson
 
 # $(call asm,source,binary,symbols[,more options])
 define asm
@@ -295,6 +302,112 @@ sprites: $(SPRITES)
 run-sprites: $(SPRITES)
 	$(CAP32) -a 'run"sprites\n' $(abspath $(SPRITES))
 
+# build/sbone.dsk: the three discs on one. RUN"DISC asks which of the three
+# programs to start (disc/disc.bas, in Locomotive BASIC): RUN"SB is the
+# editor, RUN"TRACKER the tracker, RUN"SPRITES the sprite and map editor;
+# and beside them the
+# texts of the examples and of the programs that play a tune and show a map,
+# the tune, the pictures and the map.
+#
+# Everything the three discs have is 249K and a disc is 178K. The texts,
+# the tune, the pictures and the map with the three programs and DISC.BAS would be 196K.
+# So two things are left on their own discs: the texts of the tracker and of
+# the sprite editor, 42K, since the programs themselves are here; and what
+# f9 builds of a text that is here (the three games, PLAYMUS, SHOW), with
+# the benchmark for Locomotive BASIC. That leaves room to work on the disc.
+
+ONE      := $(BUILD)/sbone.dsk
+ONE_TEXTS := STARCAT M1DEMO PROCS SOUND SCROLL GLIMMER STYPE FIRST DRIFT INCBIN
+
+$(ONE): $(RELEASE) $(TRACKER) $(SPRITES) disc/disc.bas tools/dsk_ext.py
+	@rm -rf $@ $(BUILD)/one && mkdir -p $(BUILD)/one
+	@sed 's/$$/\r/' disc/disc.bas > $(BUILD)/one/DISC.BAS
+	$(IDSK) $@ -n > /dev/null 2>&1
+	$(IDSK) $@ -i $(BUILD)/one/DISC.BAS -t 0 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SB.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBRT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBED.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(IDE_DISC)/SBCP.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/TRACKER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SPRITES.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	@for name in $(ONE_TEXTS); do $(IDSK) $@ -i $(IDE_DISC)/$$name.SB -t 1 > /dev/null 2>&1; done
+	$(IDSK) $@ -i $(IDE_DISC)/SHAPE.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(RELEASE_DISC)/BENCH.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/PLAYMUS.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(TRACKER_DISC)/DEMO.MUS -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/SHOW.SB -t 1 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.SPR -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.TIL -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(SPRITES_DISC)/DEMO.MAP -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+one: $(ONE)
+
+run-one: $(ONE)
+	$(CAP32) -a 'run"disc\n' $(abspath $(ONE))
+
+# The game of lesson.md, "Pip and the Star". lesson/pip.steps is the game with
+# a note on its lines of the step of the lesson each belongs to;
+# tools/sblesson.py writes the program as it stands after each step, and the
+# last of them is lesson/pip.sb. The pictures, the map and the tune are made
+# of their texts, to the bytes the sprite editor and the tracker save.
+#
+# build/sblesson.dsk: RUN"DISC for the three programs, RUN"PIP for the game;
+# LAND.TIL, PIP.SPR, WORLD.MAP and SONG.MUS, which the game loads and the two
+# editors open; PIP.SB, and STEP1.SB to STEP8.SB for the steps before it.
+# build/sbwork.dsk: the three programs and nothing else: the disc the lesson
+# is followed on.
+
+LESSON       := $(BUILD)/sblesson.dsk
+WORK         := $(BUILD)/sbwork.dsk
+LESSON_DIR   := $(BUILD)/lesson
+LESSON_DISC  := $(LESSON_DIR)/disc
+LESSON_STEPS := 1 2 3 4 5 6 7 8
+
+# $(call three_programs,disc): a new disc with RUN"DISC and what it starts
+define three_programs
+	@rm -f $(1)
+	$(IDSK) $(1) -n > /dev/null 2>&1
+	$(IDSK) $(1) -i $(BUILD)/one/DISC.BAS -t 0 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(IDE_DISC)/SB.BIN -t 1 -c 8000 -e 8000 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(IDE_DISC)/SBRT.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(IDE_DISC)/SBED.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(IDE_DISC)/SBCP.BIN -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(TRACKER_DISC)/TRACKER.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $(1) -i $(SPRITES_DISC)/SPRITES.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+endef
+
+$(LESSON): lesson/pip.steps lesson/land.txt lesson/pip.txt lesson/world.txt lesson/song.txt \
+		tools/sblesson.py tools/sbspr.py tools/sbmus.py $(ONE) $(RUNTIME) $(SBC_SRC) tools/dsk_ext.py tools/sbtext.py
+	@rm -rf $(LESSON_DISC) && mkdir -p $(LESSON_DISC)
+	$(PYTHON) tools/sblesson.py lesson/pip.steps $(LESSON_DIR)
+	@cmp -s $(LESSON_DIR)/step9.sb lesson/pip.sb || cp $(LESSON_DIR)/step9.sb lesson/pip.sb
+	$(SBC) lesson/pip.sb -o $(LESSON_DISC)/PIP.BIN
+	$(PYTHON) tools/sbspr.py lesson/land.txt $(LESSON_DISC)/LAND.TIL
+	$(PYTHON) tools/sbspr.py lesson/pip.txt $(LESSON_DISC)/PIP.SPR
+	$(PYTHON) tools/sbspr.py lesson/world.txt $(LESSON_DISC)/WORLD.MAP
+	$(PYTHON) tools/sbmus.py lesson/song.txt $(LESSON_DISC)/SONG.MUS
+	@$(PYTHON) tools/sbtext.py lesson/pip.sb $(LESSON_DISC)/PIP.SB
+	@for n in $(LESSON_STEPS); do $(PYTHON) tools/sbtext.py $(LESSON_DIR)/step$$n.sb $(LESSON_DISC)/STEP$$n.SB; done
+	$(call three_programs,$@)
+	$(IDSK) $@ -i $(LESSON_DISC)/PIP.BIN -t 1 -c 0100 -e 0100 > /dev/null 2>&1
+	$(IDSK) $@ -i $(LESSON_DISC)/LAND.TIL -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(LESSON_DISC)/PIP.SPR -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(LESSON_DISC)/WORLD.MAP -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(LESSON_DISC)/SONG.MUS -t 1 -c 4000 -e 4000 > /dev/null 2>&1
+	$(IDSK) $@ -i $(LESSON_DISC)/PIP.SB -t 1 > /dev/null 2>&1
+	@for n in $(LESSON_STEPS); do $(IDSK) $@ -i $(LESSON_DISC)/STEP$$n.SB -t 1 > /dev/null 2>&1; done
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+$(WORK): $(ONE) tools/dsk_ext.py
+	$(call three_programs,$@)
+	$(PYTHON) -I tools/dsk_ext.py --fit $@
+
+lesson: $(LESSON) $(WORK)
+
+run-lesson: $(LESSON)
+	$(CAP32) -a 'run"pip\n' $(abspath $(LESSON))
+
 # The tune as Caprice32 plays it, for ears, and its notes measured against
 # the text it was made of (tools/sbhear.py). Half a minute, at a CPC's speed.
 hear: $(TRACKER)
@@ -311,13 +424,13 @@ trouble: $(IDE_DSK)
 
 # --- tests in a Z80 emulator ------------------------------------------------
 
-test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(BUILD)/tracker/disc.bin
+test: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(ONE) $(LESSON) $(WORK) $(BUILD)/tracker/disc.bin
 	$(PYTHON) -m unittest discover -s tests
 
 # The same, with every program that a test runs started from the file f9
 # would write of it: the parts of the runtime that file has not got are
 # HALTs, so a program that needed one of them stops, and its test fails.
-test-packed: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(BUILD)/tracker/disc.bin
+test-packed: $(RUNTIME) $(IDE) $(COMPILER) $(RELEASE) $(TRACKER) $(SPRITES) $(ONE) $(LESSON) $(WORK) $(BUILD)/tracker/disc.bin
 	SB_PACKED=1 $(PYTHON) -m unittest discover -s tests
 
 costs: $(RUNTIME)

@@ -91,7 +91,7 @@ def add_file(path):
     setattr(Files, 'test_' + name, test)
 
 
-for pattern in ('tests/programs/*.sb', 'examples/*.sb', 'bench/*.sb', 'tracker/*.sb', 'sprites/*.sb'):
+for pattern in ('tests/programs/*.sb', 'examples/*.sb', 'bench/*.sb', 'tracker/*.sb', 'sprites/*.sb', 'lesson/*.sb'):
     for found in sorted(glob.glob(os.path.join(ROOT, pattern))):
         add_file(found)
 
