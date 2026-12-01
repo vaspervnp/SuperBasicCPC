@@ -291,6 +291,13 @@ the way (`KL L ROM DISABLE`), calls the routine down in the runtime
 and plays the sound), and puts the ROMs back as they were
 (`KL ROM RESTORE`).
 
+In a program with sprites the flyback does not play the sound: the time
+from it to the top of the screen is for `sprites`, to draw what stands
+high on the screen before the beam gets there. `sprites` plays the frame's
+sound when it has drawn them, and if the program has not come to it by
+the next flyback, that plays it: every frame's sound is played once
+([CODEGEN.md](CODEGEN.md), section 10).
+
 The statements never touch the chip. With the interrupts off, they change
 a voice (22 bytes: its stream, its note, where its envelope is), and the
 next frame plays it. Only the interrupt writes to the chip, and only the

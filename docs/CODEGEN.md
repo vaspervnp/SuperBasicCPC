@@ -55,8 +55,8 @@ than they belong, and is entered at a few bytes that put them right:
 
 Every piece moves up or stays, and the last moves first, so none is
 written over before it has moved. A program is 2K to 5.5K shorter on the
-disc for it: the benchmark 4,501 bytes from 10,066, the first game 9,502
-from 11,422, the third 17,372 from 19,553.
+disc for it: the benchmark 4,662 bytes from 10,066, the first game 9,665
+from 11,422, the third 17,535 from 19,553.
 
 **The parts.** The runtime is its jump table and seventeen source files,
 one after the other in memory. `tools/sbparts.py` reads the sources: a
@@ -1097,6 +1097,26 @@ things were learnt on the way:
   sprites gives the low numbers to those highest on the screen
   ([LANGUAGE.md](LANGUAGE.md), the third game), and draws what is in the
   last rows of the screen last. Nothing in the tests can see this.
+- **so in a program with sprites, `sprites` plays the sound.** It was
+  played by the frame flyback's routine, before the program could go on
+  from `frame`, and it took most of the time there is between the
+  flyback and the top of the screen. Now, once a sprite has been used
+  (`s_count` is not 0), the flyback only sets `rt_sound_due` (`&0053`),
+  and `sprites` plays the frame's sound when it has drawn them
+  (`rt_sound_now`). If the program has not come to `sprites` by the next
+  flyback (a turn of two frames, a wait for a key), that flyback plays
+  it, so every frame's sound is played once. A program with no sprites
+  has it at the flyback as before. Measured with the game of
+  [lesson.md](../lesson.md) in the headless CPC of `make lesson-video`
+  (floooh/chips, not Caprice32), the whole game played through:
+  `sprites` began 19 lines before the top of the screen (the median) with
+  the sound at the flyback, 49 with it after them; Pip, sprite 0, was
+  missing from part of the screen in 39 frames of 3,505 before, all of
+  them with him in the top 40 lines, and in none of them after. The
+  turns took as many frames as before. The runtime is 35 bytes longer.
+  (Playing it at a later fast tick of the firmware's instead cost a tenth
+  of the time of a long piece of work such as drawing a room: six events
+  a frame.)
 
 The first version of `scroll.sb` drew its column as a `fill` and up to
 thirteen tiles, 63,000 T-states for a turn with a step. This page said

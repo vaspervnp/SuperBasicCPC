@@ -847,10 +847,24 @@ At the end of `fall`, before its `return`:
   return
 ```
 
+And in `show_room`, before `drawmap`:
+
+```basic
+  ' The sprites come off the old room before the new one is drawn: SPRITES
+  ' would put back what was under them there.
+  spriteoff 0 : spriteoff 1 : sprites
+```
+
 **Say.**
 
-- This step has nothing new of the language in it. It is twenty lines of
-  arithmetic, and it turns six pictures into a world.
+- This step has hardly anything new of the language in it. It is twenty
+  lines of arithmetic, and it turns six pictures into a world.
+- `sprites` takes each sprite off the screen by putting back what was
+  under it, and then draws it again. When the room changes, what was
+  under Pip is a piece of the old room: so before the new room is drawn,
+  `spriteoff` and `sprites` take the sprites off the old one. Sprite 1 is
+  the snowman of step 8; turning off a sprite that is not on does
+  nothing.
 - Off the right edge: the room number goes up by one, Pip is put at the
   left edge, and the room is drawn. A room is 176 lines high, so falling
   out of the bottom takes 176 from `y!` and adds one to `ry`.
@@ -859,8 +873,7 @@ At the end of `fall`, before its `return`:
 
 **Do.** `f5`: go right, over the wooden steps, into the field; fall down
 the hole, land on the stair of ledges in the cave, walk off it to the
-floor. Try to jump back
-up: the ledges are too high. Walk left into the deep.
+floor. Try to jump back up: the ledges are too high. Walk left into the deep.
 
 ![The field](docs/img/lesson-field.png)
 
@@ -949,6 +962,9 @@ And all of this is new, after `draw_pip`:
 ' does both), and from the world, so that it is still gone when Pip comes
 ' back.
 :take
+  ' Pip comes off the screen first: what SPRITES keeps of what is under him
+  ' has the thing he takes in it, and would put it back.
+  spriteoff 0 : sprites
   tile c, r, 0
   world(corner + r * WORLD_W + c) = 0
   return
@@ -1003,6 +1019,10 @@ endproc
 - `on t - 4 gosub gift, new_boots, new_candle`: a `gosub` that chooses.
   If `t - 4` is 1 it goes to the first label, 2 the second, 3 the third.
   Tile 5 is a present, 6 the boots, 7 the candle.
+- `spriteoff 0 : sprites` takes Pip off the screen for a moment: what
+  `sprites` keeps of what is under him has the present in it, and would
+  put it back when he moves. `draw_pip` puts him on again in the same
+  turn.
 - `tile c, r, 0` draws tile 0 in the cell, and puts 0 in the map as
   well. The line after it puts 0 in the *world*: that is what makes a
   present stay taken when Pip leaves the room and comes back.
@@ -1082,6 +1102,9 @@ proc show_room
       room(r * ROOM_W + c) = t
     next
   next
+  ' The sprites come off the old room before the new one is drawn: SPRITES
+  ' would put back what was under them there.
+  spriteoff 0 : spriteoff 1 : sprites
   drawmap @room(0), ROOM_W, ROOM_H
   safe = 0
   if foe then sprite 1, @pics(0) + 8 * SPRITE_SIZE, fx, fy else spriteoff 1

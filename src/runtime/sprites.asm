@@ -129,7 +129,7 @@ rt_sprites_draw_next:
         ld de,S_SIZE
         add ix,de
         djnz rt_sprites_draw
-        ret
+        jp rt_sound_now         ; and now the sound of the frame
 
 ; Draw the sprite at IX, keeping what it covers.
 rt_sprite_draw:

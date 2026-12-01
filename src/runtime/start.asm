@@ -124,29 +124,59 @@ rt_central_image_end:
 
 ; rt_flyback: what the interrupt has done at every frame flyback. If
 ; SCROLL has moved the screen, the display chip is told now, well before
-; the frame begins; then the sound is played.
+; the frame begins; then the sound is played. But not in a program with
+; sprites: the time from the flyback to the top of the screen is theirs,
+; and SPRITES plays the frame's sound when it has drawn them (rt_sound_due,
+; rt_sound_now). If it has not come to that by the next flyback, the sound
+; is played then.
 ; BANK may have another 16K in the window just now: the tune is not in it.
 ; Destroys: AF, BC, DE, HL
 rt_flyback:
+        ld hl,rt_flyback_work
+rt_in_main:
         ld a,(k_now)
         or a
-        jr z,rt_flyback_work
+        jr z,rt_in_main_go
         ld bc,GA_PORT_HIGH*256+RAM_MAIN
         out (c),c
-        call rt_flyback_work
+        call rt_in_main_go
         ld a,(k_now)
         ld b,GA_PORT_HIGH
         out (c),a
         ret
+rt_in_main_go:
+        jp (hl)
 rt_flyback_work:
         ld a,(rt_scr_due)
         or a
-        jr z,rt_opt_sound
+        jr z,rt_flyback_sound
         xor a
         ld (rt_scr_due),a
         ld hl,(rt_scr_offset)
         call SCR_SET_OFFSET
-        ; fall through
+rt_flyback_sound:
+        ld a,(s_count)
+        or a
+        jr z,rt_opt_sound       ; no sprites: the sound now
+        ld hl,rt_sound_due
+        ld a,(hl)
+        ld (hl),1
+        or a
+        ret z                   ; SPRITES has played the last frame's
+        jr rt_opt_sound         ; it has not: now
+
+; rt_sound_now: the end of SPRITES: the frame's sound, if it is still to be
+; played. rt_sound_due goes to 0 first: a flyback that comes while the
+; sound is played leaves it alone.
+; Destroys: AF, BC, DE, HL
+rt_sound_now:
+        ld hl,rt_sound_due
+        xor a
+        or (hl)
+        ret z
+        ld (hl),0
+        ld hl,rt_opt_sound
+        jr rt_in_main
 
 ; Three jumps into parts of the runtime that a program built to disc may
 ; be without (tools/sbparts.py finds which parts a program needs): in a

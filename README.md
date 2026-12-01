@@ -99,6 +99,7 @@ make tracker                            # build/sbtrack.dsk, the second disc: RU
 make sprites                            # build/sbsprite.dsk, the third: RUN"SPRITES draws sprites and maps
 make one                                # build/sbone.dsk: the editor, the tracker and the sprite editor on one disc
 make lesson                             # build/sblesson.dsk and build/sbwork.dsk: the game of lesson.md, and a disc to make it on
+make lesson-video                       # build/film/lesson.mp4: lesson.md filmed, with subtitles (needs ~/cpcemu and ffmpeg)
 python3 tools/sbc.py examples/starcatch.sb -o build/star.dsk --listing build/star.lst
 python3 tools/sbpic.py ship.png --masked   # an image as a picture for the source
 ```
@@ -180,9 +181,13 @@ steps that each run and each show a few things of the language. `make
 lesson` builds `build/sbwork.dsk`, the three programs and 102K free to
 work in, and `build/sblesson.dsk`, the same with the finished game
 (`RUN"PIP`), its pictures, map and tune, and the program as it stands
-after each step; that one has 40K free. The game's files are in
+after each step; that one has 39K free. The game's files are in
 [lesson/](lesson/), and a player in the tests plays it from the title to
-the end.
+the end. `make lesson-video` films the lesson on an emulated CPC 6128
+(`~/cpcemu`, floooh/chips), every key pressed by
+[tools/lessonvideo.py](tools/lessonvideo.py): `build/film/lesson.mp4`,
+with English subtitles that say what is being done and no sound, for a
+voice to be put over it.
 
 ![Pip and the Star](docs/img/lesson-cave.png)
 

@@ -12,6 +12,8 @@ CENTRAL = TOP - 42              # the 43 bytes of the central area
 TICK, COUNT = CENTRAL + 12, CENTRAL + 30
 AMSDOS_AREA, WORKSPACE = 0xBE7D, 0xAC00
 SYS = 0x0040
+DUE = SYS + 19                  # rt_sound_due
+S_COUNT = 0x2200 - 112 + 60     # s_count: RT_GFX+60
 
 
 class Start(unittest.TestCase):
@@ -68,6 +70,33 @@ class Start(unittest.TestCase):
         m.call(TICK)
         self.assertEqual([c[0] for c in m.calls], ['KL_L_ROM_DISABLE', 'KL_ROM_RESTORE'])
         self.assertEqual(m.sound, [(0, 200), (7, 0x3E), (8, 9)])
+
+    def test_with_sprites_the_sound_is_played_by_sprites(self):
+        """A program with sprites: the time from the flyback to the top of the screen is theirs.
+        SPRITES plays the frame's sound when it has drawn them, once; if it does not come to it
+        before the next flyback, that plays it."""
+        m = self.m
+        played = []
+        m.trap(m.address('RT_SOUND_FRAME'), lambda cpu: played.append(m.current))
+        m.poke(S_COUNT, [1])                                    # a sprite in use (off: nothing to draw)
+
+        def frame(*then):
+            del played[:]
+            m.current = 'flyback'
+            m.call(TICK)
+            for routine in then:
+                m.current = routine
+                m.call(routine)
+            return played
+
+        m.poke(DUE, [0])
+        self.assertEqual(frame('SB_SPRITES'), ['SB_SPRITES'])   # after the sprites
+        self.assertEqual(m.peek(DUE), b'\x00')
+        self.assertEqual(frame('SB_SPRITES', 'SB_SPRITES'), ['SB_SPRITES'])     # once a frame
+        self.assertEqual(frame(), [])                           # a frame with no SPRITES...
+        self.assertEqual(frame('SB_SPRITES'), ['flyback', 'SB_SPRITES'])       # ...has its sound at the next flyback
+        m.poke(S_COUNT, [0])
+        self.assertEqual(frame('SB_SPRITES'), ['flyback'])      # no sprites: at the flyback, as ever
 
     def test_end_removes_the_event_and_leaves(self):
         m = self.m

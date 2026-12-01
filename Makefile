@@ -19,6 +19,10 @@
 #                 pictures, map and tune and the program after each step of
 #                 the lesson, and build/sbwork.dsk, the same disc with only
 #                 the three programs on it, to make the game on
+#   make lesson-video  lesson.md filmed: build/film/lesson.mp4, with English
+#                 subtitles and no sound, build/film/lesson.srt and the
+#                 machine's sound as build/film/machine.wav. Needs ~/cpcemu
+#                 (CPCEMU=...), gcc and ffmpeg
 #   make hear     that disc's tune played in Caprice32, its sound recorded:
 #                 build/demo_tune.wav to listen to, and the notes measured
 #   make test     the runtime, compiled programs, the editor and the compiler in a Z80
@@ -49,7 +53,7 @@ SHOT_TIMEOUT ?= 600
 SHOT_KEYS    ?= 300
 
 .PHONY: all run shot test test-packed costs tokens probe bench clean ide run-ide shot-ide trouble release run-release \
-	tracker run-tracker hear sprites run-sprites one run-one lesson run-lesson
+	tracker run-tracker hear sprites run-sprites one run-one lesson run-lesson lesson-video
 all: $(DSK) ide release tracker sprites one lesson
 
 # $(call asm,source,binary,symbols[,more options])
@@ -407,6 +411,20 @@ lesson: $(LESSON) $(WORK)
 
 run-lesson: $(LESSON)
 	$(CAP32) -a 'run"pip\n' $(abspath $(LESSON))
+
+# lesson.md filmed: a CPC 6128 emulated by ~/cpcemu (floooh/chips), given its
+# keys by tools/lessonvideo.py, every frame to ffmpeg. tools/cpcfilm.c is
+# ~/cpcemu's library with the keys it lacks (TAB, COPY, SHIFT and CTRL) and a
+# disc change that keeps the drive's motor as it was.
+CPCEMU ?= $(HOME)/cpcemu
+FILM   := $(BUILD)/film
+
+$(FILM)/libcpcfilm.so: tools/cpcfilm.c
+	@mkdir -p $(FILM)
+	gcc -O2 -shared -fPIC -I$(CPCEMU) -o $@ $<
+
+lesson-video: $(LESSON) $(WORK) $(FILM)/libcpcfilm.so lesson.md tools/lessonvideo.py
+	CPCEMU=$(CPCEMU) $(PYTHON) tools/lessonvideo.py
 
 # The tune as Caprice32 plays it, for ears, and its notes measured against
 # the text it was made of (tools/sbhear.py). Half a minute, at a CPC's speed.

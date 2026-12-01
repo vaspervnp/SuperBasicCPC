@@ -188,7 +188,7 @@ uses. `.BIN` is added to a name with no ending. The status line then says
 how long the file is. A program that only prints has 3.4K of runtime with
 it; sprites and pictures add 1.7K, sound 1.2K, tiles, fixed-point numbers,
 the keyboard, files and `bank` a few hundred bytes each. The first game is
-9,502 bytes on the disc, the third 17,372: each 2K less than when the
+9,665 bytes on the disc, the third 17,535: each 2K less than when the
 whole runtime and the room it works in were written with every program.
 
 ```

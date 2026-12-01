@@ -103,6 +103,9 @@ proc show_room
       room(r * ROOM_W + c) = t
     next
   next
+  ' The sprites come off the old room before the new one is drawn: SPRITES
+  ' would put back what was under them there.
+  spriteoff 0 : spriteoff 1 : sprites
   drawmap @room(0), ROOM_W, ROOM_H
   safe = 0
   if foe then sprite 1, @pics(0) + 8 * SPRITE_SIZE, fx, fy else spriteoff 1
@@ -248,6 +251,9 @@ endproc
 ' does both), and from the world, so that it is still gone when Pip comes
 ' back.
 :take
+  ' Pip comes off the screen first: what SPRITES keeps of what is under him
+  ' has the thing he takes in it, and would put it back.
+  spriteoff 0 : sprites
   tile c, r, 0
   world(corner + r * WORLD_W + c) = 0
   return

@@ -831,10 +831,10 @@ the runtime 100.
       program with a note on its lines of the step each belongs to;
       [tools/sblesson.py](tools/sblesson.py) writes the program as it
       stands after each step, and the last is
-      [lesson/pip.sb](lesson/pip.sb), 10,386 bytes built.
+      [lesson/pip.sb](lesson/pip.sb), 10,538 bytes built.
 - [x] **Two discs** (`make lesson`): `build/sbwork.dsk`, the three programs
       and 102K free, to film the lesson on; `build/sblesson.dsk`, with the
-      game, its files and `STEP1.SB` to `STEP8.SB`, 40K free.
+      game, its files and `STEP1.SB` to `STEP8.SB`, 39K free.
 - [x] **The lesson is held to what runs** (`tests/test_lesson.py`): its
       code blocks to the step programs, both ways; the keys of its tune,
       typed into the tracker, to `SONG.MUS` byte for byte; its ink changes
@@ -850,8 +850,38 @@ the runtime 100.
       the first bar, not only to the bar. Six bytes of text, and the built
       tracker came out 264 bytes smaller: the packer no longer takes a
       number in the program for the address of a part of the runtime.
-- [ ] Not done: nobody has played the game by hand, followed the lesson
-      from its first line to its last on a machine, or listened to its
+- [x] **The lesson filmed** (`make lesson-video`,
+      [tools/lessonvideo.py](tools/lessonvideo.py)): a CPC 6128 emulated by
+      `~/cpcemu` (floooh/chips), given every key of the lesson. The pictures
+      are drawn and saved, the home room laid out, the tune typed and saved,
+      the program typed a step at a time and run with `f5`, built with `f9`,
+      and played to the end. What is saved is held to the lesson's files and
+      the text in the editor to each step, from the machine's memory. The
+      play-through is the tests' game again, the keys of each turn put down
+      when the turn before it ends. `build/film/lesson.mp4` has English
+      subtitles and no sound; `lesson.srt` and the machine's sound,
+      `machine.wav`, are beside it. `tools/cpcfilm.c` gives `~/cpcemu`'s
+      library the keys it lacks (TAB, COPY, SHIFT and CTRL as keys of their
+      own) and puts f4 to f9 where the CPC has them.
+- [x] **Filming found two faults of the game**, both of one kind:
+      `sprites` puts back what was under each sprite. After a room change
+      pieces of the old room came back on the new one (Pip falling through
+      the hole left part of himself in the line under the room): from step
+      6, `show_room` takes the sprites off before it draws. And a present
+      taken while Pip stood on it came back in pieces when he walked on:
+      from step 7, `take` takes Pip off the screen before the tile goes.
+- [x] **Pip flickered near the top of the screen**, seen in the film:
+      the sound was played at the frame flyback, before the program could
+      go on from `frame`, and took most of the time before the beam
+      reaches the top. In a program with sprites, `sprites` now plays the
+      frame's sound when it has drawn them, and the next flyback if it has
+      not come to that ([CODEGEN.md](docs/CODEGEN.md), section 10). In the
+      headless CPC the whole game lost Pip from part of the screen in 39
+      frames of 3,505 before, all with him in the top 40 lines, and in
+      none of them after; the turns took as many frames as before. The
+      runtime is 7,355 bytes, 65 free. The tune of the tracker's disc,
+      played in Caprice32, has all 43 notes at their pitch.
+- [ ] Not done: nobody has played the game by hand or listened to its
       sounds; nothing ran on a real CPC.
 
 ---

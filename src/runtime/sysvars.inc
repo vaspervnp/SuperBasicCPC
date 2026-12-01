@@ -16,6 +16,7 @@ rt_err          equ SYS_PAGE+13 ; byte: 0, or the error that ended the program
 rt_at_line      equ SYS_PAGE+14 ; word: the line a program compiled for the editor is at (it says)
 rt_data_end     equ SYS_PAGE+16 ; word: where the DATA items end (such a program sets it)
 rt_seen         equ SYS_PAGE+18 ; byte: the frame ESC was last looked at in
+rt_sound_due    equ SYS_PAGE+19 ; byte: not 0 if the sound of this frame is still to be played (by SPRITES)
 rt_num_buf      equ SYS_PAGE+48 ; 12 bytes: the string STR$ and HEX$ give
 
 rt_arg0         equ SYS_PAGE+21 ; word: the first argument of a command with five
