@@ -186,8 +186,8 @@ after each step; that one has 39K free. The game's files are in
 the end. `make lesson-video` films the lesson on an emulated CPC 6128
 (`~/cpcemu`, floooh/chips), every key pressed by
 [tools/lessonvideo.py](tools/lessonvideo.py): `build/film/lesson.mp4`,
-with English subtitles that say what is being done and no sound, for a
-voice to be put over it.
+with English subtitles that say what is being done and the machine's own
+sound, for a voice to be put over it.
 
 ![Pip and the Star](docs/img/lesson-cave.png)
 

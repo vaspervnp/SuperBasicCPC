@@ -859,7 +859,7 @@ the runtime 100.
       the text in the editor to each step, from the machine's memory. The
       play-through is the tests' game again, the keys of each turn put down
       when the turn before it ends. `build/film/lesson.mp4` has English
-      subtitles and no sound; `lesson.srt` and the machine's sound,
+      subtitles and the machine's sound; `lesson.srt` and that sound,
       `machine.wav`, are beside it. `tools/cpcfilm.c` gives `~/cpcemu`'s
       library the keys it lacks (TAB, COPY, SHIFT and CTRL as keys of their
       own) and puts f4 to f9 where the CPC has them.

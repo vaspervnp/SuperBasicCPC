@@ -20,8 +20,8 @@
 #                 the lesson, and build/sbwork.dsk, the same disc with only
 #                 the three programs on it, to make the game on
 #   make lesson-video  lesson.md filmed: build/film/lesson.mp4, with English
-#                 subtitles and no sound, build/film/lesson.srt and the
-#                 machine's sound as build/film/machine.wav. Needs ~/cpcemu
+#                 subtitles and the machine's sound, build/film/lesson.srt
+#                 and that sound as build/film/machine.wav. Needs ~/cpcemu
 #                 (CPCEMU=...), gcc and ffmpeg
 #   make hear     that disc's tune played in Caprice32, its sound recorded:
 #                 build/demo_tune.wav to listen to, and the notes measured

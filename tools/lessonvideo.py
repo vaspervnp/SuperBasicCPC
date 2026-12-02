@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """lesson.md filmed: build/film/lesson.mp4, with English subtitles that say
-what is being done at each moment, and no sound (the voice is to be added).
+what is being done at each moment, and the sound the machine made (a voice
+is to be put over it).
 
     python3 tools/lessonvideo.py            (make lesson-video)
 
@@ -16,9 +17,9 @@ through by the player of the tests (tests/pip.py), which reads where Pip
 is from the machine's memory.
 
 Long stretches of typing are shown faster than they happened, and the
-subtitle says so. Beside the video: build/film/lesson.srt (the subtitles)
-and build/film/machine.wav (the sound the machine made, frame by frame
-from its sound chip's registers, for whoever puts the sound together).
+subtitle says so, and silent. Beside the video: build/film/lesson.srt (the
+subtitles) and build/film/machine.wav (the sound the machine made, frame by
+frame from its sound chip's registers, which is also the video's sound).
 """
 import array
 import difflib
@@ -309,11 +310,17 @@ class Film:
             steps.append("[v%d][%d:v]overlay=enable='between(n,%d,%d)'[v%d]" % (number - 1, number, first, last - 1,
                                                                                  number))
         steps.append("[v%d]subtitles=%s:force_style='%s'[out]" % (len(self.stills), srt, style))
+        # The sound: machine.wav, a frame of the film to 882 of its samples.
+        sound = os.path.join(OUT, 'machine.wav')
+        audio = ['-an']
+        if os.path.exists(sound):
+            inputs += ['-i', sound]
+            audio = ['-map', '%d:a' % (len(self.stills) + 1), '-c:a', 'aac', '-b:a', '128k', '-shortest']
         subprocess.run(
             ['ffmpeg', '-y', '-loglevel', 'error'] + inputs +
             ['-filter_complex', ';'.join(steps), '-map', '[out]',
-             '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-an',
-             '-movflags', '+faststart', video], check=True)
+             '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p'] + audio +
+            ['-movflags', '+faststart', video], check=True)
         print('%s: %d frames, %.1f minutes' % (os.path.relpath(video, ROOT), self.frames, self.frames / FPS / 60))
 
 
